@@ -349,6 +349,8 @@ The page Apps has a row for every service that has an app on this platform, or t
 
 ## The rules
 
+In the [Windows development MSIX](development.md#msix-for-development) the [rule editor](../screenshots/share) offers “The share menu” for the way a link arrived. The same choice is available for a sample link. The installer and portable archive can display the saved choice from an imported rule, but the choice is disabled. The log shows “Shared” for each received address.
+
 In the [sandboxed Mac build](development.md#try-the-macos-sandbox), the rule editor omits the shortcut destination for new rules. A [saved action](../screenshots/sandbox) stays visible as the existing selection, with a reason and no shortcut picker or retry button. The user can choose another destination. The standard build still offers shortcuts and allows another attempt when the list is temporarily unavailable.
 
 The page Rules has the list of all rules in their order, each with a switch, its destination's icon and one line that says when it applies and where the link goes. A rule whose destination cannot be used says so in the list, and so does one that never matches or that an earlier rule hides. "Add…" and "Edit…", a double click and Return open the editor. It is a window of its own, so that the user can look up another rule or copy a link while it is open.

@@ -11,6 +11,24 @@ use viareto_platform_windows::{WindowsShell as Native, probe, probe::Probe};
 use viareto_ui_model::Shell as _;
 
 fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
+    #[cfg(windows)]
+    {
+        let shared = folder.join("share");
+        std::fs::create_dir_all(&shared).expect("a folder for the share target");
+        for tag in ["en", "ru"] {
+            let (editor, log) = crate::app::tests::windows_share(tag);
+            for (name, frame) in [("rule", editor), ("log", log)] {
+                let file = shared.join(format!("{system}-{name}-{tag}-{look}.png"));
+                Native.show(&frame);
+                probe.wait(Duration::from_millis(450));
+                probe.picture(frame.surface, &file);
+                println!("{}", file.display());
+                probe::audit(&format!("share-{name}-{tag}"));
+                Native.hide(frame.surface);
+                probe.wait(Duration::from_millis(150));
+            }
+        }
+    }
     let folder = folder.join("translation");
     std::fs::create_dir_all(&folder).expect("a folder for the translations");
     for (name, frame) in super::translated() {

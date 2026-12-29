@@ -316,7 +316,18 @@ The command looks for `MakeAppx.exe` under `WindowsSdkVerBinPath` or in the newe
 
 MakeAppx validates and packs the layout, then unpacks it. The command checks each input file against the result before moving the package to `target/msix/TARGET/Viareto-Development-ARCH.msix`, where `ARCH` is `x64` or `arm64`. It keeps the work directory on failure. Only the files under `target/package` go to the package artifacts in CI.
 
-The [manifest](../release/windows/AppxManifest.xml) uses a separate [test identity](decisions/windows-packages.md#msix-for-development). Building runs no installer and changes no registration. This checks package construction. Testing the share dialog on a Windows 11 desktop is still part of [#179](https://github.com/stokaro/viareto/issues/179).
+The [manifest](../release/windows/AppxManifest.xml) uses a separate [test identity](decisions/windows-packages.md#msix-for-development). Building runs no installer and changes no registration.
+
+The Windows 11 ARM64 job runs [the share test](../xtask/src/check-msix.ps1) after checking the MSI and archive. It installs the [unsigned development package](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package) on the disposable runner, checks the registered formats and uses the Windows share dialog. The test sender offers a single web link and then two links as text. Only a rule for the share channel leads to the local test browser. The job checks the three addresses and their order, then removes the package. The script refuses to run on a developer's machine.
+
+For the manual trial in [#179](https://github.com/stokaro/viareto/issues/179), use a separate Windows 11 test account on a disposable machine. Build for its architecture. Check that the account has no existing Viareto installation or settings. Install only the development MSIX with `Add-AppxPackage -Path <path-to-the-msix> -AllowUnsigned` in an elevated PowerShell session. Confirm the name and version with `Get-AppxPackage -Name Viareto.Development`.
+
+1. With Viareto closed, share a page from a browser. Choose “Viareto (development)” and check that the picker shows the right address. Open it once.
+2. Keep Viareto running. In Settings, add a rule for the share channel and choose a different browser. Share from another app. Try text with two addresses on separate lines. Each address should reach that browser once, in order. Check the [channel in the log](share-menu.md#windows-11) and compare with opening the same addresses normally.
+3. Share text with a valid address followed by a file path. Check for an error and no browser launches. Record the Windows build, package identity, both sender versions and the results.
+4. Quit Viareto and remove that package with `Get-AppxPackage -Name Viareto.Development | Remove-AppxPackage`. Confirm that the entry is gone. Check the MSI and portable archive separately. Neither should add the share target.
+
+Repeat the trial with the final store identity before marking the feature available in the ledger.
 
 ## Command-line contract
 

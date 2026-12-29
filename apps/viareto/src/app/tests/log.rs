@@ -160,3 +160,19 @@ fn a_link_that_nobody_logged_leaves_no_line() {
     assert_eq!(bench.opened().len(), 1);
     assert_eq!(told(&bench), []);
 }
+
+#[test]
+fn shared_web_links_take_the_share_rule_and_each_leaves_one_log_entry() {
+    let mut bench = shared_batch("en");
+    let links = SHARED;
+    assert_eq!(bench.opened(), [to("Chrome", &links)]);
+    let lines = bench.cells(Surface::Log);
+    let received: Vec<_> = lines.iter().filter(|row| row[1] == "Received").collect();
+    assert_eq!(received.len(), links.len());
+    for (row, link) in received.iter().zip(links) {
+        assert_eq!(row[2], link);
+        assert!(row[3].contains("Shared"), "{row:?}");
+    }
+    bench.click(&[links[0]]);
+    assert_eq!(bench.opened().last(), Some(&to("Firefox", &links[..1])));
+}

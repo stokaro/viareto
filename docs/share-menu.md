@@ -6,7 +6,7 @@ Some apps open links themselves, so Viareto never sees the click. Their share me
 | --- | --- |
 | macOS | In the share menu of every app, for links and web pages, once you have turned it on |
 | KDE Plasma | In the share menu of KDE's apps, for links |
-| Windows | Not available. Windows shows an app in the share dialog only when a package gives it an identity, and neither the installer nor the archive does. [#179](https://github.com/stokaro/viareto/issues/179) is the work for a packaged edition |
+| Windows 11 | The [development MSIX](development.md#msix-for-development) declares a share target. The MSI and portable archive have no entry. The store edition and the trials from two apps are tracked in [#179](https://github.com/stokaro/viareto/issues/179). |
 | GNOME and other desktops | They have no share menu. Copy the link and choose "Open Copied Link" in the menu of Viareto |
 
 ## macOS
@@ -23,13 +23,20 @@ Dolphin has another share menu, for files. A page in a file has "Open with Viare
 
 The browsers have the menu through KDE's add-on "Plasma Integration". It passes the text next to a link too, and Viareto drops that.
 
+## Windows 11
+
+The test package identifies itself as “Viareto (development)”. It accepts a web link or text with a complete HTTP or HTTPS address on each line. If the sender offers both a web link and text, the web link takes precedence. A title in the text cannot replace the address or cause it to open again.
+
+Windows can offer the target for other text, too. If a line contains a command, a file or anything except a web link, Viareto rejects the whole batch and reports the problem to Windows. No link in that batch has opened yet. A rule can match the share channel without guessing the sender from the foreground window.
+
 ## In a rule
 
-The channel of a shared link is `share`, and a rule can [ask for it](rules.md). The log says "from the share menu".
+The channel of a shared link is `share`, and a rule can [ask for it](rules.md). The log marks the link as “Shared”.
 
 ## How it works
 
-Neither part decides anything. They hand the links to the application, which treats them as it treats a click.
+The system adapters hand the links to the application. The same rules and picker handle them as for a click.
 
 - **macOS.** `Viareto.app/Contents/PlugIns/ViaretoShare.appex` is a program of its own in a sandbox. It gathers the links and opens a [`viareto:` command](url-scheme.md) with `from=share`. The app that shares wants a view, so the program has an empty one, and it ends the request before the view would appear.
 - **KDE Plasma.** `kpackage/Purpose/com.stokaro.viareto` in a data folder has a description and a script. KDE's library Purpose runs the script, which starts `viareto --kde-share`. That program gets the links through a socket, hands them to the application as a click does it, and tells the app how it ended.
+- **Windows.** The [Windows shell](../crates/platform-windows/src/native/receive.rs) reads the activation once and supplies one representation of the data. The [desktop application](../apps/viareto/src/incoming.rs) checks every line before accepting the batch. Acceptance tells Windows that Viareto has taken the links. The user can still decide where to open them. A failed acknowledgment cannot make Viareto open them twice.

@@ -560,6 +560,10 @@ fn run(
         surroundings: &surroundings,
         trials: &surroundings,
         page_hosts: &Hosts::new(&program),
+        #[cfg(windows)]
+        windows_share: viareto_platform_windows::has_share_target(),
+        #[cfg(not(windows))]
+        windows_share: false,
         platform,
         now: SystemTime::now(),
         zone: system,

@@ -175,6 +175,12 @@ mod tests {
             ] {
                 assert!(text.contains(field), "missing {field}");
             }
+            assert!(text.contains(r#"<uap:Extension Category="windows.shareTarget">"#));
+            assert_eq!(text.matches("<uap:DataFormat>").count(), 3);
+            for format in ["WebLink", "Uri", "Text"] {
+                assert!(text.contains(&format!("<uap:DataFormat>{format}</uap:DataFormat>")));
+            }
+            assert!(!text.contains("FileType"));
             assert!(!text.contains('@'));
         }
         sample.version = "1.20.300+42".into();

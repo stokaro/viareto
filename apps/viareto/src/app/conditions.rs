@@ -115,9 +115,11 @@ impl<'a> Here<'a> {
 
     fn way_choices(self) -> Vec<Choice> {
         let ways = Channel::ALL.into_iter();
-        ways.filter(|way| way.exists_on(self.platform))
-            .map(|way| Choice::new(way.key(), way_name(way)))
-            .collect()
+        ways.filter(|way| {
+            way.exists_on(self.platform) || (*way == Channel::Share && self.seen.windows_share)
+        })
+        .map(|way| Choice::new(way.key(), way_name(way)))
+        .collect()
     }
 
     /// The list with the held keys or the ways, and this one chosen. A value

@@ -433,6 +433,8 @@ pub struct Seen {
     pub guesses: Guesses,
     /// Whether the system has focus sessions that Viareto can see.
     pub has_focus_sessions: bool,
+    /// The packaged Windows application declares itself as a share target.
+    pub windows_share: bool,
     /// The files of other link routers, which nobody has read.
     pub setups: Vec<Setup>,
     pub problem: Option<String>,
@@ -476,6 +478,7 @@ pub struct Desk<'a> {
     pub surroundings: &'a dyn Surroundings,
     pub trials: &'a dyn Trials,
     pub page_hosts: &'a dyn PageHosts,
+    pub windows_share: bool,
     pub platform: Platform,
     /// The moment of the job, which decides about the mode.
     pub now: SystemTime,
@@ -765,6 +768,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         access: Access::read(desk),
         titles: desk.ports.titles.access(),
         guesses: desk.source_apps.guesses(),
+        windows_share: desk.windows_share,
         has_focus_sessions: matches!(
             desk.ports.session.focus_session(),
             Availability::Available(_)

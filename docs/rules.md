@@ -96,7 +96,7 @@ Viareto knows the keys at the moment when it gets the link, not at the moment of
 
 ### The way a link came
 
-`channel` is one of `click`, `file`, `handoff`, `airdrop`, `share`, `services`, `clipboard`, `extension`, `page`, `url-scheme`, `automation` and `command-line`. The editor offers those that the system has: `handoff`, `airdrop`, `services` and `automation` are on macOS only, and `share` is not on Windows.
+`channel` is one of `click`, `file`, `handoff`, `airdrop`, `share`, `services`, `clipboard`, `extension`, `page`, `url-scheme`, `automation` and `command-line`. The editor offers the channels available on this system. `handoff`, `airdrop`, `services` and `automation` are on macOS only. On Windows, `share` requires the [packaged share target](share-menu.md#windows-11). The MSI and the archive preserve a saved condition from that edition and show it disabled. A Windows share has no known source app.
 
 `page` is a link that was [clicked on a page](browser-extension.md#links-that-are-clicked-on-a-page) of a browser with the extension. A link from AirDrop, from Handoff or from the clipboard has no source app, so a rule that needs one of these channels and an app matches nothing. For a link from the Services menu the app in front is a guess.
 

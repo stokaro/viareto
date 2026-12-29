@@ -45,6 +45,8 @@ use std::time::Duration;
 
 use viareto_ui_model::{Alert, Extent, Frame, Key, Notice, Shell, Shortcut, Signal, Surface};
 
+pub use native::receive::{has_share_target, receive_share};
+
 /// The toolkit this shell draws with, for diagnostics.
 pub const TOOLKIT: &str = "WinUI 3";
 

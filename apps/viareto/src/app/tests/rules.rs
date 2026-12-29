@@ -76,7 +76,7 @@ impl Bench {
         find_row(form, key).is_some()
     }
 
-    fn lines(&self, key: &str) -> &[Item] {
+    pub(super) fn lines(&self, key: &str) -> &[Item] {
         match &self.field(key).control {
             Control::Items(items) => &items.items,
             other => panic!("{other:?}"),
@@ -660,13 +660,15 @@ fn a_rule_can_be_for_airdrop_only() {
 
 #[test]
 fn the_ways_of_the_system_are_offered() {
-    for (platform, airdrop, share) in [
-        (Platform::Macos, true, true),
-        (Platform::Windows, false, false),
-        (Platform::Linux, false, true),
+    for (platform, packaged, airdrop, share) in [
+        (Platform::Macos, false, true, true),
+        (Platform::Windows, false, false, false),
+        (Platform::Windows, true, false, true),
+        (Platform::Linux, false, false, true),
     ] {
         let start = rule("a", MatcherKind::Channel, &["airdrop"], Target::Prompt);
         let mut bench = Bench::on(platform, |settings| settings.rules = vec![start]);
+        bench.app.seen.windows_share = packaged;
         bench.press(Surface::TrayMenu, "settings", &[]);
         bench.set("rules", pressed());
         bench.set(LIST, Change::Opened("rule:a".into()));
@@ -1905,4 +1907,28 @@ fn arguments_from_a_file_count_after_the_user_has_allowed_them() {
     );
     bench.set(LIST, Change::Opened(key));
     assert!(!bench.has_field("allow-arguments"));
+}
+
+#[test]
+fn a_windows_archive_keeps_an_imported_share_condition() {
+    let saved = rule("a", MatcherKind::Channel, &["share"], Target::Prompt);
+    let mut bench = Bench::on(Platform::Windows, |settings| settings.rules = vec![saved]);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("rules", pressed());
+    bench.set(LIST, Change::Opened("rule:a".into()));
+    let Control::Choice { options, chosen } = &bench.lines("matchers")[0].rows[1].control else {
+        panic!("a way is chosen");
+    };
+    assert_eq!(chosen.as_ref().map(Key::as_str), Some("share"));
+    assert!(
+        !options
+            .iter()
+            .find(|one| one.key.as_str() == "share")
+            .unwrap()
+            .enabled
+    );
+    bench.edit("name", typed("Travel"));
+    bench.edit("save", pressed());
+    assert_eq!(bench.stored()[0].name, "Travel");
+    assert_eq!(bench.stored()[0].matchers[0].values, ["share"]);
 }
