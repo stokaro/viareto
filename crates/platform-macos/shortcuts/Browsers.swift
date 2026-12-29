@@ -9,6 +9,7 @@ import AppIntents
 import Foundation
 
 /// A place for links, as an action returns it.
+@available(macOS 13, *)
 struct Browser: TransientAppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Browser"
     static let picker = Browser(
@@ -87,6 +88,7 @@ struct Browser: TransientAppEntity {
 }
 
 /// A destination as in the settings.
+@available(macOS 13, *)
 struct Target: Decodable {
     let type: String
     let browser: String?
@@ -94,8 +96,18 @@ struct Target: Decodable {
     let profile: String?
 }
 
+@available(macOS 13, *)
 enum Browsers {
     private static let names = "names"
+
+    /// A saved choice from another edition can name a destination the
+    /// sandbox cannot open. Keep it out of both sections of the list.
+    static func choice(_ target: Target, name: String) -> Browser? {
+        #if VIARETO_HOSTED
+        if target.profile != nil || target.type == "private" { return nil }
+        #endif
+        return Browser(target, name: name)
+    }
 
     /// The ones in the picker and the ones that the user has hidden from it.
     static func all() async throws -> (shown: [Browser], hidden: [Browser]) {
@@ -111,7 +123,7 @@ enum Browsers {
         let document: Document = try await Application.run(["browsers"])
         let of = { (shown: Bool) in
             document.choices.filter { $0.shown == shown }
-                .compactMap { Browser($0.target, name: $0.name) }
+                .compactMap { choice($0.target, name: $0.name) }
         }
         let (shown, hidden) = (of(true), of(false))
         let known = (shown + hidden + [Browser.picker]).map { ($0.identifier, $0.name) }
@@ -143,6 +155,7 @@ enum Browsers {
 }
 
 /// The places for a link.
+@available(macOS 13, *)
 struct Places: DynamicOptionsProvider {
     func results() async throws -> IntentItemCollection<String> {
         try await Browsers.options(besides: [Browser.picker])
@@ -150,6 +163,7 @@ struct Places: DynamicOptionsProvider {
 }
 
 /// The places that can start without a link.
+@available(macOS 13, *)
 struct Startable: DynamicOptionsProvider {
     func results() async throws -> IntentItemCollection<String> {
         try await Browsers.options(besides: [])
@@ -157,6 +171,7 @@ struct Startable: DynamicOptionsProvider {
 }
 
 /// One of the two browsers that the user chooses in the menu.
+@available(macOS 13, *)
 enum Which: String {
     case primary, alternative
 

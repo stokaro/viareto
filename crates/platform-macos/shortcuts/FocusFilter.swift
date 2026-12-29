@@ -4,6 +4,7 @@ import AppIntents
 
 /// macOS runs this when the Focus begins, with what the user has chosen, and
 /// when it ends, without anything.
+@available(macOS 13, *)
 struct PrimaryBrowserInFocus: SetFocusFilterIntent {
     static let title: LocalizedStringResource = "Change the Primary Browser or the Mode"
     static let description = IntentDescription(
@@ -43,6 +44,7 @@ struct PrimaryBrowserInFocus: SetFocusFilterIntent {
 }
 
 /// The modes of the user. Without one there is nothing to choose.
+@available(macOS 13, *)
 struct Modes: DynamicOptionsProvider {
     private static let names = "modes"
 

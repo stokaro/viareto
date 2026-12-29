@@ -64,7 +64,7 @@ pub fn services(root: &Path, contents: &Path) -> Result<()> {
 /// Include the summaries from appintentsmetadataprocessor as well as the
 /// keys from each Swift source. A lone %@ is a name or diagnostic supplied
 /// at runtime. Never translate it.
-pub fn shortcuts(root: &Path, contents: &Path, extracted: &Path) -> Result<()> {
+pub fn shortcuts(root: &Path, contents: &Path, extracted: &Path, hosted: bool) -> Result<()> {
     let mut keys = BTreeSet::new();
     for entry in fs::read_dir(extracted)? {
         let path = entry?.path();
@@ -82,7 +82,25 @@ pub fn shortcuts(root: &Path, contents: &Path, extracted: &Path) -> Result<()> {
             }
         }
     }
-    install(root, contents, "Localizable", "intent-", &keys)
+    let prefix = if hosted { HOSTED } else { INTENT };
+    install(root, contents, "Localizable", prefix, &keys)
+}
+
+const INTENT: &str = "intent-";
+const HOSTED: &str = "intent-sandbox-";
+
+/// Both hosts use the same fields. A few descriptions would promise browser
+/// profiles in the sandbox. The compiler checks the exact set for each host.
+fn belongs(english: &Messages, name: &str, prefix: &str) -> bool {
+    if name.starts_with(HOSTED) {
+        return prefix == HOSTED;
+    }
+    if prefix == HOSTED {
+        return name
+            .strip_prefix(INTENT)
+            .is_some_and(|suffix| !english.contains_key(&format!("{HOSTED}{suffix}")));
+    }
+    name.starts_with(prefix)
 }
 
 fn strings(
@@ -94,7 +112,7 @@ fn strings(
     let mut pairs = BTreeMap::new();
     for (name, entry) in english {
         if let Some(key) = &entry.native
-            && name.starts_with(prefix)
+            && belongs(english, name, prefix)
         {
             if let Some(other) = own.get(name)
                 && (other.values != entry.values || other.native.is_none())
@@ -190,6 +208,23 @@ mod tests {
         );
         let missing = good("intent-open = Open { $links }");
         assert!(strings(&english, &missing, "intent-", &keys).is_err());
+    }
+
+    #[test]
+    fn the_sandbox_replaces_only_the_labels_that_mention_profiles() {
+        let catalog = good(
+            "intent-open = Open\nintent-start = Browser or profile\nintent-sandbox-start = Browser\nmac-service-open = Open links",
+        );
+        let other = good("intent-open = Ouvrir\nintent-start = Navigateur ou profil");
+        let hosted = BTreeSet::from(["Open".to_owned(), "Browser".to_owned()]);
+        let ordinary = BTreeSet::from(["Open".to_owned(), "Browser or profile".to_owned()]);
+        let inside = strings(&catalog, &other, HOSTED, &hosted).unwrap();
+        assert!(inside.contains("\"Browser\" = \"Browser\";"));
+        assert!(inside.contains("\"Open\" = \"Ouvrir\";"));
+        let outside = strings(&catalog, &other, INTENT, &ordinary).unwrap();
+        assert!(outside.contains("Navigateur ou profil"));
+        assert!(strings(&catalog, &other, HOSTED, &ordinary).is_err());
+        assert!(strings(&catalog, &other, INTENT, &hosted).is_err());
     }
 
     #[test]

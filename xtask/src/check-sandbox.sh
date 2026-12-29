@@ -14,6 +14,7 @@ app=$1
 work=$(mktemp -d "/Applications/ViaretoSandbox.XXXXXX")
 data=
 probe_folder=
+action_folder=
 installed="$work/Viareto.app"
 extension="$installed/Contents/PlugIns/ViaretoShare.appex"
 trap 'cleanup' EXIT
@@ -23,7 +24,7 @@ cleanup() {
         pluginkit -e default -i com.stokaro.viareto.share || true
         pluginkit -r "$extension" || true
     fi
-    for bundle in "$work/Browser.app" "$work/Shared.app" "$installed"; do
+    for bundle in "$work/Browser.app" "$work/Shared.app" "$installed" "$work/Actions.app"; do
         if [[ -d $bundle ]]; then
             /usr/bin/pkill -f "^$bundle/Contents/MacOS/" || true
             "$register" -u "$bundle" || true
@@ -31,12 +32,14 @@ cleanup() {
     done
     if [[ -n $data ]]; then rm -rf "$data"; fi
     if [[ -n $probe_folder ]]; then rm -rf "$probe_folder"; fi
+    if [[ -n $action_folder ]]; then rm -rf "$action_folder"; fi
     rm -rf "$work"
 }
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 ditto "$app" "$installed"
 codesign --verify --deep --strict "$installed"
 "$register" -f "$installed"
+bash xtask/src/check-apple-strings.sh --hosted "$installed"
 program=$installed/Contents/MacOS/viareto
 "$program" --version | grep -F 'Viareto '
 # The application must actually have acquired its own container.
@@ -138,6 +141,42 @@ jq -r --arg browser "$shared_id" '.links[] | select(.target.browser == $browser)
     "$data/history.json" | sort >"$work/history"
 diff -u <(sort "$work/from-share") "$work/history"
 echo "The sandboxed Share extension delivered each link once through the share rule."
+
+# A sandbox with a test entry point can call the Swift actions directly.
+# Both copies it starts inherit that sandbox, including the private socket.
+# The installed application and the signed helper in it stay untouched.
+action_id=com.example.viareto.action-test
+action_home="$HOME/Library/Containers/$action_id/Data"
+[[ ! -e $action_home ]] || { echo "The action container already exists" >&2; exit 1; }
+action_folder="$action_home/Library/Application Support/Viareto"
+host="$work/Actions.app"
+bin="$host/Contents/MacOS"
+mkdir -p "$bin"
+info="$host/Contents/Info.plist"
+plutil -create xml1 "$info"
+plutil -insert CFBundleIdentifier -string "$action_id" "$info"
+plutil -insert CFBundleExecutable -string Actions "$info"
+plutil -insert CFBundlePackageType -string APPL "$info"
+plutil -insert LSUIElement -bool true "$info"
+for copy in viareto viareto-cli; do
+    cp "$app/Contents/MacOS/$copy" "$bin/$copy"
+    codesign --force --sign - --entitlements apps/viareto/macos/Helper.entitlements "$bin/$copy"
+done
+xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx13.0" -D VIARETO_HOSTED \
+    -warnings-as-errors crates/platform-macos/shortcuts/{Actions,Application,Browsers,FocusFilter}.swift \
+    xtask/src/check-sandbox-actions.swift -o "$bin/Actions"
+codesign --force --sign - --entitlements apps/viareto/macos/Sandbox.entitlements "$host"
+codesign --verify --deep --strict "$host"
+"$bin/Actions"
+action_link='https://actions.example/one?test=1#end'
+received "$action_link"
+printf '%s\n' "$action_link" >>"$work/expected"
+sleep 1
+diff -u "$work/expected" "$work/links"
+diff -u <(sort "$work/from-share") <(sort "$work/shared")
+jq -e --arg link "$action_link" '[.links[] | select(.link == $link)] | length == 1' \
+    "$action_folder/history.json" >/dev/null
+echo "The sandboxed action delivered one link, once."
 
 # Exercise the sandbox helper as a separate test application. Only the copy
 # gets the app entitlements. In the actual bundle the helper inherits them.

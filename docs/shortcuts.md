@@ -2,7 +2,7 @@
 
 Viareto has actions for the Shortcuts app and a filter for a Focus. Both need macOS 13 or later. Start Viareto once, so that macOS learns of them. Windows and Linux have no such app; the [command-line program](development.md#command-line-contract) has the same operations everywhere.
 
-The [sandboxed development build](development.md#try-the-macos-sandbox) omits this extension. Its usual socket points to the ordinary application's settings folder. The sandboxed application needs a separate shared location before the extension can send actions or changes of Focus to it.
+The [sandboxed development build](development.md#try-the-macos-sandbox) includes the same ten actions and the Focus filter inside Viareto. Its browser choices omit profiles and private windows. The action for starting a browser is called “Start a Browser” there. “Read the File from a Rule” can read a file supplied to Shortcuts, for example one from the standard edition. A rule in this build still cannot run a shortcut as its destination. That would ask another application to run an automation for Viareto.
 
 ## Actions
 
@@ -32,7 +32,9 @@ The settings say when a Focus has chosen the primary browser or the mode. An exp
 
 ## How it works
 
-App Intents, the framework behind both, exist in Swift only. `crates/platform-macos/shortcuts` is an extension of the application, a program of its own in a sandbox. It decides nothing: every action is one command of `viareto-cli`, and a test compares the two lists.
+The actions and the filter use App Intents. The Swift code in [shortcuts](../crates/platform-macos/shortcuts) turns each action into a command of `viareto-cli`. A test compares the two lists.
+
+In the standard Mac build the code runs in an extension with its own sandbox.
 
 ```mermaid
 sequenceDiagram
@@ -42,7 +44,7 @@ sequenceDiagram
     participant C as viareto-cli
     S->>E: action with its values
     E->>V: the command (starts Viareto when nobody listens)
-    V->>E: ready
+    V->>E: ready and the process number
     E->>V: yours
     V->>C: runs it
     C->>V: JSON, or what went wrong
@@ -50,4 +52,10 @@ sequenceDiagram
     E->>S: the result
 ```
 
+Both senders check the complete reply before handing over a command. The first line must fit in 64 bytes including the newline. A `ready` reply must include the process number. A resident that is closing can reply `closed` before taking the command. The sender can try again then. Once it sends `yours`, it never repeats the command, even if it loses the answer.
+
 The sandbox lets the extension reach the socket of the running application and nothing else of the user. The [steps](architecture.md#entry-on-each-platform) are those of a click, so a command is not run twice. Viareto runs only the commands that the actions need.
+
+In the sandboxed build the Swift code runs in the application. It waits for the listener to start and uses the same exchange inside the application's container. There is no second process to start Viareto or reach through another sandbox. The command-line helper inherits the application's sandbox.
+
+The [development checks](development.md#try-the-macos-sandbox) test the packaged metadata, translated labels and calls to the action code. Discovery by Shortcuts, a saved shortcut after an upgrade and a real change of Focus still need testing with a signed store build.

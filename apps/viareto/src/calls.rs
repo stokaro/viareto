@@ -1,9 +1,8 @@
-//! The commands that the extension for the Shortcuts app asks for.
+//! The commands that Shortcuts and Focus ask for.
 //!
-//! macOS keeps an extension in a sandbox, where it can neither read the
-//! settings nor start a browser with a profile. So the running application
-//! starts `viareto-cli` for it. An action is then the same operation as the
-//! command, and the extension decides nothing.
+//! The standard Mac build puts the actions in a separate extension. The
+//! sandboxed build hosts them inside the application. Both use the same
+//! requests, and only the resident starts `viareto-cli` to carry them out.
 
 use std::env;
 use std::io::{self, Write as _};
