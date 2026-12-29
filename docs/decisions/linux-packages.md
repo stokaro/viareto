@@ -43,6 +43,8 @@ Choose one archive, unpack it into an empty, permanent directory and keep the th
 - GTK needs GTK 4.14 and libadwaita 1.5 or later.
 - Plasma needs Qt 6.8 or later, the Qt Quick imports, Breeze, the KDE desktop style, Kirigami, Kirigami Addons, KQuickControls, KWindowSystem, LayerShellQt and the display plugins. See `DEB_PLASMA` and `RPM_PLASMA` in [the package builder](../../xtask/src/package/linux.rs) for the distribution package names. For an installation without a full desktop, use the native package manager to resolve these dependencies.
 
+Portable installations have no built-in updater. Keep the same architecture, toolkit and installation path when replacing an archive. See the [offline upgrade and rollback trial](updates.md#trial-on-december-29-2026).
+
 There is no Flatpak and no AppImage for now.
 
 ## What a link router needs

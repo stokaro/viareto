@@ -8,6 +8,8 @@ Viareto has no server. It has no account, no telemetry and no crash service, and
 
 It makes one kind of network request on its own: when a link is from a shortening service such as bit.ly, Viareto asks that service where the link leads. The service sees the short link and your IP address, as it would when a browser opened the link. The request has no cookies and nothing that identifies Viareto or you. "Follow shortened links" on the page Links turns it off.
 
+Viareto does not contact an update server. The [update experiment](decisions/updates.md) runs separately and reads local files.
+
 Other things leave your computer only because you ask for them:
 
 - A link that you click opens in a browser or an app, which loads it.
