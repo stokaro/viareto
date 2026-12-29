@@ -321,11 +321,21 @@ impl Probe {
             return false;
         };
         let parts = std::iter::once(field.clone()).chain(self.reader.children(&field));
-        let is_open = parts
+        parts
             .into_iter()
-            .any(|part| part.focus().is_ok() && part.act(Way::Press).is_ok());
-        self.wait(Duration::from_millis(500));
-        is_open
+            .any(|part| part.focus().is_ok() && part.act(Way::Press).is_ok())
+    }
+
+    /// The hour selected in the open flyout. The field behind it still
+    /// shows the old time until the user accepts the selection.
+    pub fn selected_hour(&self) -> Option<String> {
+        self.reader
+            .windows()
+            .ok()?
+            .iter()
+            .find_map(|window| self.reader.find(window, "HourLoopingSelector"))
+            .filter(|list| list.is_enabled)?
+            .value()
     }
 
     /// Takes what the lists of a field for a time show.
