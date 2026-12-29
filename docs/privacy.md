@@ -20,6 +20,7 @@ Other things leave your computer only because you ask for them:
 | What | Where | When it goes |
 | --- | --- | --- |
 | Your settings and rules | [The settings file](settings.md#locations) | With "Delete Everything" |
+| Permission to reuse a shared settings folder in the sandboxed Mac application | The local [`shared.json`](settings.md#several-computers) only. The permission stays out of exports and the shared folder | Stopping sharing removes the active file. "Delete Everything" also removes local copies left by a damaged file or an interrupted write |
 | The last 100 links | `history.json`, only while "Keep a history of opened links" is on. Links in private windows are left out | With "Clear History…" or "Delete Everything" |
 | The last choice for a site | `memory.json`, only while "Mark the last choice for a site" is on | When you turn it off, or with the history |
 | Links that wait for your answer | `waiting.json` | When you have answered |

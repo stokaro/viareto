@@ -21,6 +21,8 @@
 #![allow(unsafe_code)]
 #![expect(deprecated, reason = "the replacements are in AppKit")]
 
+#[cfg(feature = "mac-app-sandbox")]
+pub(crate) mod bookmarks;
 pub mod element;
 pub mod launch;
 pub mod pasteboard;

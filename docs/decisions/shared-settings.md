@@ -17,6 +17,7 @@ Somebody uses several computers, also with different systems, and wants the same
 ## Decision
 
 - **One file for everybody**, `viareto.json`, and **a copy of its content on each computer**, `shared.json` in Viareto's own folder. Links open by the copy. A worker thread looks into the folder at the start, after each change on this computer, and every 15 seconds.
+- Each time a computer starts sharing it picks a fresh random number. A slow read or a failed write from an earlier choice cannot update the new local copy, even if the user picks the same path again. The worker checks the path, the computer number and any saved permission while holding the local lock. It releases the lock for the folder operations.
 - **The file is a set of entries** and not one value: each option, each rule, each mode and the order of the rules and of the modes. An entry in the file has the number of changes that each computer has made to it, a version vector. The count says whether one change knew of the other. A clock cannot say that.
 - **Both sides are merged** at every look, entry by entry, and what is missing goes back into the file. So it does not matter which file has won: the computer whose file was lost still has its changes and brings them again. The merge gives the same result in any order.
 - **Two changes of one entry that did not know of each other** are a conflict. The later one by the clocks counts. Of a rule the other one stays as a rule of its own, switched off and right below, and the user is told. A change counts more than a deletion.
@@ -37,6 +38,12 @@ flowchart LR
   CA <-- merge --> V
   V <-- merge --> CB
 ```
+
+### The sandboxed Mac application
+
+On December 29, 2026, [#362](https://github.com/stokaro/viareto/issues/362) added an optional local permission. The [system port](../../crates/system/src/macos/ffi/bookmarks.rs) keeps an app-scoped bookmark together with the directory's file number and creation time, encoded as a binary property list. The local record stores opaque bytes as Base64. The shared document has no permission field. Older local records remain readable. The ordinary desktop and terminal CLI do not create or require these grants.
+
+A successful folder selection has to produce a grant before the shared file changes. The worker resolves it without presenting UI or mounting a volume, verifies the location and directory identity, and releases it after that exchange, including on failure. A stale but usable bookmark is renewed during synchronization. A read-only look never writes. An invalid grant leaves the local settings in effect. A filesystem that cannot provide a reliable directory identity may require another selection or prevent sharing from the sandbox.
 
 ## A deviation from the issue
 

@@ -714,3 +714,271 @@ fn a_path_is_read_as_it_was_written() {
         assert_eq!(read, document, "{path}");
     }
 }
+
+/// Another process can stop sharing, then choose a folder at the same path
+/// while an earlier read or write is still waiting for the disk.
+#[test]
+fn an_old_exchange_cannot_change_a_new_choice_of_the_same_path() {
+    struct Waiting<'a> {
+        owner: &'a Computer,
+        read: bool,
+    }
+
+    impl Waiting<'_> {
+        fn choose_again(&self) {
+            end(&self.owner.store).unwrap();
+            let next = Computer {
+                store: self.owner.store.clone(),
+                ..Computer::new("second", self.owner.system)
+            };
+            next.begin(Start::Take);
+        }
+    }
+
+    impl Folders for Waiting<'_> {
+        fn read(&self, path: &FilePath) -> Result<Option<Vec<u8>>, PortError> {
+            if self.read {
+                self.choose_again();
+                return Err(PortError::new("old read"));
+            }
+            self.owner.folder.read(path)
+        }
+
+        fn replace(&self, _: &FilePath, _: &[u8]) -> Result<(), PortError> {
+            assert!(!self.read);
+            self.choose_again();
+            Err(PortError::new("old write"))
+        }
+
+        fn new_computer(&self) -> Result<String, PortError> {
+            Ok("third".into())
+        }
+    }
+
+    for read in [true, false] {
+        let owner = Computer::new("first", Platform::Macos);
+        owner.begin(Start::Take);
+        owner.change(2, |settings| settings.links.https = true);
+        let folder = Waiting {
+            owner: &owner,
+            read,
+        };
+        assert_eq!(
+            exchange(&owner.store, &folder, at(3)).unwrap(),
+            Exchanged::default()
+        );
+        let current = local(&owner.store).unwrap().unwrap();
+        assert_eq!(current.computer, "second");
+        assert_eq!(current.folder.trouble, None);
+        assert!(current.settings().settings.links.https);
+    }
+}
+
+mod grants {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::ports::{FolderAccess, FolderGrant};
+
+    const FIRST: &[u8] = b"private grant 1";
+    const RENEWED: &[u8] = b"private grant 2";
+
+    struct Access<'a> {
+        opened: &'a Cell<bool>,
+        renewed: Option<FolderGrant>,
+    }
+
+    impl FolderAccess for Access<'_> {
+        fn renewed(&self) -> Option<&FolderGrant> {
+            self.renewed.as_ref()
+        }
+    }
+
+    impl Drop for Access<'_> {
+        fn drop(&mut self) {
+            assert!(self.opened.replace(false));
+        }
+    }
+
+    #[derive(Default)]
+    struct Protected {
+        files: FakeFolder,
+        selected: Cell<bool>,
+        opened: Cell<bool>,
+        fail_to_remember: Cell<bool>,
+        deny_write: Cell<bool>,
+        expected: Cell<&'static [u8]>,
+    }
+
+    impl Folders for Protected {
+        fn remember(&self, _: &FilePath) -> Result<Option<FolderGrant>, PortError> {
+            assert!(self.selected.get());
+            if self.fail_to_remember.get() {
+                return Err(PortError::new("could not save permission"));
+            }
+            self.expected.set(FIRST);
+            Ok(Some(FolderGrant(FIRST.to_vec())))
+        }
+
+        fn reopen(
+            &self,
+            folder: &FilePath,
+            grant: Option<&FolderGrant>,
+        ) -> Result<Box<dyn FolderAccess + '_>, PortError> {
+            assert_eq!(folder, FilePath::new("/sync"));
+            if grant.map(|g| g.0.as_slice()) != Some(self.expected.get()) {
+                return Err(PortError::new("choose the folder again"));
+            }
+            assert!(!self.opened.replace(true));
+            Ok(Box::new(Access {
+                opened: &self.opened,
+                renewed: (self.expected.get() == FIRST).then(|| FolderGrant(RENEWED.to_vec())),
+            }))
+        }
+
+        fn read(&self, folder: &FilePath) -> Result<Option<Vec<u8>>, PortError> {
+            assert!(self.selected.get() || self.opened.get(), "no folder access");
+            self.files.read(folder)
+        }
+
+        fn replace(&self, folder: &FilePath, data: &[u8]) -> Result<(), PortError> {
+            assert!(
+                self.selected.get() || self.opened.get(),
+                "access ended too soon"
+            );
+            if self.deny_write.get() {
+                return Err(PortError::new("read only"));
+            }
+            self.files.replace(folder, data)
+        }
+
+        fn new_computer(&self) -> Result<String, PortError> {
+            Ok("one".into())
+        }
+    }
+
+    fn choose(store: &FakeStore, folder: &Protected) -> Result<Option<String>, PortError> {
+        folder.selected.set(true);
+        let result = begin(
+            store,
+            folder,
+            FilePath::new("/sync"),
+            Platform::Macos,
+            Start::Take,
+            at(1),
+        );
+        folder.selected.set(false);
+        result
+    }
+
+    #[test]
+    fn only_the_local_copy_keeps_the_grant() {
+        let store = FakeStore::default();
+        let folder = Protected::default();
+        choose(&store, &folder).unwrap();
+        let read = || store.read(Record::Shared).unwrap().unwrap();
+        let before = read();
+        // A read-only look may find a stale grant but cannot save a new one.
+        let (_, found) = peek(&store, &folder, at(2)).unwrap().unwrap();
+        assert_eq!(found.trouble, None);
+        assert!(!folder.opened.get());
+        assert_eq!(read(), before);
+        assert_eq!(exchange(&store, &folder, at(3)).unwrap().trouble, None);
+        assert!(!folder.opened.get());
+        assert_ne!(read(), before);
+
+        folder.expected.set(RENEWED);
+        let (mut file, _) = SettingsFile::open(store.clone());
+        file.update(|settings| settings.links.https = true).unwrap();
+        let there = folder.files.content.borrow().clone();
+        folder.deny_write.set(true);
+        assert_eq!(
+            exchange(&store, &folder, at(4)).unwrap().trouble.as_deref(),
+            Some("read only")
+        );
+        assert!(!folder.opened.get());
+        assert_eq!(*folder.files.content.borrow(), there);
+        folder.deny_write.set(false);
+        assert_eq!(exchange(&store, &folder, at(5)).unwrap().trouble, None);
+        assert!(!folder.opened.get());
+        assert_ne!(*folder.files.content.borrow(), there);
+
+        let local = local(&store).unwrap().unwrap();
+        let exported = settings::write(&local.settings().settings);
+        let document = folder.files.content.borrow().clone().unwrap();
+        let debug = format!("{local:?}");
+        for bytes in [&document[..], &exported, debug.as_bytes()] {
+            let text = std::str::from_utf8(bytes).unwrap();
+            assert!(!text.contains("private grant"));
+            assert!(!text.contains("cHJpdmF0ZSBncmFudC"));
+            assert!(!text.contains("112, 114, 105, 118"));
+        }
+        end(&store).unwrap();
+        assert!(store.read(Record::Shared).unwrap().is_none());
+        assert_eq!(store.read(Record::Settings).unwrap().unwrap(), exported);
+    }
+
+    #[test]
+    fn a_write_error_still_belongs_to_the_choice_with_a_renewed_grant() {
+        let store = FakeStore::default();
+        let folder = Protected::default();
+        choose(&store, &folder).unwrap();
+        let (mut file, _) = SettingsFile::open(store.clone());
+        file.update(|settings| settings.links.https = true).unwrap();
+        folder.deny_write.set(true);
+        let result = exchange(&store, &folder, at(2)).unwrap();
+        assert_eq!(result.trouble.as_deref(), Some("read only"));
+        let current = local(&store).unwrap().unwrap();
+        assert_eq!(current.folder.trouble, result.trouble);
+        assert_eq!(current.grant, Some(FolderGrant(RENEWED.to_vec())));
+        assert!(!folder.opened.get());
+    }
+
+    #[test]
+    fn a_failed_grant_changes_neither_the_settings_nor_the_shared_file() {
+        let store = FakeStore::default();
+        let folder = Protected::default();
+        let mine = settings::write(&Settings::default());
+        store.replace(Record::Settings, &mine).unwrap();
+        folder.fail_to_remember.set(true);
+        assert!(choose(&store, &folder).is_err());
+        assert_eq!(folder.files.writes.get(), 0);
+        assert!(store.read(Record::Shared).unwrap().is_none());
+        assert_eq!(store.read(Record::Settings).unwrap().unwrap(), mine);
+    }
+
+    #[test]
+    fn an_unusable_grant_keeps_routing_local_and_leaves_the_folder_alone() {
+        for grant in [
+            None,
+            Some(json!("invalid!")),
+            Some(json!([12])),
+            Some(json!("YWJj")),
+        ] {
+            let store = FakeStore::default();
+            let folder = Protected::default();
+            choose(&store, &folder).unwrap();
+            let (mut file, _) = SettingsFile::open(store.clone());
+            file.update(|settings| settings.links.https = true).unwrap();
+            let saved = store.read(Record::Shared).unwrap().unwrap();
+            let mut value: Value = serde_json::from_slice(&saved).unwrap();
+            let record = value.as_object_mut().unwrap();
+            if let Some(grant) = grant {
+                record.insert("grant".into(), grant);
+            } else {
+                record.remove("grant");
+            }
+            store
+                .replace(Record::Shared, &serde_json::to_vec(&value).unwrap())
+                .unwrap();
+            let writes = folder.files.writes.get();
+            let result = exchange(&store, &folder, at(6)).unwrap();
+            assert_eq!(result.trouble.as_deref(), Some("choose the folder again"));
+            assert_eq!(folder.files.writes.get(), writes);
+            assert!(settings::load(&store).unwrap().0.settings.links.https);
+            end(&store).unwrap();
+            choose(&store, &folder).unwrap();
+            assert_eq!(exchange(&store, &folder, at(7)).unwrap().trouble, None);
+        }
+    }
+}
