@@ -109,8 +109,17 @@ while Date() < until {
         sawWindow = true
         if let button = choice(in: window), inFront(), isChoice(button) {
             let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
-            guard result == .success else { stop("Pressing the folder button failed (\(result.rawValue)).") }
-            print("Pressed the enabled Use This Folder button in the test window.")
+            switch result {
+            case .success:
+                print("Sent a press to the enabled Use This Folder button.")
+            case .cannotComplete:
+                // A modal action may finish without an acknowledgment.
+                // Never press twice. The caller waits for the panel's own
+                // callback and requires the selected path and file checks.
+                print("No acknowledgment for the folder button. Waiting for the panel result.")
+            default:
+                stop("Pressing the folder button failed (\(result.rawValue)).")
+            }
             exit(0)
         }
     }

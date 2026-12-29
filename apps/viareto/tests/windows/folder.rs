@@ -137,6 +137,7 @@ pub(super) fn trial(bench: &mut Bench, step: &str, name: &str) {
                 "the native panel returned another folder"
             );
             assert_eq!(fs::read(folder.join("marker")).unwrap(), b"chosen");
+            eprintln!("AppKit returned the chosen folder and granted access to its marker.");
             sync::begin(
                 &store,
                 &Shared,

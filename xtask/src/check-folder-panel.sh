@@ -66,6 +66,8 @@ for ((i = 0; i < 200; i++)); do
 done
 [[ -s $state/ready ]] || { echo "No system folder panel was ready" >&2; exit 1; }
 "$work/confirm" "$child" "$app"
+# The driver can only request a press. Require the application to get
+# the actual selection and complete the permission checks on its own.
 wait "$child"
 child=
 grep -Fx 'The selection released access in the original process.' "$work/choose"
