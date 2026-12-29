@@ -49,7 +49,7 @@ func element(_ parent: AXUIElement, _ key: String) -> AXUIElement? {
 }
 
 // The system panel can expose its default button directly or below a
-// separate sheet. Only search the front window of this specific test app.
+// separate sheet. A sheet doesn't have to be the app's main window.
 func isChoice(_ button: AXUIElement) -> Bool {
     value(button, kAXRoleAttribute) as? String == kAXButtonRole
         && value(button, kAXTitleAttribute) as? String == "Use This Folder"
@@ -58,6 +58,9 @@ func isChoice(_ button: AXUIElement) -> Bool {
 
 var sawWindow = false
 var sawSheet = false
+var sawTitle = false
+var windowStatus = AXError.noValue
+var mostWindows = 0
 func choice(in root: AXUIElement) -> AXUIElement? {
     var remaining = [root]
     var visited = 0
@@ -65,7 +68,10 @@ func choice(in root: AXUIElement) -> AXUIElement? {
         visited += 1
         let role = value(next, kAXRoleAttribute) as? String
         if role == kAXSheetRole { sawSheet = true }
-        if role == kAXButtonRole && isChoice(next) { return next }
+        if role == kAXButtonRole && value(next, kAXTitleAttribute) as? String == "Use This Folder" {
+            sawTitle = true
+            if isChoice(next) { return next }
+        }
         if let button = element(next, kAXDefaultButtonAttribute), isChoice(button) {
             return button
         }
@@ -76,10 +82,30 @@ func choice(in root: AXUIElement) -> AXUIElement? {
 }
 
 let app = AXUIElementCreateApplication(pid)
+// The focused control can be in a separate sheet while neither
+// AXFocusedWindow nor AXMainWindow is set. Stay in this one app's tree.
+func windows() -> [AXUIElement] {
+    var roots: [AXUIElement] = []
+    if let focus = element(app, kAXFocusedUIElementAttribute),
+       let owner = element(focus, kAXTopLevelUIElementAttribute) {
+        roots.append(owner)
+    }
+    if let focused = element(app, kAXFocusedWindowAttribute) { roots.append(focused) }
+    if let main = element(app, kAXMainWindowAttribute) { roots.append(main) }
+    var list: CFTypeRef?
+    windowStatus = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &list)
+    let all = list as? [AXUIElement] ?? []
+    mostWindows = max(mostWindows, all.count)
+    for window in all where !roots.contains(where: { CFEqual($0, window) }) {
+        roots.append(window)
+    }
+    return roots
+}
+
 let until = Date().addingTimeInterval(15)
 while Date() < until {
     guard inFront() else { stop("The folder test lost the foreground.") }
-    if let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) {
+    for window in windows() {
         sawWindow = true
         if let button = choice(in: window), inFront(), isChoice(button) {
             let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
@@ -90,4 +116,5 @@ while Date() < until {
     }
     Thread.sleep(forTimeInterval: 0.1)
 }
-stop("The enabled folder button was unavailable (window \(sawWindow), sheet \(sawSheet)).")
+stop("No enabled folder button (window \(sawWindow), sheet \(sawSheet), title \(sawTitle), "
+     + "windows \(mostWindows), query status \(windowStatus.rawValue)).")

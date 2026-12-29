@@ -992,6 +992,13 @@ impl Probe {
         }
     }
 
+    /// Complete the launch before driving an actual system panel. The
+    /// application normally gets this from NSApplication.run. The panel
+    /// trial processes events itself, without entering that loop.
+    pub fn finish_launching(&self) {
+        NSApplication::sharedApplication(self.mtm).finishLaunching();
+    }
+
     /// Puts the shell on the screen from now on, and gives it the keyboard.
     /// This is for a computer that nobody uses.
     pub fn appear(&self) {

@@ -19,6 +19,15 @@ use super::{Bench, SETTINGS};
 /// Neither a path supplied by the test driver nor an in-memory selection
 /// from the other window tests counts as the answer of the system panel.
 fn choose(bench: &mut Bench, local: &Path, chosen: &Path) -> SelectedPath {
+    bench.probe.finish_launching();
+    assert!(
+        bench
+            .signals
+            .borrow()
+            .iter()
+            .any(|s| matches!(s, Signal::Started)),
+        "AppKit has not finished launching"
+    );
     bench.restart(|_| {});
     bench.probe.appear();
     bench.open();
