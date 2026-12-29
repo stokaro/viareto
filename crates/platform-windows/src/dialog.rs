@@ -285,7 +285,7 @@ fn answered(surface: Surface, number: u64, key: &Key, answer: windows_core::Resu
         return;
     }
     match answer {
-        Ok(Some(path)) => change(surface, key, Change::Files(vec![path])),
+        Ok(Some(path)) => change(surface, key, Change::Files(vec![path.into()])),
         Ok(None) => act(surface, Action::Dismissed),
         Err(error) => {
             report(Signal::Failed(ShellProblem::System(error.message())));

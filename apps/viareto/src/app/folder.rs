@@ -4,14 +4,12 @@
 //! A worker thread looks, because a folder can be slow. Links never wait for
 //! it: they open by what this computer knows, see [`viareto_core::sync`].
 
-use std::path::PathBuf;
-
 use viareto_core::managed::Permission;
 use viareto_core::ports::Store;
 use viareto_core::say;
 use viareto_core::sync::{self, Exchanged, Folder, Found, Start};
 use viareto_ui_model::{
-    Alert, Button, ButtonRole, Control, Dialog, FileDialog, FileUse, Row, Tone,
+    Alert, Button, ButtonRole, Control, Dialog, FileDialog, FileUse, Row, SelectedPath, Tone,
 };
 
 use super::{App, Effect, options};
@@ -48,7 +46,7 @@ pub struct Looks {
 
 /// A folder with settings in it, before the user has agreed.
 pub struct Chosen {
-    folder: PathBuf,
+    folder: SelectedPath,
     rules: usize,
 }
 
@@ -192,7 +190,7 @@ impl<S: Store> App<S> {
     }
 
     /// What is in the folder that the user has chosen.
-    pub(super) fn folder_seen(&mut self, folder: PathBuf, found: Result<Found, String>) {
+    pub(super) fn folder_seen(&mut self, folder: SelectedPath, found: Result<Found, String>) {
         let Some((window, _)) = &mut self.options else {
             return;
         };

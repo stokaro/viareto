@@ -164,6 +164,8 @@ The [development variant](development.md#try-the-macos-sandbox) builds the appli
 
 The sandboxed program can still receive commands from Shortcuts or Focus. It hosts the [App Intents](shortcuts.md#how-it-works) in the desktop executable. The Swift code uses the private socket of the container and waits for the resident to start. The command crosses the same boundary as in the standard build. Only the resident starts the helper, and only the helper runs the requested CLI operation. Neither process needs a sandbox exception or a shared app group.
 
+The desktop carries a [selected path](../crates/ui-model/src/dialog.rs) with the event and the worker request. It can hold an opaque resource for the lifetime of that choice. On a sandboxed Mac the [file panel](../crates/platform-macos/src/native/files.rs) retains the URL AppKit supplied. The last copy releases its temporary access. This includes a rejected event, a failed operation or a decision against using the folder. The core receives a borrowed path. The system crate handles any separate bookmark for future access. The UI model imports no toolkit.
+
 ### The running application
 
 ```mermaid

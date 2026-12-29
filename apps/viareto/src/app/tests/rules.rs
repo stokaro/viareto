@@ -133,7 +133,7 @@ impl Bench {
             .borrow_mut()
             .insert(path.clone(), content.to_vec());
         self.set("rule-import", pressed());
-        self.set("import-file", Change::Files(vec![path]));
+        self.set("import-file", Change::Files(vec![path.into()]));
     }
 }
 
@@ -1046,7 +1046,7 @@ fn rules_go_to_another_computer_in_a_file() {
         }
     );
     let path = PathBuf::from("/Users/me/Rules.viareto-rules");
-    bench.set("export-file", Change::Files(vec![path.clone()]));
+    bench.set("export-file", Change::Files(vec![path.clone().into()]));
     assert!(bench.dialog().is_none());
     let content = bench.system.files.borrow()[Path::new(&path)].clone();
 
@@ -1977,4 +1977,31 @@ fn an_import_that_finishes_in_free_mode_cannot_install_a_rule() {
     bench.send(Message::Preview(false));
     assert!(!matches!(bench.dialog(), Some(Dialog::Sheet(_))));
     assert!(bench.stored().is_empty());
+}
+
+#[test]
+fn file_access_covers_the_rule_worker_and_ends_on_a_read_or_write_error() {
+    for (open, key, file) in [
+        ("rule-import", "import-file", "/missing"),
+        ("rule-export", "export-file", "/read-only/x"),
+    ] {
+        let mut bench = Bench::rules(vec![rule(
+            "a",
+            MatcherKind::Domain,
+            &["a.example"],
+            Target::Prompt,
+        )]);
+        bench.set(open, pressed());
+        let (choice, access) = panel_result(file);
+        bench.hold = true;
+        bench.set(key, choice);
+        let job = bench.held.pop().unwrap();
+        assert!(access.upgrade().is_some());
+        let outcome = bench.outcome(job);
+        assert!(matches!(
+            outcome,
+            Outcome::RulesRead(Err(_)) | Outcome::RulesWritten(Err(_))
+        ));
+        assert!(access.upgrade().is_none());
+    }
 }

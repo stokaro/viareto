@@ -64,7 +64,7 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
                 "-p",
                 "viareto-system",
                 "--features",
-                "viareto-system/mac-app-sandbox",
+                "viareto-system/mac-app-sandbox,viareto-platform-macos/mac-app-sandbox",
                 "--target-dir",
                 separate.to_str().ok_or("the path is not UTF-8")?,
             ]);

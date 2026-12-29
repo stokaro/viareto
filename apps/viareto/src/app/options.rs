@@ -4,8 +4,6 @@
 //! `tests::NOT_IN_THE_WINDOW` names. A row that needs something the platform
 //! does not have is left out; the feature ledger knows which.
 
-use std::path::PathBuf;
-
 use viareto_core::catalog::is_built;
 use viareto_core::checks::Fix;
 use viareto_core::choice::{self, Choice as Listed, LetterProblem};
@@ -26,8 +24,8 @@ use viareto_core::target::{AppId, Browser, Launch, ProfilesUnknown, Target};
 use viareto_core::text::{self, LANGUAGES};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
-    Item, Items, Key, Page, Reorder, Row, Search, Section, Sheet, Symbol, TextField, TextKind,
-    Tone,
+    Item, Items, Key, Page, Reorder, Row, Search, Section, SelectedPath, Sheet, Symbol, TextField,
+    TextKind, Tone,
 };
 
 use super::diagnostics::{CHECK_AGAIN, DIAGNOSTICS, Diagnostics, SEND_TEST_LINK};
@@ -374,12 +372,12 @@ pub enum Wish {
     /// Opens the editor for the script of every link.
     EditScript,
     /// Finds out which app is at this path.
-    NameApp(PathBuf),
+    NameApp(SelectedPath),
     ReadRules {
-        files: Vec<PathBuf>,
+        files: Vec<SelectedPath>,
         tool: Option<Tool>,
     },
-    WriteRules(PathBuf),
+    WriteRules(SelectedPath),
     /// Work with the folder for several computers.
     Job(Job),
     /// Keeps the settings on this computer only.

@@ -64,7 +64,10 @@ fn translated() -> [(&'static str, viareto_ui_model::Frame); 10] {
 }
 
 #[cfg(target_os = "macos")]
+#[path = "windows"]
 mod mac {
+    mod folder;
+
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::path::{Path, PathBuf};
@@ -1971,6 +1974,10 @@ mod mac {
     }
 
     pub fn main() {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        if arguments.first().is_some_and(|word| word == "folder-panel") {
+            folder::require_runner(&arguments);
+        }
         let signals = Rc::new(RefCell::new(VecDeque::new()));
         let seen = Rc::clone(&signals);
         let Some(probe) = Probe::start(move |signal| seen.borrow_mut().push_back(signal)) else {
@@ -1993,7 +2000,11 @@ mod mac {
             claims: 0,
             given: Vec::new(),
         };
-        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        if let [test, step, name] = arguments.as_slice()
+            && test == "folder-panel"
+        {
+            return folder::trial(&mut bench, step, name);
+        }
         if arguments.first().is_some_and(|word| word == "pictures") {
             return pictures(&mut bench, Path::new(arguments.get(1).expect("a folder")));
         }

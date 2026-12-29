@@ -350,3 +350,54 @@ fn a_rule_from_another_system_waits_for_a_destination() {
         Target::profile("firefox", "work")
     );
 }
+
+#[test]
+fn the_folder_grant_outlives_the_question_but_not_a_cancellation_or_a_completed_job() {
+    let first = Bench::sharing("aaaa");
+    for answer in ["cancel", "take-folder", "take-folder-and-add"] {
+        let mut bench = Bench::alone("bbbb");
+        *bench.folder.content.borrow_mut() = Some(first.in_folder().into_bytes());
+        bench.set("choose-folder", pressed());
+        let (choice, access) = panel_result("/sync");
+        bench.hold = true;
+        bench.set("folder", choice);
+        let job = bench.held.pop().unwrap();
+        assert!(matches!(job, Job::LookIntoFolder(_)));
+        assert!(access.upgrade().is_some());
+        let outcome = bench.outcome(job);
+        assert!(access.upgrade().is_some());
+        bench.send(Message::Done(outcome));
+        assert!(bench.folder_alert().text.contains("one rule"));
+        assert!(access.upgrade().is_some());
+        bench.set(answer, pressed());
+        if answer != "cancel" {
+            let job = bench.held.pop().unwrap();
+            assert!(matches!(job, Job::UseFolder { .. }));
+            assert!(access.upgrade().is_some());
+            let outcome = bench.outcome(job);
+            assert!(matches!(outcome, Outcome::FolderUsed(Ok(_))));
+            assert!(access.upgrade().is_none());
+            bench.hold = false;
+            bench.send(Message::Done(outcome));
+        }
+        assert!(access.upgrade().is_none());
+        assert_eq!(bench.app.file.folder().is_some(), answer != "cancel");
+    }
+}
+
+#[test]
+fn an_obsolete_folder_response_releases_access_without_opening_the_folder() {
+    let mut bench = Bench::alone("aaaa");
+    bench.set("choose-folder", pressed());
+    let serial = bench.options.as_ref().unwrap().serial;
+    bench.act(Surface::Settings, Action::Dismissed);
+    let (choice, access) = panel_result("/sync");
+    bench.signal(Signal::Used(Event {
+        surface: Surface::Settings,
+        serial,
+        action: Action::Used("folder".into(), choice),
+    }));
+    assert!(access.upgrade().is_none());
+    assert!(bench.app.file.folder().is_none());
+    assert!(bench.folder.content.borrow().is_none());
+}

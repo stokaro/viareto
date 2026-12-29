@@ -596,7 +596,7 @@ fn a_file_with_rules_brings_its_modes() {
     files.insert(path.clone(), content);
     drop(files);
     bench.set("rule-import", pressed());
-    bench.set("import-file", Change::Files(vec![path]));
+    bench.set("import-file", Change::Files(vec![path.into()]));
     let text = format!("{:?}", bench.mode_sheet());
     assert!(text.contains("Travel"), "{text}");
     bench.set("import-add", pressed());

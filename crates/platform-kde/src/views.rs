@@ -212,7 +212,7 @@ fn change(operation: &str, value: &Value) -> Option<Change> {
             {
                 return None;
             }
-            Change::Files(vec![path])
+            Change::Files(vec![path.into()])
         }
         _ => return None,
     })

@@ -46,7 +46,7 @@ pub use base::{
     Badge, Button, ButtonLook, ButtonRole, Icon, Key, KeyName, Modifier, Shortcut, Size, Symbol,
     Tone, is_light,
 };
-pub use dialog::{Alert, Dialog, FileDialog, FileKind, FileUse, Sheet};
+pub use dialog::{Alert, Dialog, FileDialog, FileKind, FileUse, SelectedPath, Sheet};
 pub use form::{
     Choice, Control, Form, Found, Item, Items, Page, Recorder, Reorder, Reveal, Row, Search,
     Section, TextField, TextKind, Time,
