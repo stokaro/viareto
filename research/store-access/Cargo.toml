@@ -1,4 +1,4 @@
-# A local experiment for #370. No dependency on either store or the network.
+# Offline experiments for #370, #405 and #416. No Store account is used.
 [workspace]
 
 [package]
@@ -10,3 +10,8 @@ edition = "2024"
 
 [dev-dependencies]
 viareto-core = { path = "../../crates/core", features = ["fakes"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "=0.101.0", default-features = false, features = ["std", "Foundation", "Services_Store"] }
+windows-collections = { version = "=0.101.0", default-features = false, features = ["std"] }
+windows-time = { version = "=0.101.0", default-features = false, features = ["std"] }
