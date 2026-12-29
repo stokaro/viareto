@@ -61,6 +61,63 @@ pub(crate) fn translated_windows(platform: Platform, tag: &str) -> (Frame, Frame
     })
 }
 
+/// The packaged Windows editor and log, after a single batch of two links.
+pub(crate) fn windows_share(tag: &str) -> (Frame, Frame) {
+    viareto_core::text::speaking(viareto_core::text::best(["en"]), || {
+        let mut bench = shared_batch(tag);
+        bench.set("rules", Change::Pressed(Vec::new()));
+        bench.set("rule-list", Change::Opened("rule:share".into()));
+        let Control::Choice { options, chosen } = &bench.lines("matchers")[0].rows[1].control
+        else {
+            panic!("a way is chosen");
+        };
+        assert_eq!(chosen.as_ref().map(Key::as_str), Some("share"));
+        assert!(
+            options
+                .iter()
+                .any(|option| option.key.as_str() == "share" && option.enabled)
+        );
+        (
+            bench.editor.expect("the rule is open"),
+            bench.log.expect("the log is open"),
+        )
+    })
+}
+
+const SHARED: [&str; 2] = ["https://one.example/", "https://two.example/"];
+
+fn shared_batch(tag: &str) -> Bench {
+    let mut bench = Bench::on(Platform::Windows, |settings| {
+        settings.primary = Some(Target::browser("firefox"));
+        let mut rule = Rule::new("share", "Acme", Target::browser("chrome"));
+        rule.matchers = vec![Matcher::new(MatcherKind::Channel, &["share"])];
+        settings.rules = vec![rule];
+    });
+    bench.app.seen.windows_share = true;
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    if tag != "en" {
+        bench.set("language", Change::Chosen(tag.into()));
+    }
+    bench.press(Surface::TrayMenu, "log", &[]);
+    bench.send(Message::Arrived(Arrival {
+        texts: SHARED.map(str::to_owned).to_vec(),
+        channel: Channel::Share,
+        keys: Availability::Available(Keys::NONE),
+        source: Source::Unknown(say!("sender-unnamed")),
+        force: Force::default(),
+        clicked: true,
+        held: None,
+    }));
+    bench
+}
+
+#[test]
+fn the_packaged_windows_editor_offers_share_in_both_languages() {
+    for tag in ["en", "ru"] {
+        let _ = windows_share(tag);
+    }
+}
+
 /// An automation saved by the ordinary Mac application and opened in the sandbox.
 #[cfg(target_os = "macos")]
 pub(crate) fn sandbox_editor(tag: &str) -> Frame {
@@ -550,6 +607,7 @@ impl Bench {
             surroundings: &self.system,
             trials: &self.system,
             page_hosts: &self.system,
+            windows_share: self.app.seen.windows_share,
             platform: self.app.platform,
             now: self.calendar.now(),
             zone: &Utc,

@@ -200,6 +200,7 @@ mod mac {
                             surroundings: &self.system,
                             trials: &self.system,
                             page_hosts: &self.system,
+                            windows_share: false,
                             platform: Platform::Macos,
                             now: self.calendar.now(),
                             zone: &Utc,

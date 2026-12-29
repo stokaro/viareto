@@ -14,6 +14,8 @@ mod calls;
 mod click;
 mod crash;
 mod desktop;
+#[cfg(any(windows, test))]
+mod incoming;
 #[cfg(windows)]
 mod leave;
 mod pages;
@@ -55,15 +57,18 @@ fn report(messages: &[String]) {
 }
 
 fn open(links: &[String]) -> ExitCode {
-    let click = click::seen(links);
-    let sent = click::hand_over(&click);
+    deliver(&click::seen(links))
+}
+
+fn deliver(click: &viareto_system::handover::Click) -> ExitCode {
+    let sent = click::hand_over(click);
     // Without an application this program becomes it, as on macOS. A rule may
     // want to ask, and that takes a window.
     #[cfg(not(target_os = "macos"))]
     if sent == viareto_system::handover::Sent::NoResident && start::has_display() {
-        return start::for_click(&click);
+        return start::for_click(click);
     }
-    finish(&click::settle(&click, sent))
+    finish(&click::settle(click, sent))
 }
 
 fn finish(outcome: &click::Outcome) -> ExitCode {
@@ -103,6 +108,16 @@ fn main() -> ExitCode {
         languages.iter().map(String::as_str),
     ));
     viareto_system::store::read_browsers();
+    #[cfg(windows)]
+    if let Some(result) = incoming::activation() {
+        return match result {
+            Ok(click) => deliver(&click),
+            Err(message) => {
+                report(&[message]);
+                ExitCode::FAILURE
+            }
+        };
+    }
     // A link can have any character, and a text that is not one is passed
     // through as far as it can be read.
     let arguments: Vec<String> = std::env::args_os()

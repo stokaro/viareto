@@ -96,7 +96,8 @@ impl Channel {
         }
     }
 
-    /// Whether links can come this way on the platform.
+    /// Whether links can come this way on the platform without an additional
+    /// package identity. The Windows MSIX also registers the share channel.
     pub const fn exists_on(self, platform: Platform) -> bool {
         match self {
             Channel::Click

@@ -137,6 +137,10 @@ jobs:
       - name: Install, use and remove the packages
         if: runner.os != 'macOS'
         run: cargo xtask verify-package --target "$TARGET"
+      - name: Check the packaged share target on Windows 11
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        shell: powershell
+        run: ./xtask/src/check-msix.ps1
       - name: Keep what explains a failure of the packages
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

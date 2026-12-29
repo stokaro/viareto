@@ -872,7 +872,10 @@ pub const FEATURES: &[Feature] = &[
         reference: "A share extension sends links from any app's share menu to the router.",
         platforms: [
             built("Share extension, which the user turns on in System Settings"),
-            planned("Share target, which needs a packaged app identity", 179),
+            planned(
+                "The development MSIX has a receiver. The store identity and trials from two apps are pending. The MSI and archive have no share target",
+                179,
+            ),
             built("A share plugin on KDE Plasma; other desktops have no share menu"),
         ],
     },

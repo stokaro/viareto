@@ -2757,6 +2757,31 @@ mod windows {
         }
     }
 
+    /// A real Share source on the disposable desktop. The Windows test
+    /// driver chooses the packaged target and checks the receiving browser.
+    fn share_to_package(bench: &mut Bench, mode: &str, done: &Path) {
+        let links = match mode {
+            "one" => vec!["https://one.example/share"],
+            "pair" => vec!["https://two.example/share", "https://three.example/share"],
+            _ => panic!("expected one or pair"),
+        };
+        let mut picker = sample_picker();
+        picker.link = Some(links[0].to_owned());
+        let share = picker
+            .actions
+            .iter_mut()
+            .find(|action| action.share.is_some());
+        share.expect("the share action").share =
+            Some(links.into_iter().map(str::to_owned).collect());
+        ask(bench, picker);
+        assert!(bench.probe.press(PICKER, "share"));
+        let start = Instant::now();
+        while !done.exists() {
+            assert!(start.elapsed() < Duration::from_secs(60), "share timed out");
+            bench.probe.wait(Duration::from_millis(200));
+        }
+    }
+
     /// Runs what the arguments ask for. The number of cases that failed.
     fn work(signals: Receiver<Signal>) -> usize {
         let started = signals.recv_timeout(Duration::from_secs(60));
@@ -2769,6 +2794,10 @@ mod windows {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         match &arguments[..] {
+            ["share-to-package", mode, done] => {
+                share_to_package(&mut bench, mode, Path::new(done));
+                return 0;
+            }
             ["pictures", folder, look] => {
                 pictures(&mut bench, Path::new(folder), look);
                 return 0;

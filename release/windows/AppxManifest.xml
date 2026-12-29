@@ -27,6 +27,15 @@
       <uap:VisualElements DisplayName="Viareto (development)"
         Description="Viareto" BackgroundColor="transparent"
         Square150x150Logo="Assets\Viareto.png" Square44x44Logo="Assets\Viareto.png" />
+      <Extensions>
+        <uap:Extension Category="windows.shareTarget">
+          <uap:ShareTarget>
+            <uap:DataFormat>WebLink</uap:DataFormat>
+            <uap:DataFormat>Uri</uap:DataFormat>
+            <uap:DataFormat>Text</uap:DataFormat>
+          </uap:ShareTarget>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

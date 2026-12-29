@@ -26,6 +26,8 @@ The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [tra
 
 The [sandbox pictures](sandbox) show the Mac rule editor with a shortcut saved by another edition. The application test uses the real AppKit controls and a system fixture that reports the sandbox restriction. These pictures cover both languages and both appearances.
 
+The [Windows share pictures](share) show the rule editor and log with the Windows share target available. They use WinUI, a test system and two example addresses, in English and Russian and both appearances. Only the Windows MSIX adds that channel. These pictures do not exercise a share from another application.
+
 ## Names
 
 `TOPIC/SYSTEM[-PART][-LOOK].png`
