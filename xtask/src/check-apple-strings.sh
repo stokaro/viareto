@@ -13,7 +13,7 @@ register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServ
 installed=
 clean() {
     if [[ -n $installed ]]; then
-        "$register" -u "$installed/Viareto.app" || true
+        "$register" -u "$installed" || true
         rm -rf "$installed"
     fi
     rm -rf "$work"
@@ -48,13 +48,24 @@ xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx14.0" -warnings-
 
 if [[ -n $pictures ]]; then
     mkdir -p "$pictures"
-    installed=$(mktemp -d /Applications/ViaretoServices.XXXXXXXX)
-    ditto "$app" "$installed/Viareto.app"
-    "$register" -f "$installed/Viareto.app"
+    # Only claim a fresh path. Keep the bundle directly in Applications so
+    # the system's Services scan finds it even on a newly provisioned Mac.
+    destination=/Applications/Viareto.app
+    mkdir "$destination"
+    installed=$destination
+    ditto "$app" "$installed"
+    "$register" -f "$installed"
+    # The Services agent loads localizations on demand, independently of
+    # Launch Services. Ask it to scan both languages before opening a menu.
+    agent=/System/Library/CoreServices/pbs
+    if [[ -x $agent ]]; then
+        "$agent" -update en ru
+        "$agent" -dump 2>&1 | grep -i viareto >&2 || echo "No cached Viareto services" >&2
+    fi
     for look in light dark; do
-        "$tool" "$installed/Viareto.app" en "$pictures/macos-services-en-$look.png" \
-            -AppleLanguages '("en")'
-        "$tool" "$installed/Viareto.app" ru "$pictures/macos-services-ru-$look.png" \
-            -AppleLanguages '("ru-RU", "en")'
+        "$tool" "$installed" en "$pictures/macos-services-en-$look.png" \
+            -NSDebugServices com.stokaro.viareto -AppleLanguages '("en")'
+        "$tool" "$installed" ru "$pictures/macos-services-ru-$look.png" \
+            -NSDebugServices com.stokaro.viareto -AppleLanguages '("ru-RU", "en")'
     done
 fi

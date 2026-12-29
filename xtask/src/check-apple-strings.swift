@@ -27,6 +27,7 @@ final class Picture: NSObject {
     let file: String
     var taken = false
     var required = [String]()
+    var lastReport = ""
 
     init(file: String) {
         self.file = file
@@ -47,9 +48,9 @@ final class Picture: NSObject {
         item.submenu = menu
         application.addItem(item)
         app.mainMenu = bar
-        app.servicesMenu = menu
-        app.registerServicesMenuSendTypes([.string], returnTypes: [])
         app.finishLaunching()
+        app.servicesMenu = menu
+        app.registerServicesMenuSendTypes([.string, .rtf], returnTypes: [])
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 700, height: 480),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -58,11 +59,8 @@ final class Picture: NSObject {
         window.contentView = text
         window.center()
         window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(text)
-        text.selectAll(nil)
         app.activate()
         required = titles
-        NSUpdateDynamicServices()
         // The service registry can still be updating after lsregister exits.
         // AppKit builds the entries when the menu opens. Inspect them before
         // canceling the menu, while the selection is still in effect.
@@ -70,6 +68,9 @@ final class Picture: NSObject {
         let y = NSScreen.main!.frame.maxY - 90
         while !taken && Date() < deadline {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            window.makeFirstResponder(text)
+            text.selectAll(nil)
+            menu.update()
             let timer = Timer(
                 timeInterval: 0.5, target: self, selector: #selector(save), userInfo: nil, repeats: false)
             RunLoop.main.add(timer, forMode: .common)
@@ -85,9 +86,16 @@ final class Picture: NSObject {
     @objc func save() {
         defer { menu.cancelTracking() }
         let visible = menu.items.filter { !$0.isHidden }.map(\.title)
-        let offered = visible.filter { $0.contains("Viareto") }
-        let report = "Services offered \(offered) for \(required)\n"
-        FileHandle.standardError.write(Data(report.utf8))
+        let app = NSApplication.shared
+        let text = app.keyWindow?.firstResponder as? NSTextView
+        let accepts = app.validRequestor(forSendType: .string, returnType: nil) != nil
+        let report = "Services offered \(visible) for \(required). Active \(app.isActive), "
+            + "menu attached \(app.servicesMenu === menu), selection \(text?.selectedRange().length ?? 0), "
+            + "accepts text \(accepts), items \(menu.numberOfItems).\n"
+        if lastReport != report {
+            lastReport = report
+            FileHandle.standardError.write(Data(report.utf8))
+        }
         guard required.count == 2, required.allSatisfy(visible.contains) else { return }
         let size = menu.size
         let height = min(Int(NSScreen.main!.frame.height) - 74, Int(size.height.rounded(.up)) + 40)
