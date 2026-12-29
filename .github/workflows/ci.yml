@@ -131,6 +131,9 @@ jobs:
       - name: Make the packages
         if: runner.os != 'macOS'
         run: cargo xtask package --target "$TARGET"
+      - name: Build and verify the development MSIX
+        if: runner.os == 'Windows'
+        run: cargo xtask msix --target "$TARGET"
       - name: Install, use and remove the packages
         if: runner.os != 'macOS'
         run: cargo xtask verify-package --target "$TARGET"

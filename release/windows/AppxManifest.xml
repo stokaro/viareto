@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 rescap">
+  <!-- This is Microsoft's unsigned test identity marker. Never use a store identity here. -->
+  <Identity Name="Viareto.Development"
+    Publisher="CN=Viareto Development, OID.2.25.311729368913984317654407730594956997722=1"
+    ProcessorArchitecture="@ARCH@" Version="@VERSION@" />
+  <Properties>
+    <DisplayName>Viareto (development)</DisplayName>
+    <PublisherDisplayName>Viareto Development</PublisherDisplayName>
+    <Logo>Assets\Viareto.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="ru-RU" />
+  </Resources>
+  <Applications>
+    <Application Id="Viareto" Executable="viareto.exe"
+      uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="Viareto (development)"
+        Description="Viareto" BackgroundColor="transparent"
+        Square150x150Logo="Assets\Viareto.png" Square44x44Logo="Assets\Viareto.png" />
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

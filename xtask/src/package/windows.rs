@@ -27,7 +27,8 @@ const COMPONENT: &str = "B1DC6F9C-D251-4385-B47E-6CCA90F610E8";
 /// The libraries of Visual C++ that a new Windows does not have.
 const MISSING: &[&str] = &["vcruntime", "msvcp", "concrt", "vccorlib", "vcomp", "mfc"];
 
-pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf>> {
+/// The same programs, runtime and notices go to all three Windows formats.
+pub(super) fn stage(root: &Path, build: &Build, stage: &Path) -> Result<()> {
     let target = &build.target;
     let options = Options {
         target: Some(target.clone()),
@@ -36,9 +37,6 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
     runtime::runtime(root, &options)?;
     let built = programs(root, target, &[])?;
 
-    let name = format!("viareto-{}-{target}", build.file_version());
-    let work = folder.join("work");
-    let stage = work.join(&name);
     for program in PROGRAMS {
         let program = format!("{program}.exe");
         put(
@@ -54,7 +52,7 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
     // The notices of Windows show it.
     let icon = root.join(ICON);
     put(&stage.join(name_of(&icon)?), &fs::read(&icon)?, false)?;
-    needs_nothing_else(&stage)?;
+    needs_nothing_else(stage, architecture(target)?)?;
     let about = stage.join("About");
     notices(root, &about, belongs)?;
     put(
@@ -62,6 +60,15 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
         build.info()?.as_bytes(),
         false,
     )?;
+    Ok(())
+}
+
+pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf>> {
+    let target = &build.target;
+    let name = format!("viareto-{}-{target}", build.file_version());
+    let work = folder.join("work");
+    let stage = work.join(&name);
+    self::stage(root, build, &stage)?;
     let readme = fs::read_to_string(root.join("release/windows/README.txt"))?;
     let readme = readme
         .replace("@VERSION@", &build.version)
@@ -281,14 +288,22 @@ fn belongs(name: &str) -> bool {
 
 /// Viareto has to start on a new Windows, so no file may want a library that
 /// another installer brings.
-fn needs_nothing_else(stage: &Path) -> Result<()> {
+fn needs_nothing_else(stage: &Path, arch: &str) -> Result<()> {
+    let expected = match arch {
+        "x64" => 0x8664,
+        "arm64" => 0xaa64,
+        _ => return Err(format!("unknown Windows architecture {arch}").into()),
+    };
     for name in files(stage)? {
         let lower = name.to_ascii_lowercase();
         if !lower.ends_with(".exe") && !lower.ends_with(".dll") {
             continue;
         }
-        let libraries = imports(&fs::read(stage.join(&name))?)
+        let (machine, libraries) = imports(&fs::read(stage.join(&name))?)
             .ok_or_else(|| format!("{name} is no program for Windows"))?;
+        if machine != expected {
+            return Err(format!("{name} is not for {arch} (machine {machine:#06x})").into());
+        }
         let is_own = PROGRAMS.iter().any(|own| lower == format!("{own}.exe"));
         for library in libraries {
             let library = library.to_ascii_lowercase();
@@ -304,9 +319,9 @@ fn needs_nothing_else(stage: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The libraries that a program loads, at its start or later.
+/// The COFF machine type and the libraries that the program loads, at its start or later.
 /// <https://learn.microsoft.com/en-us/windows/win32/debug/pe-format>
-fn imports(file: &[u8]) -> Option<Vec<String>> {
+fn imports(file: &[u8]) -> Option<(u16, Vec<String>)> {
     let word = |at: usize| Some(u16::from_le_bytes(file.get(at..at + 2)?.try_into().ok()?));
     let double = |at: usize| {
         let bytes = file.get(at..at + 4)?.try_into().ok()?;
@@ -347,7 +362,7 @@ fn imports(file: &[u8]) -> Option<Vec<String>> {
             row += size;
         }
     }
-    Some(found)
+    Some((word(head + 4)?, found))
 }
 
 #[cfg(test)]
@@ -410,6 +425,7 @@ mod tests {
         let mut set = |at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
         set(0x3C, &0x80_u32.to_le_bytes());
         set(0x80, b"PE\0\0");
+        set(0x84, &0x8664_u16.to_le_bytes());
         set(0x86, &1_u16.to_le_bytes());
         set(0x94, &240_u16.to_le_bytes());
         set(0x98, &0x20B_u16.to_le_bytes());
@@ -430,7 +446,7 @@ mod tests {
     fn the_libraries_of_a_program_are_found() {
         let file = program();
         assert_eq!(
-            imports(&file).unwrap(),
+            imports(&file).unwrap().1,
             ["KERNEL32.dll", "VCRUNTIME140.dll"]
         );
         assert_eq!(imports(&file[..0x250]), None);
@@ -438,7 +454,15 @@ mod tests {
 
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("a.dll"), &file).unwrap();
-        let error = needs_nothing_else(folder.path()).unwrap_err();
+        let error = needs_nothing_else(folder.path(), "x64").unwrap_err();
         assert_eq!(error.to_string(), "a.dll needs vcruntime140.dll");
+        let error = needs_nothing_else(folder.path(), "arm64").unwrap_err();
+        assert_eq!(error.to_string(), "a.dll is not for arm64 (machine 0x8664)");
+        let mut arm = file;
+        arm[0x84..0x86].copy_from_slice(&0xaa64_u16.to_le_bytes());
+        arm[0x244..0x248].fill(0); // No delay-loaded library.
+        fs::write(folder.path().join("a.dll"), arm).unwrap();
+        needs_nothing_else(folder.path(), "arm64").unwrap();
+        assert!(needs_nothing_else(folder.path(), "x64").is_err());
     }
 }

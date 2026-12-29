@@ -30,11 +30,19 @@ The installer does not put `viareto-cli` on the `PATH`.
 - `viareto.exe` is a program without a console. A click starts it, and no window of its own appears.
 - Both have a version resource, and the application an icon. The build scripts write the resource file themselves (`release/windows/resource.rs`), so the code for Windows can be checked on another system.
 
+## MSIX for development
+
+For [#179](https://github.com/stokaro/viareto/issues/179) the share dialog needs an application with a [package identity](https://learn.microsoft.com/en-us/windows/apps/develop/windows-integration/integrate-sharesheet-receive). [#355](https://github.com/stokaro/viareto/issues/355) adds [a separate build](../development.md#msix-for-development) so development can start before a store identity is available. The MSI and the archive keep their existing registration and files.
+
+The [application entry](../../release/windows/AppxManifest.xml) declares a packaged classic desktop application at `mediumIL` with `runFullTrust`. This [trust level](https://learn.microsoft.com/en-us/windows/msix/msix-containerization-overview) lets the application use ordinary desktop APIs under the current account. Windows can still redirect files and registry keys. Access to browser data, registration and external browser launches need checks after installation. Store approval of restricted capabilities remains open.
+
+The name `Viareto.Development` and Microsoft's [unsigned publisher marker](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package) belong only to the Windows 11 test package. The [four version numbers](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/package-identity-overview) start with 1 and continue with the three numbers of the program. For example, `0.1.0-dev` gives `1.0.1.0`. The build information contains the exact version and commit. This numbering is local to the test identity. The Microsoft Store needs its own identity, version policy, review and distribution arrangements under [#3](https://github.com/stokaro/viareto/issues/3).
+
 ## Other ways
 
 | Way | Why not |
 | --- | --- |
 | Inno Setup, NSIS | Outside of Windows Installer: no transaction, and administrators cannot distribute it the way they do with an MSI |
-| MSIX | Needs a trusted signature. Its registry and folders are not those that other programs see, so browsers would be started from a sandbox. The share target of [#38](https://github.com/stokaro/viareto/issues/38) needs such a package, so it can come as one more edition |
+| MSIX as the only Windows package | The installer and portable archive also need to work without package identity. The separate development package exercises the format planned for the Microsoft Store. |
 | The dialogs of WiX | Old, blurred on a screen with a high density, and they need a library in the MSI |
 | The WinUI runtime from Microsoft's installer | One more installation, with rights of an administrator on some computers. See [the toolkit](ui-toolkit.md#winui-3-from-rust) |
