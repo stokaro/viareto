@@ -17,6 +17,7 @@ The two store editions let someone start for free and make a single purchase to 
 - The [macOS development disk image](../development.md#package-for-macos) has a universal application. Ordinary CI has no developer signature. A maintainer can explicitly request a separate signing and notarization check. That workflow keeps a verification report. The signed image stays on the temporary runner. A tag push does not request signing. This keeps the signed public application on the store channel.
 - A [Windows installer and an archive](windows-packages.md) already exist. The decision to sell through the Microsoft Store leaves open whether either download will be offered to users outside the store, with which features, signature, terms and update path.
 - The [Linux packages](../development.md#packages-for-linux) are tested on both architectures. CI artifacts are development builds. A package repository and a portable updater would need their own delivery and verification.
+- The [sandboxed macOS development build](../development.md#try-the-macos-sandbox) has its own entitlements and a separate build directory. It exercises restrictions without a developer identity.
 - Both store editions still need implementation and store review. The workflows here do not submit applications, sell licenses or publish releases.
 
 ## Public names and development identifiers

@@ -158,6 +158,10 @@ flowchart LR
 
 A signal of the shell can carry a token, and so can a message of a click. The application gives it to the first thing that comes to the front because of that signal: a frame that opens a window, or a job that starts a program. An answer of a job brings the token of its question back. The application does not look into a token. A desktop makes one only for a program whose entry says `StartupNotify=true`. On macOS the system does this by itself, and there are none.
 
+### The sandboxed Mac application
+
+The [development variant](development.md#try-the-macos-sandbox) builds the application and its helper in one Cargo invocation. The system crate selects the sandbox restrictions at compile time. The catalog removes browser options requiring launch arguments. The launcher checks again before delivery, because a saved destination can predate the current capabilities. The automation port distinguishes an edition that cannot run shortcuts from a temporary failure to list them. Only the former removes the choice for new rules.
+
 ### The running application
 
 ```mermaid
@@ -192,7 +196,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | --- | --- |
 | Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background). Any other app by its identity or by the file the user chose, and whether it was made from a web page. The apps that take links with a scheme of their own |
 | Launcher | Start a target with links and options; report a failure and how many links were open before it |
-| Automations | Run a shortcut or a program of the user as a rule's destination, stop it at its deadline, and list the shortcuts |
+| Automations | Report a permanent restriction of the edition, run a shortcut or a program as a rule's destination, stop it at its deadline and list the shortcuts |
 | Default-browser registration | Which app gets http links and which one https links, how to become it, and how to give both back to the browsers from before |
 | Changes of the default browser | Wait until the system may have another default browser. Windows reports a change of its registry and Linux one of the lists of default apps; macOS has no message for this, and Viareto asks every five seconds there |
 | Login item | Whether the system starts Viareto at login, how to change it, and whether the user switched it off in the system's own list |

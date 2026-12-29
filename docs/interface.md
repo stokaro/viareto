@@ -349,6 +349,8 @@ The page Apps has a row for every service that has an app on this platform, or t
 
 ## The rules
 
+In the [sandboxed Mac build](development.md#try-the-macos-sandbox), the rule editor omits the shortcut destination for new rules. A [saved action](../screenshots/sandbox) stays visible as the existing selection, with a reason and no shortcut picker or retry button. The user can choose another destination. The standard build still offers shortcuts and allows another attempt when the list is temporarily unavailable.
+
 The page Rules has the list of all rules in their order, each with a switch, its destination's icon and one line that says when it applies and where the link goes. A rule whose destination cannot be used says so in the list, and so does one that never matches or that an earlier rule hides. "Add…" and "Edit…", a double click and Return open the editor. It is a window of its own, so that the user can look up another rule or copy a link while it is open.
 
 The editor works on a copy, and nothing changes before "Save". Closing it with changes asks whether to save them. It refuses a rule without a name or without a condition, and a regular expression that is not valid has the reason below its field while the user types. The explanation below the conditions covers the types that the rule uses.

@@ -630,6 +630,10 @@ pub(crate) fn folder_from(
     }
     let (name, below) = if cfg!(windows) {
         ("LOCALAPPDATA", r"Viareto\run")
+    } else if cfg!(all(target_os = "macos", feature = "mac-app-sandbox")) {
+        // HOME already includes the container. With the settings path as
+        // well, the name of the socket can be too long for sockaddr_un.
+        ("HOME", ".viareto")
     } else if cfg!(target_os = "macos") {
         ("HOME", "Library/Application Support/Viareto/run")
     } else if variable("XDG_RUNTIME_DIR").is_some() {
@@ -1031,6 +1035,29 @@ mod tests {
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&run), 0o700);
         assert_eq!(mode(&run.join(SOCKET)), 0o600);
+    }
+
+    #[cfg(all(target_os = "macos", feature = "mac-app-sandbox"))]
+    #[test]
+    fn a_resident_in_a_sandbox_home_can_receive_a_click() {
+        // Use the short spelling of /tmp so the test folder stands in for
+        // /Users and a login name, regardless of the runner's temp folder.
+        let root = tempfile::tempdir_in("/tmp").unwrap();
+        let home = root
+            .path()
+            .join("Library/Containers/com.stokaro.viareto/Data");
+        let run = folder_from(&|name| (name == "HOME").then(|| home.clone().into())).unwrap();
+        assert!(run.starts_with(&home));
+        let resident = Resident::start(&run).unwrap().unwrap();
+        let door = resident.door();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || resident.run(move |click| sender.send(click).unwrap()));
+        let sent = click("https://sandbox.example/next");
+        assert_eq!(send(&run, &sent), Sent::Taken);
+        assert_eq!(receiver.recv_timeout(RESIDENT_PATIENCE).unwrap(), sent);
+        door.close();
+        assert!(!run.exists());
+        assert_eq!(send(&run, &sent), Sent::NoResident);
     }
 
     #[test]

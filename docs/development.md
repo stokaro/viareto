@@ -37,6 +37,7 @@ cargo xtask build --release
 cargo xtask test
 cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
+cargo xtask sandbox               # target/sandbox/Viareto.app, to try the macOS App Sandbox
 cargo xtask package               # the packages for users of this system
 cargo xtask verify-package        # look into them, install, use and remove them
 cargo xtask gui-capture           # pictures of every window, see screenshots/README.md
@@ -213,6 +214,26 @@ A version such as `0.1.0-dev` becomes `0.1.0~dev+20261224123518.9a17c04`, with t
 The files that a package brings and those that Viareto writes itself without one are the same, in `crates/system/linux`. The rest is in `release/linux`.
 
 `cargo xtask verify-package` needs `docker` and runs on any system. It uses the settings of `docker`, such as `DOCKER_CONTEXT`, and copies the files, so the containers can be on another machine. Its result is `viareto-TARGET.evidence.json` beside the packages, with all eight hashes and the files and results for each of the 13 test installations. When a check fails, `kept` beside the packages has a picture of the desktop at that moment, what Viareto and the desktop said, and the links that arrived. CI keeps that folder as an artifact, on every system. CI runs both commands for each pull request and keeps the files for 14 days.
+
+## Try the macOS sandbox
+
+Use a test account or a disposable Mac. The two builds share the development bundle identifier. Keep only one registered copy when trying links. Do not select either one as the default on a working desktop.
+
+```sh
+cargo xtask sandbox
+```
+
+Both `cargo xtask test` and `cargo xtask check` exercise the system crate twice on macOS. The desktop tests use all features to check the sandbox limits. The terminal CLI suite runs with the ordinary system crate in a separate Cargo invocation, so it can also check profiles and arguments through Launch Services. Selecting both together with `--workspace --all-features` gives the CLI the restrictions of the sandboxed helper.
+
+This builds for the current Mac. `--target` and `--release` work as for `bundle`. Cargo keeps the intermediate programs in `target/sandbox-build` and the result in `target/sandbox/Viareto.app`. The command does not install or launch the application. It needs no signing account. It checks the ad hoc signatures and compares the entitlements read back from every signed program with the property lists in [apps/viareto/macos](../apps/viareto/macos). A mismatch fails the command.
+
+Both the desktop application and its command-line helper use `viareto-system/mac-app-sandbox`. This feature controls which operations the programs offer. The entitlements on the signed bundle enable confinement. Just running the executable from the Cargo build folder does not test the sandbox. The embedded helper inherits the application's sandbox and is for the application to start. For a terminal, build the standalone CLI as usual.
+
+The standard development bundle, the [disk image](#package-for-macos) and the [manual signing check](../.github/workflows/release.yml) use the standard build. The sandboxed build is a development check for [#40](https://github.com/stokaro/viareto/issues/40). It has no store signature, provisioning profile or purchase flow.
+
+- Web links still go through the rules. Browsers can open ordinary links, including in the background where supported. This build never requests a browser profile, private or new window, app window or extra arguments. A saved rule with a missing profile reports the problem and uses the browser without the profile. A Chromium web app that needs a browser switch fails before sending the link, so the router can use its fallback.
+- This build does not use another application's menus or read its window titles. It does not look through Slack's files for workspaces. It cannot run shortcuts as destinations. An [existing rule](../screenshots/sandbox) keeps the action and shows the reason. The Safari and share extensions are included. Shortcuts and Focus still need an authorized way for their extension to contact the sandboxed instance.
+- The [CI link test](../xtask/src/check-sandbox.sh) runs only on a disposable GitHub-hosted Mac. It starts the sandboxed program, uses settings in its own container and routes two links to a test browser. Before distribution, check permissions for user-selected folders, extension delivery, login and defaults in a signed store build on supported systems. The ordinary package checks do not qualify that build.
 
 ## Package for macOS
 

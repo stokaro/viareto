@@ -454,7 +454,9 @@ mod tests {
         // Without a place for the application to listen there are settings
         // all the same.
         let run = (!cfg!(windows)).then(|| {
-            let folder = if cfg!(target_os = "macos") {
+            let folder = if cfg!(all(target_os = "macos", feature = "mac-app-sandbox")) {
+                "/home/me/.viareto"
+            } else if cfg!(target_os = "macos") {
                 "/home/me/Library/Application Support/Viareto/run"
             } else {
                 "/home/me/.local/state/viareto/run"

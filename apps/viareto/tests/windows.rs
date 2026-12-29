@@ -1460,6 +1460,7 @@ mod mac {
 
     fn pictures(bench: &mut Bench, folder: &Path) {
         let translated = folder.join("translation");
+        let sandbox = folder.join("sandbox");
         for surface in [
             "settings",
             "rules",
@@ -1785,6 +1786,14 @@ mod mac {
                 check_marks(bench, name, frame.is_rtl);
             }
             MacShell.hide(frame.surface);
+        }
+        std::fs::create_dir_all(&sandbox).expect("a folder for the sandbox pictures");
+        for tag in ["en", "ru"] {
+            let frame = super::app::tests::sandbox_editor(tag);
+            MacShell.show(&frame);
+            bench.probe.wait(Duration::from_millis(100));
+            shoot(bench, EDITOR, &sandbox, &format!("rule-{tag}"));
+            MacShell.hide(EDITOR);
         }
         println!("scale {}", bench.probe.scale());
     }

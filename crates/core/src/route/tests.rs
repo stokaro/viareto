@@ -791,6 +791,25 @@ fn a_place_without_arguments_does_not_get_any() {
 }
 
 #[test]
+fn a_saved_shortcut_in_an_edition_without_automations_falls_back_once() {
+    let mut bench = Bench::new();
+    let why = "this edition cannot run shortcuts";
+    bench.system.no_automations.set(Some(why));
+    bench.rule("later", "example.com", automation("Save"));
+    let links = ["https://example.com/"];
+    let report = bench.route(&click(&links));
+    assert!(bench.system.automations.borrow().is_empty());
+    assert_eq!(bench.system.opened(), [opened("Firefox", &links)]);
+    assert!(report.lost.is_empty());
+    assert_eq!(report.opened.len(), 1);
+    assert_eq!(report.notices.len(), 1);
+    assert!(report.notices[0].contains(why));
+    let events = bench.events();
+    assert!(events.contains(&"target-failed".to_owned()), "{events:?}");
+    assert!(!events.contains(&"ran".to_owned()));
+}
+
+#[test]
 fn a_link_opens_in_the_browser_when_the_automation_fails() {
     let mut bench = Bench::new();
     bench.rule("later", "example.com", automation("Save"));

@@ -30,6 +30,8 @@ On macOS and Linux only your account can read these files. The log shows links w
 
 The [browser extension](browser-extension.md) reads no page. For the sites that you name, it hands the address of a clicked link to Viareto on the same computer.
 
+The [Mac sandbox build](development.md#try-the-macos-sandbox) has permission for [outgoing connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.client) to expand short links and [files you choose](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write) for import and export. It has no entitlement for incoming network connections. It skips browser profiles, Slack workspace files and reading other applications' window titles.
+
 ## The report
 
 "Show Report…" on the page Advanced, or `viareto-cli report`, writes a text for somebody who helps you with a problem. You read it before you copy it, and Viareto does not send it.

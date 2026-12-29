@@ -162,6 +162,9 @@ fn control_page(version: &str) -> &'static str {
     }
 }
 
+/// Restrictions of the signed variant, also used when inspecting bundles.
+const SANDBOXED: bool = cfg!(feature = "mac-app-sandbox");
+
 /// The services of this Mac.
 #[derive(Clone, Debug)]
 pub struct System {
@@ -172,7 +175,7 @@ pub struct System {
 impl Default for System {
     fn default() -> System {
         System {
-            sandboxed: std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some(),
+            sandboxed: SANDBOXED,
         }
     }
 }
@@ -204,6 +207,10 @@ fn app_from(bundle: &Path) -> Option<App> {
 fn workspaces_of(id: &AppId, bundle: &Path) -> Workspaces {
     if id.as_str() != "com.tinyspeck.slackmacgap" {
         return Workspaces::None;
+    }
+    // A grant of Full Disk Access does not give our sandbox access to Slack.
+    if SANDBOXED {
+        return Workspaces::Unknown(ProfilesUnknown::Unreadable);
     }
     let Some(home) = std::env::home_dir() else {
         return Workspaces::None;
@@ -282,7 +289,11 @@ impl WebApp {
         ])
     }
 
-    fn open(&self, links: &[Link], background: bool) -> Result<(), NotOpened> {
+    fn open(&self, system: &System, links: &[Link], background: bool) -> Result<(), NotOpened> {
+        // This would need both the browser's Local State and launch arguments.
+        if system.sandboxed {
+            return Err(PortError::new(word!("mac-sandbox-arguments")).into());
+        }
         let browser = ffi::apps_with_id(&self.browser).into_iter().next();
         let browser = browser.ok_or_else(|| PortError::new(say!("mac-no-app-browser")))?;
         let profile = self.profile()?;
@@ -389,6 +400,9 @@ impl Catalog for System {
     }
 
     fn open_permissions(&self) -> Result<(), PortError> {
+        if self.sandboxed {
+            return Err(PortError::new(word!("mac-sandbox-access")));
+        }
         run_open(&[PERMISSIONS.to_owned()])
     }
 
@@ -408,8 +422,11 @@ impl Catalog for System {
     }
 
     fn look_into_menus(&self) {
+        if self.sandboxed {
+            return;
+        }
         let Some(before) = note() else { return };
-        if self.sandboxed || !ffi::element::is_allowed() {
+        if !ffi::element::is_allowed() {
             return;
         }
         let bundle = ffi::apps_with_id(SAFARI).into_iter().next();
@@ -545,6 +562,9 @@ fn open_in_safari(
 /// front says nothing.
 impl WindowTitles for System {
     fn title(&self, source: &Source) -> Availability<String> {
+        if self.sandboxed {
+            return Availability::unavailable(word!("mac-sandbox-titles"));
+        }
         let Source::Known(app) = source else {
             return Availability::unavailable(word!("system-unknown-source"));
         };
@@ -565,7 +585,9 @@ impl WindowTitles for System {
     }
 
     fn access(&self) -> TitleAccess {
-        if ffi::element::is_allowed() {
+        if self.sandboxed {
+            TitleAccess::Never(word!("mac-sandbox-titles"))
+        } else if ffi::element::is_allowed() {
             TitleAccess::Open
         } else {
             TitleAccess::Asks(control_page(&version().unwrap_or_default()))
@@ -573,6 +595,9 @@ impl WindowTitles for System {
     }
 
     fn ask_for_access(&self) -> Result<(), PortError> {
+        if self.sandboxed {
+            return Err(PortError::new(word!("mac-sandbox-titles")));
+        }
         ffi::element::ask();
         Ok(())
     }
@@ -786,8 +811,8 @@ fn run_open(arguments: &[String]) -> Result<(), PortError> {
 
 impl System {
     fn shortcuts(&self) -> Result<Command, PortError> {
-        if self.sandboxed {
-            return Err(PortError::new(say!("mac-no-shortcuts")));
+        if let Some(why) = self.unavailable() {
+            return Err(PortError::new(why));
         }
         let mut command = Command::new("/usr/bin/shortcuts");
         command.current_dir("/").stdin(Stdio::null());
@@ -799,9 +824,13 @@ impl System {
 const LIST_LIMIT: Duration = Duration::from_secs(20);
 
 impl Automations for System {
+    fn unavailable(&self) -> Option<&'static str> {
+        self.sandboxed.then(|| word!("mac-no-shortcuts"))
+    }
+
     fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
+        let mut command = self.shortcuts()?;
         automation::run(context, DEADLINE, |file| {
-            let mut command = self.shortcuts()?;
             command.args(["run", "--input-path", file, "--", &automation.run]);
             Ok(command)
         })
@@ -829,6 +858,16 @@ impl Automations for System {
 
 impl Launcher for System {
     fn open(&self, place: &Place, links: &[Link], options: &OpenOptions) -> Result<(), NotOpened> {
+        // A stored destination can outlive the browser list it came from.
+        // Fail before delivery so the router can make one fallback choice.
+        if self.sandboxed
+            && (!place.is_any_window()
+                || options.new_window
+                || options.app_window
+                || !options.arguments.is_empty())
+        {
+            return Err(PortError::new(word!("mac-sandbox-arguments")).into());
+        }
         if let Some((container, around)) = place.in_container() {
             return containers::open(self, container, &around, links, options);
         }
@@ -862,7 +901,7 @@ impl Launcher for System {
             && links.iter().all(Link::is_web)
             && let Some(app) = WebApp::at(&bundle)
         {
-            return app.open(links, options.background);
+            return app.open(self, links, options.background);
         }
         // A browser that runs would open another window for its arguments.
         let is_there = links.is_empty() && place.is_any_window() && runs(&bundle);
@@ -1121,6 +1160,16 @@ mod tests {
     use viareto_core::target::{Family, ProfileId};
 
     #[test]
+    fn the_build_chooses_the_sandbox() {
+        let system = System::default();
+        assert_eq!(system.sandboxed, cfg!(feature = "mac-app-sandbox"));
+        if system.sandboxed {
+            assert!(system.shortcuts().is_err());
+            assert!(system.use_menus().is_err());
+        }
+    }
+
+    #[test]
     fn the_permission_has_the_name_of_this_macos() {
         for (version, page) in [
             ("macOS 12.7.6", "Accessibility"),
@@ -1288,6 +1337,11 @@ mod tests {
             page: Link::parse("https://chat.example/app/").unwrap(),
         };
         assert_eq!(app, expected);
+        let sandbox = System { sandboxed: true };
+        let request = Link::parse("https://chat.example/app/a").unwrap();
+        let error = app.open(&sandbox, &[request], false).unwrap_err();
+        assert_eq!(error.opened, 0);
+        assert!(error.error.0.contains("App Sandbox"), "{error:?}");
         let arguments = |link: &str| {
             let link = Link::parse(link).unwrap();
             app.arguments(&ProfileId::new("Default"), &link)
@@ -1450,6 +1504,65 @@ mod tests {
     }
 
     #[test]
+    fn the_sandbox_never_offers_access_to_other_windows() {
+        let system = System { sandboxed: true };
+        assert!(matches!(system.access(), TitleAccess::Never(_)));
+        assert!(system.ask_for_access().is_err());
+        assert!(system.open_permissions().is_err());
+        assert!(system.use_menus().is_err());
+        assert!(system.shortcuts().is_err());
+        assert!(matches!(
+            system.title(&Source::Unknown(String::new())),
+            Availability::Unavailable(_)
+        ));
+    }
+
+    #[test]
+    fn the_sandbox_rejects_stale_destinations_before_starting_anything() {
+        let system = System { sandboxed: true };
+        let gone = browser("com.example.gone", "Gone", Family::Chromium);
+        let plain = Place::Browser {
+            browser: gone.clone(),
+            profile: None,
+        };
+        let profile = Place::Browser {
+            browser: gone.clone(),
+            profile: Some(ProfileId::new("Profile 1")),
+        };
+        let private = Place::Private { browser: gone };
+        let links = [Link::parse("https://example.com/").unwrap()];
+        for (place, options) in [
+            (&profile, OpenOptions::default()),
+            (&private, OpenOptions::default()),
+            (
+                &plain,
+                OpenOptions {
+                    app_window: true,
+                    ..OpenOptions::default()
+                },
+            ),
+            (
+                &plain,
+                OpenOptions {
+                    new_window: true,
+                    ..OpenOptions::default()
+                },
+            ),
+            (
+                &plain,
+                OpenOptions {
+                    arguments: vec!["--mute-audio".into()],
+                    ..OpenOptions::default()
+                },
+            ),
+        ] {
+            let error = system.open(place, &links, &options).unwrap_err();
+            assert_eq!(error.opened, 0);
+            assert!(error.error.0.contains("App Sandbox"), "{error:?}");
+        }
+    }
+
+    #[test]
     fn a_missing_browser_is_an_error() {
         let place = Place::Browser {
             browser: browser("com.example.gone", "Gone", Family::Other),
@@ -1525,6 +1638,14 @@ mod tests {
     fn this_mac_lists_safari() {
         let system = System::default();
         let browsers = system.browsers().unwrap();
+        if system.sandboxed {
+            for browser in &browsers {
+                let can = browser.capabilities;
+                assert!(!can.profiles && !can.private_window && !can.new_window);
+                assert!(!can.arguments && !can.app_window);
+                assert!(browser.profiles.is_empty() && browser.data.is_none());
+            }
+        }
         let safari = browsers
             .iter()
             .find(|browser| browser.id == "com.apple.Safari".into())

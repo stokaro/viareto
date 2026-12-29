@@ -1,8 +1,8 @@
 //! The macOS application bundle. macOS hands links only to a bundle that
 //! declares them, so a bare executable cannot be tried.
 //!
-//! `cargo xtask bundle` makes one for this machine, `cargo xtask package` one
-//! for users.
+//! `cargo xtask bundle` and `cargo xtask sandbox` make bundles for this Mac.
+//! The universal disk image uses the standard bundle.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ const ICON: &str = "apps/viareto/macos/Viareto.icns";
 const SAFARI_INFO: &str = "apps/viareto/macos/Safari.plist";
 const SHARE_INFO: &str = "apps/viareto/macos/Share.plist";
 const SHORTCUTS_INFO: &str = "apps/viareto/macos/Shortcuts.plist";
+const APP_RIGHTS: &str = "apps/viareto/macos/Sandbox.entitlements";
+const HELPER_RIGHTS: &str = "apps/viareto/macos/Helper.entitlements";
 /// What the extensions may do.
 const RIGHTS: &str = "apps/viareto/macos/Extension.entitlements";
 const SHORTCUTS_RIGHTS: &str = "apps/viareto/macos/Shortcuts.entitlements";
@@ -31,46 +33,86 @@ const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
 /// The oldest macOS for the programs. The property lists say the same.
 pub const OLDEST: &str = "12.0";
 
-pub fn bundle(root: &Path, options: &Options) -> Result<()> {
+/// Which programs to build and what they may do.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Edition {
+    Standard,
+    Sandbox,
+}
+
+pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     if !cfg!(target_os = "macos") {
         return Err("an application bundle can only be made on macOS".into());
     }
-    cargo(
-        root,
-        options,
-        &[
-            "build",
-            "-p",
-            "viareto",
-            "-p",
-            "viareto-cli",
-            "-p",
-            SHARE_CRATE,
-        ],
-    )?;
     let target = target_folder(root);
-    let mut built = target.clone();
+    let mut args = vec![
+        "build",
+        "-p",
+        "viareto",
+        "-p",
+        "viareto-cli",
+        "-p",
+        SHARE_CRATE,
+    ];
+    // Build the app and its helper together with the same system services.
+    // Leave the ordinary executables in target/debug or target/release alone.
+    let separate = target.join("sandbox-build");
+    let mut built = match edition {
+        Edition::Standard => target.clone(),
+        Edition::Sandbox => {
+            args.extend([
+                "-p",
+                "viareto-system",
+                "--features",
+                "viareto-system/mac-app-sandbox",
+                "--target-dir",
+                separate.to_str().ok_or("the path is not UTF-8")?,
+            ]);
+            separate.clone()
+        }
+    };
+    cargo(root, options, &args)?;
     if let Some(triple) = &options.target {
         built.push(triple);
     }
     built.push(if options.release { "release" } else { "debug" });
 
-    let bundle = target.join("bundle/Viareto.app");
+    let bundle = target.join(match edition {
+        Edition::Standard => "bundle/Viareto.app",
+        Edition::Sandbox => "sandbox/Viareto.app",
+    });
     let architecture = match options.target.as_deref() {
         Some(triple) if triple.starts_with("x86_64") => "x86_64",
         Some(_) => "arm64",
         None if cfg!(target_arch = "x86_64") => "x86_64",
         None => "arm64",
     };
-    assemble(root, &built, &[architecture], &bundle)?;
-    sign(root, &bundle, &Signature::Local)?;
+    assemble(root, &built, &[architecture], &bundle, edition)?;
+    match edition {
+        Edition::Standard => sign(root, &bundle, &Signature::Local, edition)?,
+        Edition::Sandbox => {
+            sign(root, &bundle, &Signature::Limited, edition)?;
+            run(
+                root,
+                Command::new("/bin/bash")
+                    .arg("xtask/src/verify-sandbox.sh")
+                    .arg(&bundle),
+            )?;
+        }
+    }
     println!("{}", bundle.display());
     Ok(())
 }
 
 /// Puts the application together, without a signature. `programs` is the
 /// folder with the two programs and the one of the share menu.
-pub fn assemble(root: &Path, programs: &Path, architectures: &[&str], bundle: &Path) -> Result<()> {
+pub fn assemble(
+    root: &Path,
+    programs: &Path,
+    architectures: &[&str],
+    bundle: &Path,
+    edition: Edition,
+) -> Result<()> {
     if bundle.exists() {
         fs::remove_dir_all(bundle)?;
     }
@@ -84,10 +126,14 @@ pub fn assemble(root: &Path, programs: &Path, architectures: &[&str], bundle: &P
     fs::create_dir_all(contents.join("Resources"))?;
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
     share(root, programs, &bundle.join(SHARE))?;
-    let shortcuts = bundle.join(SHORTCUTS).join("Contents");
-    shortcuts::build(root, architectures, &shortcuts)?;
-    fs::copy(root.join(ICON), shortcuts.join("Resources/Viareto.icns"))?;
-    write_info(root, SHORTCUTS_INFO, &shortcuts)?;
+    // Shortcuts connects to the ordinary application's socket. The two
+    // containers need a shared location before it can join this variant.
+    if edition == Edition::Standard {
+        let shortcuts = bundle.join(SHORTCUTS).join("Contents");
+        shortcuts::build(root, architectures, &shortcuts)?;
+        fs::copy(root.join(ICON), shortcuts.join("Resources/Viareto.icns"))?;
+        write_info(root, SHORTCUTS_INFO, &shortcuts)?;
+    }
     safari(root, architectures, &bundle.join(SAFARI))
 }
 
@@ -141,23 +187,24 @@ pub enum Signature {
 }
 
 /// Signs from the inside to the outside.
-pub fn sign(root: &Path, bundle: &Path, signature: &Signature) -> Result<()> {
-    let [safari, share, shortcuts] =
-        [SAFARI, SHARE, SHORTCUTS].map(|extension| bundle.join(extension));
-    let [rights, of_shortcuts] = [RIGHTS, SHORTCUTS_RIGHTS].map(|file| root.join(file));
-    let rights = rights.to_str().ok_or("the path is not UTF-8")?;
-    let of_shortcuts = of_shortcuts.to_str().ok_or("the path is not UTF-8")?;
-    let program = bundle.join("Contents/MacOS/viareto-cli");
-    for (what, more) in [
-        (safari.as_path(), &["--entitlements", rights][..]),
-        (&share, &["--entitlements", rights]),
-        (&shortcuts, &["--entitlements", of_shortcuts]),
-        (&program, &[]),
-        (bundle, &[]),
-    ] {
-        sign_one(root, what, more, signature)?;
+pub fn sign(root: &Path, bundle: &Path, signature: &Signature, edition: Edition) -> Result<()> {
+    let with_rights =
+        |what: &Path, rights: &str| sign_one(root, what, &["--entitlements", rights], signature);
+    for extension in [SAFARI, SHARE] {
+        with_rights(&bundle.join(extension), RIGHTS)?;
     }
-    Ok(())
+    let program = bundle.join("Contents/MacOS/viareto-cli");
+    match edition {
+        Edition::Standard => {
+            with_rights(&bundle.join(SHORTCUTS), SHORTCUTS_RIGHTS)?;
+            sign_one(root, &program, &[], signature)?;
+            sign_one(root, bundle, &[], signature)
+        }
+        Edition::Sandbox => {
+            with_rights(&program, HELPER_RIGHTS)?;
+            with_rights(bundle, APP_RIGHTS)
+        }
+    }
 }
 
 pub fn sign_one(root: &Path, what: &Path, more: &[&str], signature: &Signature) -> Result<()> {

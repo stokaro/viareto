@@ -31,11 +31,13 @@ function Wait-PagingControl([string]$Title, [bool]$Options, [scriptblock]$ReadBu
         Start-Sleep -Milliseconds 100
     } while ($clock.ElapsedMilliseconds -lt 4000)
 
-    # Some hosted desktops expose the paging text but no buttons, even
-    # after the sheet has settled. Closing the sheet via its title bar
-    # is also Cancel. Never choose an unknown button or use a global key.
+    # On a hosted desktop only the page itself may be visible through UI
+    # Automation, with zero buttons or just one unrelated button. Closing
+    # the verified sheet via its title bar is also Cancel. Never choose an
+    # unknown button or use a global key.
     # https://learn.microsoft.com/windows/win32/controls/psn-querycancel
-    if ($Options -and $buttons.Count -eq 0 -and $Sheet -and
+    if ($Options -and $buttons.Count -le 1 -and $ok.Count -eq 0 -and $cancel.Count -eq 0 -and
+        $Sheet -and
         $Sheet.Current.IsEnabled -and -not $Sheet.Current.IsOffscreen -and
         $Sheet.Current.Name -ceq $Title -and $Sheet.Current.ClassName -ceq '#32770' -and
         $Sheet.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) {
@@ -46,7 +48,8 @@ function Wait-PagingControl([string]$Title, [bool]$Options, [scriptblock]$ReadBu
     throw "Unexpected controls in $Title. Buttons $($buttons.Count), enabled $($enabled.Count), OK $($ok.Count), Cancel $($cancel.Count). Left the dialog alone."
 }
 
-function Find-PagingControl([string]$Title, [switch]$Options, [switch]$TestWithoutButtons) {
+function Find-PagingControl([string]$Title, [switch]$Options,
+    [ValidateSet('All', 'None', 'Other')][string]$TestButtons = 'All') {
     $desktop = [System.Windows.Automation.AutomationElement]::RootElement
     $name = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Title)
@@ -62,7 +65,12 @@ function Find-PagingControl([string]$Title, [switch]$Options, [switch]$TestWitho
         })
         if ($matching.Count -eq 0) { continue }
         $read = {
-            if ($Mode -eq 'Test' -and $TestWithoutButtons) { return }
+            if ($Mode -eq 'Test') {
+                if ($TestButtons -eq 'None') { return }
+                if ($TestButtons -eq 'Other') {
+                    return [pscustomobject]@{ Current = @{ Name = 'Other'; IsEnabled = $true } }
+                }
+            }
             $controls = $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,
                 [System.Windows.Automation.Condition]::TrueCondition)
             $controls | Where-Object {
@@ -118,18 +126,20 @@ if ($Mode -eq 'Test') {
         Add-Type -AssemblyName System.Windows.Forms
         $split = $Warning.Replace(' because', [Environment]::NewLine + 'because')
         [System.Windows.Forms.MessageBox]::Show($split, $Title).ToString()
-        foreach ($suffix in 'options', 'sheet') {
+        foreach ($suffix in 'options', 'sheet', 'partial') {
             [System.Windows.Forms.MessageBox]::Show(
                 $Options, "$Title $suffix", [System.Windows.Forms.MessageBoxButtons]::OKCancel
             ).ToString()
         }
     }
     try {
-        foreach ($caption in $title, "$title options", "$title sheet") {
+        foreach ($caption in $title, "$title options", "$title sheet", "$title partial") {
             $second = $caption -cne $title
-            $window = $caption -ceq "$title sheet"
+            $visibleButtons = 'All'
+            if ($caption -ceq "$title sheet") { $visibleButtons = 'None' }
+            if ($caption -ceq "$title partial") { $visibleButtons = 'Other' }
             for ($i = 0; $i -lt 100; $i++) {
-                $button = Find-PagingControl $caption -Options:$second -TestWithoutButtons:$window
+                $button = Find-PagingControl $caption -Options:$second -TestButtons $visibleButtons
                 if ($button) { break }
                 Start-Sleep -Milliseconds 100
             }
@@ -137,12 +147,15 @@ if ($Mode -eq 'Test') {
             if (Find-PagingControl $caption -Options:(-not $second)) {
                 throw 'The test confused the paging dialogs.'
             }
+            if ($visibleButtons -ne 'All' -and $button.Current.ClassName -cne '#32770') {
+                throw 'Expected to close the test sheet itself.'
+            }
             Invoke-PagingControl $button
         }
-        if (-not (Wait-Job -Job $job -Timeout 10) -or ((Receive-Job -Job $job) -join ',') -cne 'OK,Cancel,Cancel') {
+        if (-not (Wait-Job -Job $job -Timeout 10) -or ((Receive-Job -Job $job) -join ',') -cne 'OK,Cancel,Cancel,Cancel') {
             throw 'Unexpected answers to the test dialogs.'
         }
-        Write-Output 'Acknowledged the test warning and canceled both follow-ups.'
+        Write-Output 'Acknowledged the test warning and canceled all three follow-ups.'
     } finally {
         Remove-Job -Job $job -Force
     }

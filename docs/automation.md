@@ -4,6 +4,8 @@ A rule can run something of yours in place of a browser: a shortcut of the Short
 
 Choose "A Shortcut" or "A Program" under "Open in" in the editor of a rule. [settings.md](settings.md) has the fields of `automation`, and [rules.md](rules.md) says which links a rule matches.
 
+In the [sandboxed macOS development build](development.md#try-the-macos-sandbox) you cannot select a shortcut for a new rule. A rule saved in the standard build keeps its shortcut. The editor explains the restriction, and a link that matches that rule falls back to the browser.
+
 ## What it gets
 
 Viareto writes a JSON file and passes its path:

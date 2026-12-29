@@ -12,7 +12,9 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use super::{Build, notices, programs, put};
-use crate::bundle::{OLDEST, SHARE_CRATE, SHARE_PROGRAM, Signature, assemble, sign, sign_one};
+use crate::bundle::{
+    Edition, OLDEST, SHARE_CRATE, SHARE_PROGRAM, Signature, assemble, sign, sign_one,
+};
 use crate::{Result, cargo_command, run};
 
 pub const TARGET: &str = "universal-apple-darwin";
@@ -107,7 +109,7 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
 
     let image = work.join("image");
     let bundle = image.join("Viareto.app");
-    assemble(root, &both, &ARCHITECTURES, &bundle)?;
+    assemble(root, &both, &ARCHITECTURES, &bundle, Edition::Standard)?;
     let about = bundle.join("Contents/Resources/About");
     notices(root, &about, belongs)?;
     put(
@@ -119,7 +121,7 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
         Some(identity) => Signature::Identity(identity.clone()),
         None => Signature::Limited,
     };
-    sign(root, &bundle, &signature)?;
+    sign(root, &bundle, &signature, Edition::Standard)?;
     if let Some(notary) = &credentials.notary {
         let archive = work.join("Viareto.zip");
         run(

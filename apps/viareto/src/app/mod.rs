@@ -1460,7 +1460,8 @@ impl<S: Store> App<S> {
     }
 
     fn look_for_shortcuts(&mut self) {
-        if let Some((editor, _)) = &mut self.editor
+        if self.seen.access.no_automations.is_none()
+            && let Some((editor, _)) = &mut self.editor
             && editor.wants_shortcuts()
         {
             self.start(Job::ListAutomations);

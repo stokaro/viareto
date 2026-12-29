@@ -122,6 +122,8 @@ pub struct FakeSystem {
     pub handed_over: RefCell<Vec<String>>,
     /// The automations that ran, with what they got.
     pub automations: RefCell<Vec<(String, Context)>>,
+    /// This edition cannot run automations, even if the system can list them.
+    pub no_automations: Cell<Option<&'static str>>,
     /// What the user can choose from.
     pub shortcuts: RefCell<Availability<Vec<String>>>,
     /// How often the permissions were opened in the system's settings.
@@ -193,6 +195,7 @@ impl Default for FakeSystem {
             launched: RefCell::default(),
             handed_over: RefCell::default(),
             automations: RefCell::default(),
+            no_automations: Cell::default(),
             shortcuts: RefCell::new(Availability::unavailable("a program is typed")),
             permissions: Cell::default(),
             menu: RefCell::default(),
@@ -374,7 +377,14 @@ impl Launcher for FakeSystem {
 }
 
 impl Automations for FakeSystem {
+    fn unavailable(&self) -> Option<&'static str> {
+        self.no_automations.get()
+    }
+
     fn run(&self, automation: &AutomationTarget, context: &Context) -> Result<(), PortError> {
+        if let Some(why) = self.unavailable() {
+            return Err(PortError::new(why));
+        }
         let ran = (automation.run.clone(), context.clone());
         self.automations.borrow_mut().push(ran);
         if self.broken.borrow().contains(&AppId::new(&automation.run)) {
