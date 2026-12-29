@@ -2,7 +2,8 @@
 //! browser. None of it runs on the thread of the windows.
 
 use crate::edition::{Choices, Edition};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use viareto_core::checks::{self, Finding, Patient};
@@ -32,6 +33,7 @@ use viareto_core::settings::Settings;
 use viareto_core::sync::{self, Exchanged, Found, Start};
 use viareto_core::target::{AppId, OpenOptions, Target};
 use viareto_core::trial;
+use viareto_ui_model::SelectedPath;
 
 /// Links on their way in, with what the system said about them.
 #[derive(Clone, Debug)]
@@ -275,7 +277,7 @@ pub enum Job {
     StartAtLogin(bool),
     /// Looks which app is at this path.
     NameApp {
-        path: PathBuf,
+        path: SelectedPath,
         by: Asker,
     },
     /// Asks for the automations that a rule can run.
@@ -301,21 +303,21 @@ pub enum Job {
     /// Reads files with rules. Without a tool, one file says itself where it
     /// comes from.
     ReadRules {
-        files: Vec<PathBuf>,
+        files: Vec<SelectedPath>,
         tool: Option<Tool>,
     },
     /// Brings the settings in the folder and those of this computer together.
     Exchange,
     /// Looks what is in a folder before the settings go there.
-    LookIntoFolder(PathBuf),
+    LookIntoFolder(Arc<SelectedPath>),
     /// Keeps the settings in this folder from now on.
     UseFolder {
-        folder: PathBuf,
+        folder: SelectedPath,
         start: Start,
     },
     /// Writes the rules into a file.
     WriteRules {
-        path: PathBuf,
+        path: SelectedPath,
         rules: Vec<Rule>,
         /// The modes that rules can be limited to.
         modes: Vec<Mode>,
@@ -362,7 +364,7 @@ pub enum Outcome {
     RulesWritten(Result<(), String>),
     Exchanged(Result<Exchanged, String>),
     FolderSeen {
-        folder: PathBuf,
+        folder: Arc<SelectedPath>,
         found: Result<Found, String>,
     },
     /// Where the settings from before are, if others took their place.
@@ -732,7 +734,11 @@ fn let_pages_ask(on: bool, desk: Desk<'_>) -> Result<(), String> {
     Ok(())
 }
 
-fn read_rules(paths: &[PathBuf], tool: Option<Tool>, desk: Desk<'_>) -> Result<Import, String> {
+fn read_rules(
+    paths: &[SelectedPath],
+    tool: Option<Tool>,
+    desk: Desk<'_>,
+) -> Result<Import, String> {
     let name = |path: &Path| path.file_name().unwrap_or(path.as_os_str()).to_owned();
     let mut contents = Vec::with_capacity(paths.len());
     for path in paths {

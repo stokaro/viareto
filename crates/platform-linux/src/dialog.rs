@@ -207,7 +207,7 @@ fn apps(surface: Surface, file: &FileDialog, is_over: &Rc<Cell<bool>>) -> adw::D
             if let Some((_, path)) = at.and_then(|at| files.get(at))
                 && !is_over.replace(true)
             {
-                change(surface, &key, Change::Files(vec![path.clone()]));
+                change(surface, &key, Change::Files(vec![path.clone().into()]));
             }
         }
     };
@@ -407,7 +407,7 @@ impl Opens {
                         return;
                     }
                     match result.ok().and_then(|file| file.path()) {
-                        Some(path) => change(surface, &file.key, Change::Files(vec![path])),
+                        Some(path) => change(surface, &file.key, Change::Files(vec![path.into()])),
                         None => act(surface, Action::Dismissed),
                     }
                 };

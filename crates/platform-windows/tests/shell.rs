@@ -887,7 +887,10 @@ mod windows {
         wait_for_hour(9);
         probe::keys(&[DOWN]);
         wait_for_hour(10);
-        assert!(bench.probe.accept_time());
+        bench
+            .probe
+            .accept_time(10)
+            .expect("confirm the selected hour");
         let timed = ("from".to_owned(), Change::Timed(time(10, 5)));
         assert_eq!(bench.changes(), [timed]);
         bench.update(shown(time(10, 5)), None);

@@ -884,7 +884,7 @@ impl<S: Store> App<S> {
                 self.inform(say!("store-rules-help"));
                 return;
             }
-            let files = vec![file];
+            let files = vec![file.into()];
             self.start(Job::ReadRules { files, tool: None });
         }
     }

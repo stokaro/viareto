@@ -7,7 +7,7 @@ use objc2::{MainThreadMarker, Message as _};
 use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{NSArray, NSURL};
 use objc2_uniform_type_identifiers::{UTType, UTTypeApplicationBundle};
-use viareto_ui_model::{FileDialog, FileUse};
+use viareto_ui_model::{FileDialog, FileUse, SelectedPath};
 
 use super::text;
 
@@ -27,6 +27,11 @@ pub fn describe(wanted: &FileDialog, mtm: MainThreadMarker) -> Retained<NSSavePa
             panel.setCanChooseFiles(false);
             panel.setCanChooseDirectories(true);
             panel.setCanCreateDirectories(true);
+            // AppKit only accepts the initial directory before presentation.
+            #[cfg(feature = "probe")]
+            if let Some(start) = super::with(|state| state.next_folder.take()) {
+                panel.setDirectoryURL(Some(&start));
+            }
             panel.into_super()
         }
         FileUse::Save { name } => {
@@ -61,10 +66,31 @@ fn open(mtm: MainThreadMarker) -> Retained<NSOpenPanel> {
     panel
 }
 
+/// A successful panel response has already started access to this URL.
+/// A saved bookmark on a later launch has its own, separate lifetime.
+#[cfg(feature = "mac-app-sandbox")]
+struct PanelAccess(Retained<NSURL>);
+
+#[cfg(feature = "mac-app-sandbox")]
+impl Drop for PanelAccess {
+    fn drop(&mut self) {
+        // SAFETY: this is the original URL returned by the sandbox panel.
+        // The last owner of the selection balances its implicit grant once.
+        unsafe { self.0.stopAccessingSecurityScopedResource() };
+    }
+}
+
 /// The file that the user chose, if the panel was not canceled.
-pub fn chosen(panel: &NSSavePanel, answer: NSModalResponse) -> Option<PathBuf> {
+pub fn chosen(panel: &NSSavePanel, answer: NSModalResponse) -> Option<SelectedPath> {
     if answer != NSModalResponseOK {
         return None;
     }
-    panel.URL()?.path().map(|path| path.to_string().into())
+    let url = panel.URL()?;
+    #[cfg(feature = "mac-app-sandbox")]
+    let access = PanelAccess(url.clone());
+    let path = PathBuf::from(url.path()?.to_string());
+    #[cfg(feature = "mac-app-sandbox")]
+    return Some(SelectedPath::holding(path, access));
+    #[cfg(not(feature = "mac-app-sandbox"))]
+    Some(path.into())
 }

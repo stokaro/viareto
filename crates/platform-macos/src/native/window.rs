@@ -3,7 +3,6 @@
 //! of a list are in the toolbar as well. A dialog is a sheet of the window.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -22,8 +21,8 @@ use objc2_foundation::{
     NSRect, NSSize, NSString,
 };
 use viareto_ui_model::{
-    Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Row, Section, Signal,
-    Surface, Table, TextField, TextKind,
+    Action, Change, Content, Control, Dialog, Form, Frame, Key, Page, Row, Section, SelectedPath,
+    Signal, Surface, Table, TextField, TextKind,
 };
 
 use super::controls::{self, Late, find};
@@ -715,7 +714,7 @@ pub fn answered(
 }
 
 /// The user chose a file, or canceled the panel.
-pub fn picked(surface: Surface, shown: &NSWindow, key: &Key, file: Option<PathBuf>) {
+pub fn picked(surface: Surface, shown: &NSWindow, key: &Key, file: Option<SelectedPath>) {
     if ends(surface, shown) {
         act(
             surface,

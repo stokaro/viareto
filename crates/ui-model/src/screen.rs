@@ -1,7 +1,6 @@
 //! What a surface shows now, and which events still belong to it.
 
 use std::fmt;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
@@ -76,7 +75,7 @@ pub enum Change {
     },
     /// The files from the panel, or the bundle, the program or the desktop
     /// entry of an app.
-    Files(Vec<PathBuf>),
+    Files(Vec<crate::SelectedPath>),
 }
 
 /// Why an event does not count.

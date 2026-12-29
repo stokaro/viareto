@@ -3,8 +3,6 @@
 //! The editor works on a copy. Nothing reaches the settings before the user
 //! saves, and a rule with a problem is not saved.
 
-use std::path::PathBuf;
-
 use viareto_core::catalog::is_built;
 use viareto_core::choice;
 use viareto_core::feature::Platform;
@@ -23,7 +21,7 @@ use viareto_core::settings::{Level, Settings};
 use viareto_core::target::{AppId, AutomationTarget, Extra, Launch, Target};
 use viareto_ui_model::{
     Alert, Button, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon, Item, Items,
-    Key, Page, Row, Section, Sheet, Symbol, TextField, TextKind, Tone,
+    Key, Page, Row, Section, SelectedPath, Sheet, Symbol, TextField, TextKind, Tone,
 };
 
 use super::automation::{self, Shortcuts};
@@ -90,7 +88,7 @@ pub enum Wish {
     /// Saves the rule, and puts it above the one with this identity.
     Save(Box<Rule>, Option<String>),
     /// Finds out which app is at this path.
-    NameApp(PathBuf, Asker),
+    NameApp(SelectedPath, Asker),
     EditScript,
     /// Lets the system ask whether Viareto may read the titles of windows.
     AskForTitles,

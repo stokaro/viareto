@@ -14,6 +14,14 @@ use viareto_ui_model::{
 
 use crate::work::{self, Desk};
 
+/// The observer cannot extend a test selection's lifetime.
+fn panel_result(path: &str) -> (Change, std::sync::Weak<()>) {
+    let permit = std::sync::Arc::new(());
+    let observer = std::sync::Arc::downgrade(&permit);
+    let path = viareto_ui_model::SelectedPath::holding(path.into(), permit);
+    (Change::Files(vec![path]), observer)
+}
+
 mod choosing;
 mod clipboard;
 mod default_browser;

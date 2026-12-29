@@ -943,12 +943,32 @@ impl Probe {
         panel.is_some_and(|panel| panel.canChooseDirectories() && !panel.canChooseFiles())
     }
 
+    /// Set only the starting directory of the next folder chooser. AppKit
+    /// must still return an actual choice before the app can use the path.
+    pub fn start_next_folder_panel_at(&self, folder: &Path) {
+        let path = text(folder.to_str().expect("a test folder name"));
+        let start = NSURL::fileURLWithPath_isDirectory(&path, true);
+        with(|state| state.next_folder = Some(start));
+    }
+
+    /// The panel must be showing the expected directory before a test
+    /// driver can press the enabled confirmation button.
+    pub fn displays_directory(&self, surface: Surface, folder: &Path) -> bool {
+        let Some((_, panel)) = self.panel(surface) else {
+            return false;
+        };
+        let path = panel.directoryURL().and_then(|url| url.path());
+        panel.isVisible()
+            && self.chooses_folders(surface)
+            && path.is_some_and(|path| Path::new(&path.to_string()) == folder)
+    }
+
     /// Chooses a file in the panel in front of the window, or cancels it.
     pub fn pick(&self, surface: Surface, file: Option<&Path>) -> bool {
         let Some((key, panel)) = self.panel(surface) else {
             return false;
         };
-        super::window::picked(surface, &panel, &key, file.map(Path::to_path_buf));
+        super::window::picked(surface, &panel, &key, file.map(Into::into));
         true
     }
 
@@ -970,6 +990,13 @@ impl Probe {
         {
             delegate.windowShouldClose(&window);
         }
+    }
+
+    /// Complete the launch before driving an actual system panel. The
+    /// application normally gets this from NSApplication.run. The panel
+    /// trial processes events itself, without entering that loop.
+    pub fn finish_launching(&self) {
+        NSApplication::sharedApplication(self.mtm).finishLaunching();
     }
 
     /// Puts the shell on the screen from now on, and gives it the keyboard.

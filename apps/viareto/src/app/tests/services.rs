@@ -320,3 +320,20 @@ fn one_workspace_can_take_the_links_of_slack() {
         "{problem}"
     );
 }
+
+#[test]
+fn selecting_an_application_holds_access_only_while_identifying_it() {
+    let mut bench = Bench::services(Platform::Macos);
+    bench.set("app/google-meet", chosen("choose-app"));
+    let (choice, access) = panel_result("/Applications/Chat.app");
+    bench.hold = true;
+    bench.set("app-file", choice);
+    let job = bench.held.pop().unwrap();
+    assert!(matches!(job, Job::NameApp { .. }));
+    assert!(access.upgrade().is_some());
+    let outcome = bench.outcome(job);
+    assert!(access.upgrade().is_none());
+    bench.hold = false;
+    bench.send(Message::Done(outcome));
+    assert_eq!(bench.offered("google-meet").1, "Chat");
+}

@@ -164,6 +164,8 @@ The [development variant](development.md#try-the-macos-sandbox) builds the appli
 
 The sandboxed program can still receive commands from Shortcuts or Focus. It hosts the [App Intents](shortcuts.md#how-it-works) in the desktop executable. The Swift code uses the private socket of the container and waits for the resident to start. The command crosses the same boundary as in the standard build. Only the resident starts the helper, and only the helper runs the requested CLI operation. Neither process needs a sandbox exception or a shared app group.
 
+The desktop carries a [selected path](../crates/ui-model/src/dialog.rs) with the event and the worker request. It can hold an opaque resource for the lifetime of that choice. On a sandboxed Mac the [file panel](../crates/platform-macos/src/native/files.rs) retains the URL AppKit supplied. The last copy releases its temporary access. This includes a rejected event, a failed operation or a decision against using the folder. The core receives a borrowed path. The system crate handles any separate bookmark for future access. The UI model imports no toolkit.
+
 ### The running application
 
 ```mermaid
@@ -219,7 +221,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 | Zone | How far the clocks of the user are ahead of UTC at a given second, for the schedules of the [modes](modes.md). The core has no data about time zones |
 | Files | Read and write a file that the user chose in a panel, with a limit for its size |
 | Store | Read and write settings, rules, history, with a versioned schema. [settings.md](settings.md) has the format. It also reads what [an organization](managed-settings.md) has set, from the place that the system has for policies |
-| Folders, FolderAccess | Read and replace the file in the folder for [several computers](settings.md#several-computers). Keep a local grant where required. Reopen it for a read or exchange and release it afterwards. Only a worker thread and the CLI use this port, because a folder can be slow |
+| Folders, FolderAccess | Read, create or replace the file in the folder for [several computers](settings.md#several-computers). Creation must leave an existing file alone. Keep a local grant where required. Reopen it for a read or exchange and release it afterwards. Only a worker thread and the CLI use this port, because a folder can be slow |
 
 [rules.md](rules.md) has the order of a decision, the matchers and the fallback, and [modes.md](modes.md) says which mode and which browsers are in force.
 

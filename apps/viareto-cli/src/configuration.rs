@@ -283,7 +283,8 @@ pub fn folder(arguments: &Parsed) -> Outcome {
             let folder = std::path::absolute(folder).map_err(failed)?;
             let found = sync::look(&Shared, &folder).map_err(failed)?;
             let start = match (found, take, add) {
-                (_, true, _) | (Found::Nothing, _, _) => Start::Take,
+                (Found::Nothing, _, _) => Start::Create,
+                (_, true, _) => Start::Take,
                 (_, _, true) => Start::TakeAndAdd,
                 (Found::Settings { rules }, false, false) => {
                     return Err(failed(format!(

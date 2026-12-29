@@ -350,3 +350,143 @@ fn a_rule_from_another_system_waits_for_a_destination() {
         Target::profile("firefox", "work")
     );
 }
+
+#[test]
+fn the_folder_grant_outlives_the_question_but_not_a_cancellation_or_a_completed_job() {
+    let first = Bench::sharing("aaaa");
+    for answer in ["cancel", "take-folder", "take-folder-and-add"] {
+        let mut bench = Bench::alone("bbbb");
+        *bench.folder.content.borrow_mut() = Some(first.in_folder().into_bytes());
+        bench.set("choose-folder", pressed());
+        let (choice, access) = panel_result("/sync");
+        bench.hold = true;
+        bench.set("folder", choice);
+        let job = bench.held.pop().unwrap();
+        assert!(matches!(job, Job::LookIntoFolder(_)));
+        assert!(access.upgrade().is_some());
+        let outcome = bench.outcome(job);
+        assert!(access.upgrade().is_some());
+        bench.send(Message::Done(outcome));
+        assert!(bench.folder_alert().text.contains("one rule"));
+        assert!(access.upgrade().is_some());
+        bench.set(answer, pressed());
+        if answer != "cancel" {
+            let job = bench.held.pop().unwrap();
+            assert!(matches!(job, Job::UseFolder { .. }));
+            assert!(access.upgrade().is_some());
+            let outcome = bench.outcome(job);
+            assert!(matches!(outcome, Outcome::FolderUsed(Ok(_))));
+            assert!(access.upgrade().is_none());
+            bench.hold = false;
+            bench.send(Message::Done(outcome));
+        }
+        assert!(access.upgrade().is_none());
+        assert_eq!(bench.app.file.folder().is_some(), answer != "cancel");
+    }
+}
+
+#[test]
+fn an_obsolete_folder_response_releases_access_without_opening_the_folder() {
+    let mut bench = Bench::alone("aaaa");
+    bench.set("choose-folder", pressed());
+    let serial = bench.options.as_ref().unwrap().serial;
+    bench.act(Surface::Settings, Action::Dismissed);
+    let (choice, access) = panel_result("/sync");
+    bench.signal(Signal::Used(Event {
+        surface: Surface::Settings,
+        serial,
+        action: Action::Used("folder".into(), choice),
+    }));
+    assert!(access.upgrade().is_none());
+    assert!(bench.app.file.folder().is_none());
+    assert!(bench.folder.content.borrow().is_none());
+}
+
+#[test]
+fn closing_settings_does_not_hand_an_old_folder_to_a_new_window() {
+    let mut bench = Bench::alone("aaaa");
+    bench.set("choose-folder", pressed());
+    let (choice, access) = panel_result("/sync");
+    bench.hold = true;
+    bench.set("folder", choice);
+    let job = bench.held.pop().unwrap();
+    let result = bench.outcome(job);
+    bench.hold = false;
+    bench.act(Surface::Settings, Action::Dismissed);
+    assert!(bench.options.is_none());
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    assert!(bench.options.is_some());
+    bench.send(Message::Done(result));
+    assert!(access.upgrade().is_none());
+    assert!(bench.app.file.folder().is_none());
+    assert!(bench.folder.content.borrow().is_none());
+}
+
+#[test]
+fn a_new_folder_choice_retires_the_first_even_for_the_same_path() {
+    let mut bench = Bench::alone("aaaa");
+    let mut waiting = Vec::new();
+    for _ in 0..2 {
+        bench.set("choose-folder", pressed());
+        let (choice, access) = panel_result("/sync");
+        bench.hold = true;
+        bench.set("folder", choice);
+        let job = bench.held.pop().unwrap();
+        waiting.push((bench.outcome(job), access));
+        bench.hold = false;
+    }
+    let (second, current) = waiting.pop().unwrap();
+    let (first, old) = waiting.pop().unwrap();
+    bench.send(Message::Done(first));
+    assert!(old.upgrade().is_none());
+    assert!(current.upgrade().is_some());
+    assert!(bench.app.file.folder().is_none());
+    assert!(bench.folder.content.borrow().is_none());
+    bench.send(Message::Done(second));
+    assert!(current.upgrade().is_none());
+    assert!(bench.app.file.folder().is_some());
+}
+
+#[test]
+fn settings_that_arrive_after_a_folder_look_require_a_new_choice() {
+    let mut bench = Bench::alone("aaaa");
+    let other = Bench::sharing("bbbb");
+    bench.set("choose-folder", pressed());
+    let (choice, access) = panel_result("/sync");
+    bench.hold = true;
+    bench.set("folder", choice);
+    let job = bench.held.pop().unwrap();
+    bench.run(job);
+    let job = bench.held.pop().unwrap();
+    assert!(matches!(job, Job::UseFolder { .. }));
+    let incoming = other.in_folder();
+    *bench.folder.content.borrow_mut() = Some(incoming.clone().into_bytes());
+    bench.hold = false;
+    bench.run(job);
+    assert!(access.upgrade().is_none());
+    assert!(bench.app.file.folder().is_none());
+    assert_eq!(bench.in_folder(), incoming);
+    assert_eq!(bench.folder_alert().title, "The folder cannot be used");
+    bench.act(Surface::Settings, Action::Dismissed);
+    bench.choose_folder();
+    assert!(bench.folder_alert().text.contains("one rule"));
+}
+
+#[test]
+fn an_old_confirmation_cannot_cover_a_new_folder_panel() {
+    let mut bench = Bench::alone("aaaa");
+    *bench.folder.content.borrow_mut() = Some(Bench::sharing("bbbb").in_folder().into_bytes());
+    bench.set("choose-folder", pressed());
+    let (choice, access) = panel_result("/sync");
+    bench.hold = true;
+    bench.set("folder", choice);
+    let job = bench.held.pop().unwrap();
+    let result = bench.outcome(job);
+    bench.hold = false;
+    bench.set("choose-folder", pressed());
+    bench.send(Message::Done(result));
+    assert!(matches!(bench.dialog(), Some(Dialog::File(_))));
+    assert!(access.upgrade().is_none());
+    bench.act(Surface::Settings, Action::Dismissed);
+    assert!(bench.app.file.folder().is_none());
+}

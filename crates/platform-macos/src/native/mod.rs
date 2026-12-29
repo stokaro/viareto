@@ -91,6 +91,9 @@ struct State {
     /// Keeps everything off the screen.
     #[cfg(feature = "probe")]
     hidden: bool,
+    /// Where the next test folder panel should start browsing.
+    #[cfg(feature = "probe")]
+    next_folder: Option<Retained<objc2_foundation::NSURL>>,
 }
 
 thread_local! {

@@ -11,6 +11,8 @@ repository.workspace = true
 [features]
 # Drives the shell without anything on the screen, for the tests.
 probe = ["dep:objc2-core-graphics"]
+# Balance the temporary access that a sandboxed file panel grants.
+mac-app-sandbox = []
 
 # The crate is empty on the other systems.
 [target.'cfg(target_os = "macos")'.dependencies]

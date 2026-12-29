@@ -982,6 +982,10 @@ pub trait Folders {
     /// that is not there is an error.
     fn read(&self, folder: &Path) -> Result<Option<Vec<u8>>, PortError>;
 
+    /// Publish the first complete file. If another writer got there first,
+    /// return an error and leave its file alone.
+    fn create(&self, folder: &Path, content: &[u8]) -> Result<(), PortError>;
+
     /// Replaces the file in one step, as [`Store::replace`] does.
     fn replace(&self, folder: &Path, content: &[u8]) -> Result<(), PortError>;
 

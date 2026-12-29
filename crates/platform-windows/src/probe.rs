@@ -329,19 +329,55 @@ impl Probe {
     /// The hour selected in the open flyout. The field behind it still
     /// shows the old time until the user accepts the selection.
     pub fn selected_hour(&self) -> Option<String> {
-        self.reader
-            .windows()
-            .ok()?
-            .iter()
-            .find_map(|window| self.reader.find(window, "HourLoopingSelector"))
-            .filter(|list| list.is_enabled)?
-            .value()
+        self.time_flyout().map(|(_, hour)| hour)
     }
 
-    /// Takes what the lists of a field for a time show.
-    pub fn accept_time(&self) -> bool {
-        let button = self.anywhere(|seen| seen.key == "AcceptButton");
-        button.is_some_and(|button| Self::use_it(&button))
+    fn time_flyout(&self) -> Option<(Seen, String)> {
+        self.reader.windows().ok()?.into_iter().find_map(|window| {
+            let list = self.reader.find(&window, "HourLoopingSelector")?;
+            if !list.is_enabled {
+                return None;
+            }
+            Some((window, list.value()?))
+        })
+    }
+
+    /// Wait for both controls in the same live flyout. An hour can be
+    /// selected while its confirmation button is still disabled. Only
+    /// reading is repeatable: Invoke may dismiss the flyout immediately.
+    pub fn accept_time(&self, expected: u8) -> Result<(), String> {
+        let ready = || {
+            let (window, hour) = self.time_flyout().ok_or("no active hour selector")?;
+            if hour.parse::<u8>().ok() != Some(expected) {
+                return Err(format!("expected {expected}, found {hour:?}"));
+            }
+            let button = self
+                .reader
+                .find(&window, "AcceptButton")
+                .ok_or("missing AcceptButton")?;
+            if button.kind != UIA_ButtonControlTypeId || !button.is_enabled {
+                return Err(format!(
+                    "AcceptButton type {:?}, enabled {}",
+                    button.kind, button.is_enabled
+                ));
+            }
+            if stranger().is_some() {
+                return Err("the flyout lost the keyboard".to_owned());
+            }
+            Ok(button)
+        };
+        let start = Instant::now();
+        loop {
+            match ready() {
+                Ok(button) => {
+                    return button
+                        .act(Way::Press)
+                        .map_err(|why| format!("AcceptButton Invoke failed: {why:?}"));
+                }
+                Err(reason) if start.elapsed() >= Duration::from_secs(5) => return Err(reason),
+                Err(_) => self.wait(Duration::from_millis(100)),
+            }
+        }
     }
 
     /// The first element of all windows for which this is so. A menu and a

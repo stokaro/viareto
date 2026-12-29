@@ -4,7 +4,7 @@
 //! `tests::NOT_IN_THE_WINDOW` names. A row that needs something the platform
 //! does not have is left out; the feature ledger knows which.
 
-use std::path::PathBuf;
+use std::sync::{Arc, Weak};
 
 use viareto_core::catalog::is_built;
 use viareto_core::checks::Fix;
@@ -26,8 +26,8 @@ use viareto_core::target::{AppId, Browser, Launch, ProfilesUnknown, Target};
 use viareto_core::text::{self, LANGUAGES};
 use viareto_ui_model::{
     Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
-    Item, Items, Key, Page, Reorder, Row, Search, Section, Sheet, Symbol, TextField, TextKind,
-    Tone,
+    Item, Items, Key, Page, Reorder, Row, Search, Section, SelectedPath, Sheet, Symbol, TextField,
+    TextKind, Tone,
 };
 
 use super::diagnostics::{CHECK_AGAIN, DIAGNOSTICS, Diagnostics, SEND_TEST_LINK};
@@ -374,12 +374,12 @@ pub enum Wish {
     /// Opens the editor for the script of every link.
     EditScript,
     /// Finds out which app is at this path.
-    NameApp(PathBuf),
+    NameApp(SelectedPath),
     ReadRules {
-        files: Vec<PathBuf>,
+        files: Vec<SelectedPath>,
         tool: Option<Tool>,
     },
-    WriteRules(PathBuf),
+    WriteRules(SelectedPath),
     /// Work with the folder for several computers.
     Job(Job),
     /// Keeps the settings on this computer only.
@@ -460,6 +460,9 @@ pub struct Window {
     refused: Vec<(String, String, LetterProblem)>,
     /// The service whose app the user has just chosen.
     naming: Option<&'static Service>,
+    /// A slow inspection belongs to one choice in this window. A weak
+    /// reference identifies it without keeping panel access alive.
+    inspecting: Weak<SelectedPath>,
     open: Option<Open>,
     pub diagnostics: Diagnostics,
 }
@@ -476,6 +479,7 @@ impl Window {
             selected: Vec::new(),
             refused: Vec::new(),
             naming: None,
+            inspecting: Weak::new(),
             open: None,
             diagnostics: Diagnostics::default(),
         }
@@ -501,6 +505,16 @@ impl Window {
 
     pub fn show_report(&mut self, text: String) {
         self.open = Some(Open::Report(text));
+    }
+
+    /// A new window or a later choice retires the old inspection, even
+    /// if the path happens to be the same.
+    pub fn finish_inspection(&mut self, folder: &Arc<SelectedPath>) -> bool {
+        if !self.inspecting.ptr_eq(&Arc::downgrade(folder)) {
+            return false;
+        }
+        self.inspecting = Weak::new();
+        self.open.is_none()
     }
 
     /// The folder that the user has chosen has settings already.
@@ -1124,7 +1138,9 @@ impl Window {
                     },
                     (rules::EXPORT_FILE, Some(file)) => Wish::WriteRules(file.clone()),
                     (folder::FOLDER, Some(chosen)) => {
-                        Wish::Job(Job::LookIntoFolder(chosen.clone()))
+                        let folder = Arc::new(chosen.clone());
+                        self.inspecting = Arc::downgrade(&folder);
+                        Wish::Job(Job::LookIntoFolder(folder))
                     }
                     _ => Wish::Nothing,
                 }
@@ -1203,8 +1219,14 @@ impl Window {
                 return Wish::Examine;
             }
             SEND_TEST_LINK if self.diagnostics.begin_test() => return Wish::SendTestLink,
-            DELETE_DATA => self.open = Some(Open::DeleteAll),
-            folder::CHOOSE => self.open = Some(Open::ChooseFolder),
+            DELETE_DATA => {
+                self.inspecting = Weak::new();
+                self.open = Some(Open::DeleteAll);
+            }
+            folder::CHOOSE => {
+                self.inspecting = Weak::new();
+                self.open = Some(Open::ChooseFolder);
+            }
             folder::LEAVE => return Wish::LeaveFolder,
             folder::TAKE | folder::TAKE_AND_ADD => {
                 if let Some(Open::Folder(chosen)) = self.open.take() {

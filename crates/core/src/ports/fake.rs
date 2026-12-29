@@ -758,6 +758,13 @@ impl Folders for FakeFolder {
         }
     }
 
+    fn create(&self, folder: &Path, content: &[u8]) -> Result<(), PortError> {
+        if self.content.borrow().is_some() {
+            return Err(PortError::new(crate::say!("shared-changed")));
+        }
+        self.replace(folder, content)
+    }
+
     fn replace(&self, _: &Path, content: &[u8]) -> Result<(), PortError> {
         if let Some(why) = &*self.gone.borrow() {
             return Err(PortError::new(why.clone()));

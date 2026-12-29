@@ -369,7 +369,7 @@ pub fn setup(key: &Key, seen: &Seen) -> Option<Wish> {
     let mut setups = seen.setups.iter();
     let setup = setups.find(|setup| setup_key(setup.tool) == *key)?;
     Some(Wish::ReadRules {
-        files: setup.files.clone(),
+        files: setup.files.iter().cloned().map(Into::into).collect(),
         tool: Some(setup.tool),
     })
 }
