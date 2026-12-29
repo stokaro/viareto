@@ -576,20 +576,28 @@ mod windows {
         assert_eq!(bench.changes(), [pressed("links")]);
     }
 
+    fn search_settings(bench: &Bench, typed: &str) {
+        probe::keys(&[CONTROL, LETTER_F]);
+        // The text box inside the AutoSuggestBox.
+        bench.wait_for_focus("TextBox");
+        probe::write(typed);
+    }
+
+    fn wait_for_tracking_results(bench: &Bench) {
+        // WinUI can draw the query before the popup. Each lookup waits up
+        // to five seconds for the actual result in the automation tree.
+        for title in [
+            "Remove tracking parameters",
+            "Remove tracking parameters from copied links",
+        ] {
+            assert!(bench.probe.has_text(title), "missing suggestion: {title}");
+        }
+    }
+
     fn a_setting_is_found(bench: &mut Bench) {
-        let search = |bench: &Bench, typed: &str| {
-            probe::keys(&[CONTROL, LETTER_F]);
-            // The field inside the control.
-            bench.wait_for_focus("TextBox");
-            probe::write(typed);
-        };
         bench.open(SETTINGS, samples::content(SETTINGS));
-        search(bench, "tracking remove");
-        assert!(
-            bench
-                .probe
-                .has_text("Remove tracking parameters from copied links")
-        );
+        search_settings(bench, "tracking remove");
+        wait_for_tracking_results(bench);
         // Nothing but the text of the search has changed.
         bench.quiet();
         probe::keys(&[DOWN]);
@@ -603,14 +611,14 @@ mod windows {
 
         // Return takes the first row, even before the list has it. The page is
         // there already.
-        search(bench, "redirect");
+        search_settings(bench, "redirect");
         probe::keys(&[RETURN]);
         bench.wait_for_focus("unwrap");
         bench.quiet();
         let is_left = |line: &String| line.ends_with(" = redirect");
         assert!(!bench.lines().iter().any(is_left), "{:?}", bench.lines());
 
-        search(bench, "xyz");
+        search_settings(bench, "xyz");
         assert!(bench.probe.has_text("No setting has these words"));
         probe::keys(&[RETURN]);
         bench.quiet();
@@ -2644,11 +2652,11 @@ mod windows {
             bench.probe.picture(surface, &place(surface, part));
         }
         bench.open(SETTINGS, samples::content(SETTINGS));
-        probe::keys(&[CONTROL, LETTER_F]);
+        search_settings(bench, "tracking");
+        wait_for_tracking_results(bench);
         bench.settle();
-        probe::write("tracking");
-        bench.probe.wait(Duration::from_millis(600));
         bench.probe.picture(SETTINGS, &place(SETTINGS, "search"));
+        wait_for_tracking_results(bench);
         for surface in [HISTORY, LOG] {
             bench.open(surface, samples::content(surface));
             bench.probe.picture(surface, &place(surface, ""));
