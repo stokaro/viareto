@@ -37,7 +37,7 @@ It cannot see links clicked inside a browser, and it cannot override links that 
 ## Browsers, profiles, private windows
 
 - Browsers are found automatically and identified by bundle identifier (Site).
-- **Profiles** appear as browsers of their own for Chrome, Edge, Brave and Vivaldi with their release channels, Chromium, and several Chromium derivatives; and for Firefox, its Nightly and Developer editions and Zen, but only for the new profile groups of Firefox 138 and later (Site, App). Velja needs the user's grant to read the browsers' data folders (Site).
+- **Profiles** appear as browsers of their own for Chrome, Edge, Brave and Vivaldi with their release channels, Chromium, and several Chromium derivatives; and for Firefox, its Nightly and Developer editions and Zen, but only for the new profile groups of Firefox 138 and later (Site, App). Velja needs the user's grant to read the browsers' data folders. On macOS 27 the [profile troubleshooting guide](https://sindresorhus.com/velja#browser-profiles-are-not-working) directs users to the per-browser switches under Velja in Files & Folders (Site, December 29, 2026).
 - Safari profiles, Arc spaces, Dia profiles and Opera profiles are not supported, because those browsers offer no way to target them (Site).
 - **Private windows** are destinations for Chromium- and Firefox-family browsers. A private window takes no profile and no new-window option (Site).
 - A rule or the prompt can force a **new window** in Chromium- and Firefox-family browsers (Site, App).

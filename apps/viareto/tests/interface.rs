@@ -82,7 +82,7 @@ const MAP: &[(&str, Shown)] = &[
         "browsers.profiles",
         At(&[(
             Settings,
-            &["shown/chrome:work", "profiles-hidden", "allow-profiles"],
+            &["shown/chrome:work", "profiles-refused", "open-permissions"],
         )]),
     ),
     (

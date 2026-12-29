@@ -167,6 +167,20 @@ impl Probe {
         )
     }
 
+    /// Send AppKit's cancel command along the panel's responder chain.
+    pub fn cancel_picker(&self) -> bool {
+        let window = with(|state| state.picker.as_ref().unwrap().window.clone());
+        // SAFETY: cancelOperation: takes a nullable sender, with no return value.
+        unsafe { window.tryToPerform_with(sel!(cancelOperation:), None) }
+    }
+
+    /// Drive the offscreen panel's AppKit callback without taking the
+    /// keyboard from any application on the test machine.
+    pub fn resign_picker(&self) {
+        let window = with(|state| state.picker.as_ref().unwrap().window.clone());
+        window.resignKeyWindow();
+    }
+
     /// Presses or releases modifier keys in the picker.
     pub fn hold(&self, held: &[Modifier]) {
         self.send(NSEventType::FlagsChanged, 0, "", held, false);

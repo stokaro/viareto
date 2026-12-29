@@ -3,7 +3,7 @@ use std::time::Duration;
 use viareto_core::event::Recorder;
 use viareto_core::held;
 use viareto_core::ports::fake::{FakeCalendar, FakeFolder, FakeStore, FakeSystem};
-use viareto_core::ports::{AtLogin, DefaultBrowser, NextStep, PortError, Utc};
+use viareto_core::ports::{AtLogin, DataAccess, DefaultBrowser, NextStep, PortError, Utc};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::{Matcher, MatcherKind, Rule};
 use viareto_core::settings::write;
@@ -68,6 +68,103 @@ pub(crate) fn translated_windows(platform: Platform, tag: &str) -> (Frame, Frame
         bench.set("rule-list", Change::Opened("rule:work".into()));
         (general, bench.editor.expect("the rule is open"))
     })
+}
+
+/// The same Browsers page as a user with several blocked browsers sees.
+/// No real profile names or contents enter the window or the pictures.
+pub(crate) fn profile_page(platform: Platform, tag: &str) -> Frame {
+    use viareto_core::ports::TitleAccess;
+    use viareto_core::ports::fake::browser;
+    use viareto_core::target::{Family, ProfilesUnknown};
+
+    let prepare = |system: &FakeSystem| {
+        let mut browsers = system.browsers.borrow_mut();
+        browsers.clear();
+        for (id, name, family) in [
+            ("firefox", "Firefox", Family::Firefox),
+            ("dev", "Firefox Developer Edition", Family::Firefox),
+            ("chrome", "Google Chrome", Family::Chromium),
+        ] {
+            let mut item = browser(id, name, family);
+            if family == Family::Firefox {
+                item.data = Some("Browser Data/Firefox".into());
+            }
+            item.profiles_unknown = Some(ProfilesUnknown::NotPermitted);
+            browsers.push(item);
+        }
+        browsers.push(browser(
+            "testing",
+            "Google Chrome for Testing",
+            Family::Other,
+        ));
+        browsers.push(browser("nightly", "Nightly", Family::Other));
+        let mut opera = browser("opera", "Opera", Family::Chromium);
+        opera.capabilities.profiles = false;
+        browsers.push(opera);
+        if platform == Platform::Macos {
+            let mut safari = browser("safari", "Safari", Family::Safari);
+            safari.profiles_unknown = Some(ProfilesUnknown::MenuUnused);
+            browsers.push(safari);
+            let page = viareto_core::text::speaking(viareto_core::text::best([tag]), || {
+                viareto_core::word!("mac-protection")
+            });
+            system.titles.set(TitleAccess::Asks(page));
+        }
+    };
+    viareto_core::text::english(|| {
+        let mut bench = Bench::started(platform, true, prepare, |settings| {
+            settings.language = Some(tag.to_owned());
+        });
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("browsers", Change::Pressed(Vec::new()));
+        bench.options.unwrap()
+    })
+}
+
+#[test]
+fn profile_notices_group_browsers_and_name_the_next_step() {
+    for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+        for (tag, label) in [("en", "Files & Folders…"), ("ru", "Файлы и папки…")] {
+            let page = profile_page(platform, tag);
+            let note = |id| {
+                let Control::Note { text, buttons, .. } =
+                    &find_row(form(&page), id).unwrap().control
+                else {
+                    panic!("expected a note for {id}");
+                };
+                (text, buttons)
+            };
+            let (access, buttons) = note("profiles-refused");
+            if platform == Platform::Macos {
+                assert_eq!(access.lines().last(), Some("Firefox, Google Chrome"));
+                assert_eq!(buttons[0].label, label);
+                assert!(
+                    access.contains('ⓘ') && access.contains("Viareto"),
+                    "{access}"
+                );
+                assert!(!access.contains("Full Disk") && !access.contains("диску"));
+                let (menu, _) = note("menu-profiles");
+                assert!(menu.chars().count() < 150, "{menu}");
+            } else {
+                assert!(buttons.is_empty());
+                assert!(
+                    access.contains("Firefox, Firefox Developer Edition, Google Chrome"),
+                    "{access}"
+                );
+            }
+            let (other, _) = note("no-profiles");
+            assert!(
+                other.contains("Google Chrome for Testing, Nightly"),
+                "{other}"
+            );
+            assert!(
+                other
+                    .lines()
+                    .any(|line| line.contains("Opera") && !line.contains("Nightly")),
+                "{other}"
+            );
+        }
+    }
 }
 
 /// Two signed-in workspaces on Apps. For Diagnostics, the file can no
@@ -953,18 +1050,22 @@ fn a_browser_without_profiles_in_the_list_has_its_reason_there() {
             Control::Note { text, buttons, .. } => (text.clone(), buttons.len()),
             other => panic!("{other:?}"),
         };
-        let safari = "Safari has its profiles only in its menu, and Viareto cannot use that here.";
+        let safari = "The Safari menu is unavailable.";
         assert_eq!(note(&bench, "no-profiles"), (safari.to_owned(), 0));
         let (text, buttons) = note(&bench, "profiles-refused");
-        assert!(
-            text.starts_with("The system does not let Viareto read the data of Firefox."),
-            "{text}"
-        );
+        assert!(text.contains("Firefox"), "{text}");
         // Only macOS has a page for this.
         assert_eq!(buttons, usize::from(platform == Platform::Macos));
         if buttons == 1 {
             bench.press(Surface::Settings, "open-permissions", &[]);
-            assert_eq!(bench.system.permissions.get(), 1);
+            assert_eq!(
+                bench.system.permissions.get(),
+                Some(DataAccess::BrowserProfiles)
+            );
+            // macOS notifies the window when the user returns from Settings.
+            bench.system.browsers.borrow_mut()[0].profiles_unknown = None;
+            bench.signal(Signal::Opening(Surface::Settings));
+            assert!(find_row(bench.form(), "profiles-refused").is_none());
         }
     }
 }
@@ -989,8 +1090,8 @@ fn the_menu_of_safari_is_used_when_the_user_wants_it() {
         other => panic!("{other:?}"),
     };
     let (text, button) = note(&bench);
-    assert!(text.contains("the permission “Accessibility”"), "{text}");
-    assert_eq!(button, "Use the Menu of Safari…");
+    assert!(text.contains("“Accessibility”"), "{text}");
+    assert_eq!(button, "Use Safari Menu…");
     // The system asks, and nobody has said yes so far.
     bench.press(Surface::Settings, "use-menus", &[]);
     let (text, button) = note(&bench);

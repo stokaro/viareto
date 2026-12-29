@@ -172,8 +172,17 @@ fn each_way_out_leads_somewhere() {
     assert_eq!(at_login, Availability::Available(AtLogin::On));
     assert_eq!(bench.finding("check/login").0, Tone::Success);
 
+    let (_, problem, buttons) = bench.finding("check/profiles");
+    assert!(
+        problem.contains('ⓘ') && problem.contains("Viareto"),
+        "{problem}"
+    );
+    assert_eq!(buttons, ["Files & Folders…"]);
     bench.press(Surface::Settings, "fix/profiles", &[]);
-    assert_eq!(bench.system.permissions.get(), 1);
+    assert_eq!(
+        bench.system.permissions.get(),
+        Some(DataAccess::BrowserProfiles)
+    );
 
     bench.edit_file(|settings| settings.primary = Some(Target::browser("opera")));
     bench.press(Surface::Settings, "check-again", &[]);

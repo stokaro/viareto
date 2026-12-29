@@ -1007,7 +1007,8 @@ impl<S: Store> App<S> {
             (Surface::TrayMenu, Action::Used(key, Change::Pressed(held))) => {
                 self.menu_used(key, held, keys);
             }
-            (Surface::Picker, Action::Dismissed) => self.put_picker_away(),
+            (Surface::Picker, Action::Dismissed) => self.cancel_picker(),
+            (Surface::Picker, Action::FocusLost) => self.defer_picker(),
             (Surface::Picker, Action::Used(key, Change::Pressed(held))) => {
                 self.picker_used(key, held, event.serial);
             }
@@ -1418,7 +1419,6 @@ impl<S: Store> App<S> {
                 let settings = Box::new(self.settings().clone());
                 self.start(Job::Report(settings));
             }
-            options::Wish::OpenPermissions => self.start(Job::OpenPermissions),
             options::Wish::AskForTitles => self.start(Job::AskForTitles),
             options::Wish::UseMenus => {
                 let apps = self.apps();

@@ -2,15 +2,15 @@
 
 ## The profiles of a browser called $name
 
-profiles-not-permitted = The system does not let Viareto read the data of { $name }.
-profiles-unreadable = The list of profiles of { $name } cannot be read.
+profiles-not-permitted = Profile access is off for { $name }.
+profiles-unreadable = Can’t read profiles for { $name }.
 profiles-menu-unused = { $name } has its profiles in its menu. Viareto uses that when you choose so on the page Browsers of its settings.
 profiles-menu-forbidden = The system does not let this program use the menu of { $name }.
 profiles-menu-not-seen = Viareto reads the profiles of { $name } from its menu, while { $name } runs.
-profiles-no-menu = { $name } has its profiles only in its menu, and Viareto cannot use that here.
-profiles-no-arguments = This edition of Viareto cannot open a specific { $name } profile.
-profiles-untested = Viareto was not tried with the profiles of { $name }.
-profiles-unknown = Viareto does not know how { $name } keeps its profiles.
+profiles-no-menu = The { $name } menu is unavailable.
+profiles-no-arguments = This edition can’t select profiles for { $name }.
+profiles-untested = { $name } — untested.
+profiles-unknown = { $name } — profiles unsupported.
 
 ## A letter that selects a destination
 

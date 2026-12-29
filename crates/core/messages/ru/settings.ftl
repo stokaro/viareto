@@ -90,7 +90,7 @@ settings-title = Настройки
 # A page of the settings.
 page-general = Основные
 # The label of a text that gives the reason for each browser.
-browsers-no-profiles = Браузеры без профилей в списке
+browsers-no-profiles = Недоступные профили
 # A page of the settings.
 page-browsers = Браузеры
 # A page of the settings. The picker is the window that asks where a link
@@ -131,9 +131,9 @@ alternative-search = второй, модификатор
 # $why: the reason, as a part of a sentence.
 alternative-not-here = При нажатой клавише можно было бы открыть ссылку в другом браузере. Здесь это невозможно, так как { $why }.
 # Below the list of the browsers. Option is a key on a Mac.
-shown-order-option = Перетащите браузер или нажмите Option и клавишу со стрелкой, чтобы изменить порядок.
+shown-order-option = Для смены порядка перетащите строку или нажмите Option + ↑/↓.
 # Below the list of the browsers. Alt is a key.
-shown-order-alt = Перетащите браузер или нажмите Alt и клавишу со стрелкой, чтобы изменить порядок.
+shown-order-alt = Для смены порядка перетащите строку или нажмите Alt + ↑/↓.
 # The title of a dialog. $name: a browser.
 arguments-title = Аргументы запуска { $name }
 # Opens a dialog with the arguments that a browser gets on its command line.
@@ -148,7 +148,7 @@ shown-search = порядок, скрыть, буква, профиль, при�
 # and in the menu.
 shown-title = В окне выбора и меню
 # Below the list. Each line has a field for a letter.
-shown-letters = Нажмите букву в окне выбора, чтобы выбрать браузер.
+shown-letters = Буква выбирает браузер.
 # The label of a problem. The text comes from the system.
 shown-problem = Не удалось получить список браузеров
 # In the line of a browser. The arguments came from a file, and the user has
@@ -161,9 +161,9 @@ shown-letter = Буква для { $browser }
 # The list for the primary browser when it is one of several.
 primary-browsers = Основные браузеры
 # Below the choice of a key, on a Mac.
-alternative-keys-macos = В большинстве браузеров при нажатии ссылки с Command открывается фоновая вкладка, с Shift — новое окно, с Option начинается загрузка, а с Control открывается меню.
+alternative-keys-macos = В браузерах Command открывает фоновую вкладку, Shift — окно, Option скачивает файл, Control открывает меню.
 # Below the choice of a key, on Windows and Linux.
-alternative-keys = В большинстве браузеров при нажатии ссылки с Ctrl открывается фоновая вкладка, с Shift — новое окно, а с Alt начинается загрузка.
+alternative-keys = В браузерах Ctrl открывает фоновую вкладку, Shift — новое окно, Alt скачивает файл.
 # The user holds it with a click, and the link opens in the alternative
 # browser.
 alternative-key = Клавиша альтернативного браузера
@@ -176,13 +176,14 @@ browsers-missing-text = { $browsers }. Viareto сохранит их место 
 browsers-missing-forget = Убрать из списка
 # The label of that text.
 browsers-missing = Нет на этом компьютере
-# Follows the sentence that macOS does not let Viareto read the data of a
-# browser.
-browsers-refused-how = Разрешите Viareto полный доступ к диску в разделе «Конфиденциальность и безопасность» системных настроек и перезапустите Viareto. Приложение прочитает только список профилей и их изображения.
+# The first line above the browser names in Files & Folders.
+browsers-refused-how = Нажмите ⓘ рядом с Viareto и включите нужные браузеры.
+# The name of the pane in System Settings.
+files-and-folders = Файлы и папки…
 # A button. The words of macOS.
 open-system-settings = Открыть Системные настройки
 # The label of that text.
-browsers-refused = Профили, к которым у Viareto нет доступа
+browsers-refused = Доступ к профилям
 # The label of the texts that follow. $name: Safari.
 browser-menu = Профили и приватные окна { $name }
 # Containers are tabs of Firefox with cookies of their own. The option is one
@@ -384,15 +385,14 @@ give-back-then = После этого можно удалить Viareto. Пра
 ## The profiles of Safari, which are only in its menu. $browser: Safari.
 ## $permission: the name of a permission of macOS.
 
-browser-menu-unused = Ссылки можно открывать через меню { $browser }.
-browser-menu-asks = macOS запросит разрешение «{ $permission }», прежде чем Viareto сможет воспользоваться меню.
-browser-menu-changes = В новой версии { $browser } меню может измениться. Тогда ссылки будут открываться в { $browser } без выбора профиля, а Viareto сообщит об этом.
+browser-menu-unused = Viareto откроет ссылки через меню { $browser }.
+browser-menu-asks = macOS запросит разрешение «{ $permission }».
 browser-menu-use = Использовать меню { $browser }…
-browser-menu-refused = macOS не разрешает Viareto использовать меню { $browser }.
-browser-menu-allow-in = Разрешите доступ в системных настройках в разделе «Конфиденциальность и безопасность» → «{ $permission }».
-browser-menu-unseen = Viareto читает названия профилей из меню { $browser }. Откройте { $browser }.
+browser-menu-refused = Нет доступа к меню { $browser }.
+browser-menu-allow-in = Разрешите доступ в разделе «Конфиденциальность и безопасность» → «{ $permission }».
+browser-menu-unseen = Откройте { $browser }, чтобы увидеть профили.
 # Reads the menu again.
-browser-menu-look = Проверить ещё раз
+browser-menu-look = Обновить
 
 ## Questions with a number. $count is a number.
 

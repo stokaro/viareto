@@ -290,7 +290,18 @@ impl Delegate {
     /// Who sent an event, and how the links came to him.
     fn arrived(&self, event: &NSAppleEventDescriptor) -> Arrived {
         let process = sending_process(event);
-        if process.and_then(program).is_some_and(|path| shares(&path)) {
+        let source = process.and_then(program);
+        let is_shared = source.as_ref().is_some_and(|path| {
+            path.ancestors()
+                .any(|folder| folder.ends_with(crate::share::BUNDLE))
+        });
+        // Only a share extension has a sheet that hands the keyboard back
+        // to its host after handing the link to us.
+        let front = self.ivars().borrow();
+        let host = front.other.as_ref().filter(|_| is_shared);
+        super::picker::sharing_from(host.map(|app| app.processIdentifier()));
+        drop(front);
+        if source.is_some_and(|path| shares(&path)) {
             return Arrived {
                 sender: Sender::AirDrop,
                 origin: Origin::Airdrop,
@@ -300,10 +311,6 @@ impl Delegate {
         }
         // The extension for the share menu does not learn in which app the
         // user is.
-        let is_shared = process.and_then(program).is_some_and(|path| {
-            path.ancestors()
-                .any(|folder| folder.ends_with(crate::share::BUNDLE))
-        });
         let clicked = is_shared || process.is_some_and(|process| self.is_awaited(process));
         let sender = if is_shared {
             self.in_front()

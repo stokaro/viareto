@@ -148,7 +148,6 @@ check-file-both = Your file { $file } adds { $added } and replaces what Viareto 
 ## Access to profiles. $browsers lists browser names.
 
 check-profiles-unknown = The browsers cannot be listed, so nobody knows their profiles.
-check-profiles-refused = The system does not let Viareto read which profiles these browsers have: { $browsers }. Links still open there, but you cannot choose the profile.
 check-profiles-unreadable = The list of profiles of these browsers cannot be read: { $browsers }. Links still open there, but you cannot choose the profile.
 check-profiles-menus = The system does not let Viareto use the menu of { $browsers }. Links still open there, but not in a profile or a private window that you choose.
 check-profiles-unseen = Viareto reads the profiles of { $browsers } from its menu. Open it once.

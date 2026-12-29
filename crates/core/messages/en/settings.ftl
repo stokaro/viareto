@@ -90,7 +90,7 @@ settings-title = Settings
 # A page of the settings.
 page-general = General
 # The label of a text that gives the reason for each browser.
-browsers-no-profiles = Browsers without profiles in the list
+browsers-no-profiles = Unavailable profiles
 # A page of the settings.
 page-browsers = Browsers
 # A page of the settings. The picker is the window that asks where a link
@@ -131,9 +131,9 @@ alternative-search = second, modifier
 # $why: the reason, as a part of a sentence.
 alternative-not-here = Another browser could open a link while you hold a key. That does not work here, because { $why }.
 # Below the list of the browsers. Option is a key on a Mac.
-shown-order-option = Drag a browser to change the order, or press Option and an arrow key.
+shown-order-option = Drag to reorder or press Option + ↑/↓.
 # Below the list of the browsers. Alt is a key.
-shown-order-alt = Drag a browser to change the order, or press Alt and an arrow key.
+shown-order-alt = Drag to reorder or press Alt + ↑/↓.
 # The title of a dialog. $name: a browser.
 arguments-title = Launch Arguments for { $name }
 # Opens a dialog with the arguments that a browser gets on its command line.
@@ -148,7 +148,7 @@ shown-search = order, hide, letter, profile, private, command line, switch, opti
 # and in the menu.
 shown-title = In the Picker and the Menu
 # Below the list. Each line has a field for a letter.
-shown-letters = A letter chooses the browser in the picker.
+shown-letters = Assign a letter to pick a browser.
 # The label of a problem. The text comes from the system.
 shown-problem = The browsers cannot be listed
 # In the line of a browser. The arguments came from a file, and the user has
@@ -161,9 +161,9 @@ shown-letter = Letter for { $browser }
 # The list for the primary browser when it is one of several.
 primary-browsers = Primary browsers
 # Below the choice of a key, on a Mac.
-alternative-keys-macos = In most browsers the other keys mean something in a click already: Command opens a tab in the background, Shift a new window, Option downloads the link, and Control opens a menu.
+alternative-keys-macos = Browsers often use Command for background tabs, Shift for new windows, Option for downloads and Control for menus.
 # Below the choice of a key, on Windows and Linux.
-alternative-keys = In most browsers these keys mean something in a click already: Ctrl opens a tab in the background, Shift a new window, and Alt downloads the link.
+alternative-keys = Browsers often use Ctrl for background tabs, Shift for new windows and Alt for downloads.
 # The user holds it with a click, and the link opens in the alternative
 # browser.
 alternative-key = Key for the alternative
@@ -176,15 +176,16 @@ browsers-missing-text = { $browsers }. Viareto keeps their place, letter and swi
 browsers-missing-forget = Remove from the List
 # The label of that text.
 browsers-missing = Not on this computer
-# Follows the sentence that macOS does not let Viareto read the data of a
-# browser.
-browsers-refused-how = To see the profiles, allow it in System Settings, under Privacy & Security and Full Disk Access, and start Viareto again. Viareto reads only the list of the profiles and their pictures.
+# The first line above the browser names in Files & Folders.
+browsers-refused-how = Click ⓘ next to Viareto and allow the browsers you use.
+# The name of the pane in System Settings.
+files-and-folders = Files & Folders…
 # A button. The words of macOS.
 open-system-settings = Open System Settings
 # The label of that text.
-browsers-refused = Profiles that Viareto may not read
+browsers-refused = Browser profile access
 # The label of the texts that follow. $name: Safari.
-browser-menu = Profiles and private windows of { $name }
+browser-menu = { $name } profiles and private windows
 # Containers are tabs of Firefox with cookies of their own. The option is one
 # of Viareto's extension. $browser: Firefox or a relative of it.
 containers-text = Links can open in the containers of { $browser } too. Add the extension of Viareto there, and choose “Open links in containers” in its options.
@@ -384,15 +385,14 @@ give-back-then = You can remove Viareto afterwards. Your rules and settings stay
 ## The profiles of Safari, which are only in its menu. $browser: Safari.
 ## $permission: the name of a permission of macOS.
 
-browser-menu-unused = Links can open there through the menu of { $browser }.
-browser-menu-asks = macOS asks you before Viareto may use it, and names the permission “{ $permission }”.
-browser-menu-changes = A new version of { $browser } can change its menu. Then the links open in { $browser } without the profile, and Viareto says so.
-browser-menu-use = Use the Menu of { $browser }…
-browser-menu-refused = macOS does not let Viareto use the menu of { $browser }.
-browser-menu-allow-in = Allow it in System Settings, under “Privacy & Security” and “{ $permission }”.
-browser-menu-unseen = Viareto reads the names of the profiles from the menu of { $browser }. Open { $browser }.
+browser-menu-unused = Viareto opens links through the { $browser } menu.
+browser-menu-asks = macOS will ask for “{ $permission }”.
+browser-menu-use = Use { $browser } Menu…
+browser-menu-refused = Access to the { $browser } menu is off.
+browser-menu-allow-in = Enable Viareto in “Privacy & Security” → “{ $permission }”.
+browser-menu-unseen = Open { $browser } to load its profiles.
 # Reads the menu again.
-browser-menu-look = Look Again
+browser-menu-look = Refresh
 
 ## Questions with a number. $count is a number.
 

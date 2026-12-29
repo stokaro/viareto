@@ -2,6 +2,8 @@
 
 Viareto sees every link that you click. This page says what it does with them, what it stores and what leaves your computer.
 
+On macOS 27, you can allow access to individual browsers in System Settings > Privacy & Security > Files & Folders. Click ⓘ next to Viareto and turn on only the browsers you want. macOS grants access to the selected folders. Viareto reads profile names, pictures and Firefox containers. You can open a browser without choosing a profile if you leave access off. [Safari](interface.md#profiles-of-safari) uses a separate permission for its menu.
+
 ## What leaves your computer
 
 Viareto has no server. It has no account, no telemetry and no crash service, and it sends nobody your links, rules, history or settings.
@@ -26,7 +28,7 @@ Other things leave your computer only because you ask for them:
 | The last 100 links | `history.json`, only while "Keep a history of opened links" is on. Links in private windows are left out | With "Clear History…" or "Delete Everything" |
 | The last choice for a site | `memory.json`, only while "Mark the last choice for a site" is on | When you turn it off, or with the history |
 | Links that wait for your answer | `waiting.json` | When you have answered |
-| The names of the profiles in the menu of Safari | `safari.json`, only on macOS and only after "Use the Menu of Safari…" on the page Browsers | With "Delete Everything" |
+| The names of the profiles in the menu of Safari | `safari.json`, only on macOS and only after "Use Safari Menu…" on the page Browsers | With "Delete Everything" |
 | A note about a crash | `crash.json`, see below | With "Delete Everything" |
 
 On macOS and Linux only your account can read these files. The log shows links while its window is open and is never written to a file.

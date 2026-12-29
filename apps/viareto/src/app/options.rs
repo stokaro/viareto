@@ -13,7 +13,7 @@ use viareto_core::feature::Platform;
 use viareto_core::import::Tool;
 use viareto_core::links::expand::ShortHost;
 use viareto_core::managed::Permission;
-use viareto_core::ports::{App, AtLogin, TitleAccess};
+use viareto_core::ports::{App, AtLogin, DataAccess, TitleAccess};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::Import;
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
@@ -365,9 +365,6 @@ pub enum Wish {
     Privacy,
     /// Shows the report about this computer.
     Report,
-    /// Opens the system's settings where the user lets Viareto read the data
-    /// of the browsers.
-    OpenPermissions,
     /// Lets the system ask whether Viareto may read the titles of windows.
     AskForTitles,
     /// Uses the menu of Safari, where its profiles are.
@@ -1200,7 +1197,7 @@ impl Window {
         match self.diagnostics.fix(key) {
             Some(Fix::MakeDefault) => return Wish::BecomeDefault,
             Some(Fix::StartAtLogin) => return Wish::StartAtLogin(true),
-            Some(Fix::OpenPermissions) => return Wish::OpenPermissions,
+            Some(Fix::OpenPermissions(access)) => return Wish::Job(Job::OpenPermissions(access)),
             Some(Fix::AllowTitles) => return Wish::AskForTitles,
             Some(Fix::AllowMenus) => return Wish::UseMenus,
             Some(Fix::ChooseBrowser) => return self.turn_to(BROWSERS),
@@ -1224,7 +1221,9 @@ impl Window {
                     return Wish::Job(Job::Copy(text));
                 }
             }
-            OPEN_PERMISSIONS => return Wish::OpenPermissions,
+            OPEN_PERMISSIONS => {
+                return Wish::Job(Job::OpenPermissions(DataAccess::BrowserProfiles));
+            }
             USE_MENUS => return Wish::UseMenus,
             WELCOME => return Wish::Welcome,
             CHECK_AGAIN => {
@@ -1811,40 +1810,35 @@ fn missing(settings: &Settings, seen: &Seen) -> Option<Row> {
 
 /// Says which browsers are without their profiles in the list, and why.
 fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
-    let is_refused =
-        |browser: &Browser| browser.profiles_unknown == Some(ProfilesUnknown::NotPermitted);
-    // An app that only takes links has no profiles that anybody would miss.
-    let (refused, others): (Vec<&Browser>, Vec<&Browser>) = seen
-        .browsers
-        .iter()
-        .filter(|browser| browser.is_browser)
-        .partition(|browser| is_refused(browser));
-    let mut rows = Vec::new();
-    let why = |browsers: &[&Browser]| {
-        let reasons: Vec<String> = browsers
-            .iter()
-            // It has a row of its own.
-            .filter(|browser| menu(browser, seen).is_none())
-            .filter_map(|browser| choice::why_no_profiles(browser))
-            .collect();
-        reasons.join(" ")
-    };
-    if !refused.is_empty() {
-        let mut text = vec![why(&refused)];
-        let mut buttons = Vec::new();
-        if platform == Platform::Macos {
-            text.push(say!("browsers-refused-how"));
-            buttons.push(Button::new(OPEN_PERMISSIONS, say!("open-system-settings")));
+    let mut others = Vec::new();
+    let mut safari = None;
+    for browser in seen.browsers.iter().filter(|browser| {
+        browser.is_browser && browser.profiles_unknown != Some(ProfilesUnknown::NotPermitted)
+    }) {
+        if let Some(row) = menu(browser, seen) {
+            safari.get_or_insert(row);
+        } else {
+            others.push(browser);
         }
-        let control = super::shell::note(Tone::Warning, text.join(" "), buttons);
+    }
+    let mut rows = Vec::new();
+    if let Some(names) = choice::denied_profile_names(&seen.browsers, platform) {
+        let (text, buttons) = if platform == Platform::Macos {
+            (
+                format!("{}\n{names}", say!("browsers-refused-how")),
+                vec![Button::new(OPEN_PERMISSIONS, say!("files-and-folders"))],
+            )
+        } else {
+            (say!("profiles-not-permitted", name = names), Vec::new())
+        };
         rows.push(Row::new(
             "profiles-refused",
             say!("browsers-refused"),
-            control,
+            super::shell::note(Tone::Warning, text, buttons),
         ));
     }
-    rows.extend(seen.browsers.iter().find_map(|browser| menu(browser, seen)));
-    let text = why(&others);
+    rows.extend(safari);
+    let text = choice::profile_notes(others.into_iter());
     if !text.is_empty() {
         rows.push(note(
             "no-profiles",
@@ -1866,12 +1860,12 @@ fn menu(browser: &Browser, seen: &Seen) -> Option<Row> {
     };
     let (tone, text, button) = match browser.profiles_unknown? {
         ProfilesUnknown::MenuUnused => {
-            let asks = page.map(|page| say!("browser-menu-asks", permission = page));
-            let mut text = vec![say!("browser-menu-unused", browser = name)];
-            text.extend(asks);
-            text.push(say!("browser-menu-changes", browser = name));
+            let text = match page {
+                Some(page) => say!("browser-menu-asks", permission = page),
+                None => say!("browser-menu-unused", browser = name),
+            };
             let button = Button::new(USE_MENUS, say!("browser-menu-use", browser = name));
-            (Tone::Info, text.join(" "), button)
+            (Tone::Info, text, button)
         }
         ProfilesUnknown::MenuNotPermitted => {
             let mut text = vec![say!("browser-menu-refused", browser = name)];

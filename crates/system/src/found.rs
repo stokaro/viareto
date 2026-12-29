@@ -175,7 +175,7 @@ mod tests {
             let en = text::english(why);
             let ru = text::speaking(text::best(["ru"]), why);
             if browser.family == Family::Safari {
-                assert!(en.contains("menu") && ru.contains("меню"));
+                assert!(en.contains("menu") && ru.to_lowercase().contains("меню"));
             } else {
                 assert!(
                     en.contains("This edition") && en.contains(&browser.name),
@@ -188,7 +188,7 @@ mod tests {
                 let mut untested = browser.clone();
                 untested.capabilities.arguments = true;
                 let why = text::english(|| choice::why_no_profiles(&untested).unwrap());
-                assert!(why.contains("not tried"), "{why}");
+                assert!(why.contains("untested"), "{why}");
             }
         }
     }

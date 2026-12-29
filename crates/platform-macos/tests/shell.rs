@@ -83,6 +83,7 @@ mod mac {
                     match event.action {
                         Action::Used(key, Change::Pressed(held)) => (key.to_string(), held),
                         Action::Dismissed => ("dismissed".to_owned(), Vec::new()),
+                        Action::FocusLost => ("focus-lost".to_owned(), Vec::new()),
                         other => panic!("{other:?}"),
                     }
                 })
@@ -135,6 +136,26 @@ mod mac {
         // A key that is held down must not answer the next question as well.
         bench.probe.key(RETURN, "\r", &[], true);
         assert_eq!(bench.used(), []);
+    }
+
+    fn cancel_and_focus_loss_are_different(bench: &mut Bench) {
+        bench.picker(|_| {});
+        assert!(bench.probe.cancel_picker());
+        assert_eq!(bench.used(), pressed("dismissed", &[]));
+        bench.probe.key(ESCAPE, "\u{1b}", &[], true);
+        assert!(bench.used().is_empty());
+
+        bench.picker(|_| {});
+        bench.probe.resign_picker();
+        bench.wait();
+        assert_eq!(bench.used(), pressed("focus-lost", &[]));
+
+        // A notification during normal teardown belongs to the old question.
+        MacShell.hide(Surface::Picker);
+        bench.wait();
+        bench.probe.resign_picker();
+        bench.wait();
+        assert!(bench.used().is_empty());
     }
 
     fn held_keys_explain_themselves(bench: &mut Bench) {
@@ -218,6 +239,23 @@ mod mac {
 
     fn typed(words: &str) -> Vec<(String, Change)> {
         vec![("filter".to_owned(), Change::Typed(words.to_owned()))]
+    }
+
+    fn escape_stops_a_pending_choice(bench: &mut Bench) {
+        bench.picker(|_| {});
+        let Content::Picker(all) = samples::content(Surface::Picker) else {
+            unreachable!()
+        };
+        bench.probe.key(13, "w", &[], false);
+        assert_eq!(bench.changes(), typed("w"));
+        assert_eq!(bench.key(RETURN, "\r", &[]), []);
+        assert!(bench.probe.cancel_picker());
+        assert_eq!(bench.changes(), typed(""));
+        found(bench, &all, "w");
+        found(bench, &all, "");
+        assert!(bench.used().is_empty());
+        assert!(bench.probe.cancel_picker());
+        assert_eq!(bench.used(), pressed("dismissed", &[]));
     }
 
     fn a_browser_is_found_by_typing(bench: &mut Bench) {
@@ -799,6 +837,7 @@ mod mac {
                     match event.action {
                         Action::Used(key, change) => (key.to_string(), change),
                         Action::Dismissed => ("dismissed".to_owned(), Change::Pressed(Vec::new())),
+                        Action::FocusLost => panic!("unexpected picker focus event"),
                     }
                 })
                 .collect()
@@ -1547,6 +1586,15 @@ mod mac {
         assert_eq!(chosen.count(), 1, "one entry of the menu: {used:?}");
     }
 
+    fn escape_reaches_the_visible_panel(bench: &mut Bench) {
+        bench.picker(|_| {});
+        while_it_works(bench, || press_for_real(ESCAPE, &[], 0));
+        assert_eq!(bench.used(), pressed("dismissed", &[]));
+        MacShell.hide(Surface::Picker);
+        bench.wait();
+        assert!(!bench.probe.is_open());
+    }
+
     fn real_keys_are_recorded(bench: &mut Bench) {
         bench.settings("shortcuts", |_| {});
         bench.probe.work(Duration::from_secs(1));
@@ -1759,6 +1807,10 @@ mod mac {
                 "the_keyboard_chooses",
                 the_keyboard_chooses as fn(&mut Bench),
             ),
+            (
+                "cancel_and_focus_loss_are_different",
+                cancel_and_focus_loss_are_different,
+            ),
             ("held_keys_explain_themselves", held_keys_explain_themselves),
             (
                 "the_entries_stand_side_by_side",
@@ -1778,6 +1830,10 @@ mod mac {
             (
                 "a_double_click_on_a_link_chooses_nothing",
                 a_double_click_on_a_link_chooses_nothing,
+            ),
+            (
+                "escape_stops_a_pending_choice",
+                escape_stops_a_pending_choice,
             ),
             ("a_browser_is_found_by_typing", a_browser_is_found_by_typing),
             (
@@ -1879,6 +1935,10 @@ mod mac {
                 another_page_takes_the_keyboard,
             ),
             ("real_keys_are_recorded", real_keys_are_recorded),
+            (
+                "escape_reaches_the_visible_panel",
+                escape_reaches_the_visible_panel,
+            ),
         ] {
             test(&mut bench);
             // The next program would start with them.

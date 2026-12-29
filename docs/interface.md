@@ -72,7 +72,7 @@ No platform has a control for the picker, so each shell composes it.
 
 Below the entries stand the link, the buttons for it, and the check box for [a rule](#a-rule-from-a-choice). The buttons to [change the link](#changing-the-link) and to show it [as a code](#the-link-as-a-code) are before it, those to copy and to share it after it. The link has no `https://` there, and its tooltip has all of it. A link that is not encrypted has a line of its own with a sign and the words "Not encrypted". A page on this computer and a link that is no web page are marked in the same way. While a key such as Shift is held, this line says what the key does. An entry in the row has its keys above the icon and its name below. A name leaves out the maker, such as "Chrome" for "Google Chrome", and a screen reader says the whole one. Only a name that may not fit has a tooltip, because the window opens with an entry under the pointer.
 
-Return and Space choose the marked entry. The arrow keys, Tab and Control+Tab move the mark. Escape closes the window and opens nothing. A key that is held down chooses once. When the browser of the first link takes the keyboard from the next question, the picker takes it back. On macOS an app that [shares a link](share-menu.md) takes the keyboard when its sheet closes. For two seconds after it has opened, the picker takes the keyboard back there, unless a mouse button is down.
+Return and Space choose the marked entry. The arrow keys, Tab and Control+Tab move the mark. Escape closes the window and opens nothing. A key that is held down chooses once. On macOS, Escape and the system cancel command do the same thing. If another window takes the keyboard, the panel steps aside. Even a single unanswered link stays in the menu under “Show 1 Waiting Link…”. The panel leaves the keyboard alone when a [background link](#a-link-that-nobody-clicked) arrives. An incoming [Share sheet](share-menu.md) can return the keyboard to its own app as it closes. Only in that case, with no click and the sender still in front, the panel tries once to regain the keyboard within two seconds of the share.
 
 ### Where it opens
 
@@ -106,7 +106,7 @@ The picker uses `NSSearchField` on macOS, `AutoSuggestBox` on Windows, `GtkSearc
 
 So a letter of the user keeps its meaning, and somebody who wants to type a word with that letter first goes into the field, or begins with another letter. On a keyboard whose digit keys type letters without Shift, such as the Czech one, these keys choose only while nothing is typed.
 
-The answer of the application takes a moment. Return in that moment waits for the entries of the new text and then opens the first one.
+Return during a search waits for the results and opens the first match. On macOS, clearing the search with Escape also cancels a pending Return.
 
 ### Changing the link
 
@@ -252,7 +252,7 @@ The primary and the alternative browser, and "Open in" in the editor for rules, 
 
 "Launch Arguments…" below the list opens a dialog with the [arguments](rules.md#app-windows-and-launch-arguments) that the selected browser gets whenever Viareto starts it. The menu of the line has it too, and the line shows them. It is off for a browser that takes none.
 
-A letter that is taken stays in its field with the reason below it, and the settings keep the old one. A browser that is not installed any more leaves the list and stays in the settings, so that its place and letter are there when it comes back. Below the list stands which browsers have no profiles in it, and why. When macOS keeps Viareto away from the data of a browser, a button opens Full Disk Access in System Settings.
+A letter that is taken stays in its field with the reason below it, and the settings keep the old one. A browser that is not installed any more leaves the list and stays in the settings, so that its place and letter are there when it comes back. Below the list, each reason for missing profiles appears once with the affected browser names. On macOS 27, choose “Files & Folders…”, click ⓘ next to Viareto and allow the browsers whose profiles you want. Firefox and Firefox Developer Edition share one switch. Return to the Viareto window to refresh the list. You can still open links in these browsers without profile access.
 
 - **macOS.** An `NSWindow` with a toolbar of panes, as the settings of the system's own apps have it. The rows are an `NSGridView`. A setting that is on or off is a check box and not a switch: Apple's guidelines ask for check boxes in a window with a grid of labels, and for a switch only to turn on a group of settings. A list is an `NSTableView`. A dialog with rows is a sheet, and a question is an `NSAlert` in which Return never deletes anything.
 - **Linux, Plasma.** A `Kirigami.ApplicationWindow` with a drawer for the pages and search results. The drawer follows the reading direction. The editor uses a Qt Quick `DialogButtonBox`. A form can show a question above its current page.
@@ -297,7 +297,7 @@ A change of access or order while links wait updates the picker and the window f
 
 ### Profiles of Safari
 
-Safari has its profiles and its private window only in its menu. A row below the list says so and has the button "Use the Menu of Safari…". Nothing happens before that: Viareto does not ask macOS for the permission, and does not look into the menu. The row then says what is missing. That is the permission, with the name that this version of macOS gives it, or the names of the profiles, which the menu shows only while Safari runs. When nothing is missing the row goes, and the list has the profiles and the private window.
+Safari has its profiles and its private window only in its menu. A row below the list says so and has the button "Use Safari Menu…". Nothing happens before that: Viareto does not ask macOS for the permission, and does not look into the menu. The row then says what is missing. That is the permission, with the name that this version of macOS gives it, or the names of the profiles, which the menu shows only while Safari runs. When nothing is missing the row goes, and the list has the profiles and the private window.
 
 A link opens in a tab of a window of the profile, also in a minimized one, and in a new window when there is none. A private link goes into a private window that Viareto has opened itself, or into a new one, because Safari does not say in the same way in every language which windows are private. Safari opens an ordinary link in its front window. After a private link Viareto therefore brings an ordinary window to the front first. In which profile that link opens is up to Safari, and a rule or the primary browser can name one. When a step fails, a link for a profile opens in Safari without it, and a link for a private window in the primary browser or the first one of the list. A message says why. [The decision](decisions/safari-profiles.md) has the reasons and what was tried.
 

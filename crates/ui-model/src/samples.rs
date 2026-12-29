@@ -1084,13 +1084,13 @@ fn browsers() -> Page {
             .title("In the picker and the menu")
             .note("Drag a browser to change the order."),
             Section::new(vec![Row::new(
-                "profiles-hidden",
-                "The profiles of Chrome cannot be read",
+                "profiles-refused",
+                "Browser profile access",
                 Control::Note {
-                    spoken: None,
-                    tone: Tone::Info,
-                    text: "The system protects the data of other apps.".into(),
-                    buttons: vec![Button::new("allow-profiles", "Allow…")],
+                    spoken: Some("Warning".into()),
+                    tone: Tone::Warning,
+                    text: "Profile access is off for Firefox and Chrome.".into(),
+                    buttons: vec![Button::new("open-permissions", "Open Settings…")],
                 },
             )]),
         ],
@@ -1382,9 +1382,8 @@ fn diagnostics() -> Page {
                     "check/profiles",
                     "Browser profiles",
                     Tone::Error,
-                    "The system does not let Viareto read which profiles these browsers have: \
-                     Chrome.",
-                    vec![Button::new("fix/profiles", "Open System Settings")],
+                    "Profile access is off for Firefox and Chrome.",
+                    vec![Button::new("fix/profiles", "Open Settings…")],
                 ),
             ]),
             Section::new(vec![row(

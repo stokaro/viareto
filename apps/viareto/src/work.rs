@@ -15,9 +15,9 @@ use viareto_core::import::{self, Here, Setup, Tool};
 use viareto_core::link::Link;
 use viareto_core::modes::{InForce, Mode};
 use viareto_core::ports::{
-    App, AtLogin, Availability, Clipboard, DefaultBrowser, Files, Folders, Guesses, HeldKeys,
-    NextStep, PageHosts, Place, Ports, Registration, SourceApps, Startup, Store, Surroundings,
-    TitleAccess, Trials, Zone,
+    App, AtLogin, Availability, Clipboard, DataAccess, DefaultBrowser, Files, Folders, Guesses,
+    HeldKeys, NextStep, PageHosts, Place, Ports, Registration, SourceApps, Startup, Store,
+    Surroundings, TitleAccess, Trials, Zone,
 };
 use viareto_core::report;
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
@@ -258,9 +258,8 @@ pub enum Job {
     /// Starts a browser without a link, with the arguments of the user.
     Start(Place, Vec<String>),
     Copy(String),
-    /// Opens the system's settings where the user lets Viareto read the data
-    /// of the browsers.
-    OpenPermissions,
+    /// Opens the system's settings for this kind of data.
+    OpenPermissions(DataAccess),
     /// Lets the system ask whether Viareto may read the titles of windows.
     AskForTitles,
     /// The user wants the profiles that Safari has in its menu. The system may
@@ -633,10 +632,10 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .set_text(&text)
                 .map_err(|error| say!("link-not-copied", error = error.to_string())),
         ),
-        Job::OpenPermissions => Outcome::Done(
+        Job::OpenPermissions(access) => Outcome::Done(
             desk.ports
                 .catalog
-                .open_permissions()
+                .open_permissions(access)
                 .map_err(|error| say!("system-settings-failed", error = error.to_string())),
         ),
         Job::AskForTitles => Outcome::Done(

@@ -2501,7 +2501,7 @@ mod linux {
                 (
                     SETTINGS,
                     Some("browsers"),
-                    ["shown", "profiles-hidden"],
+                    ["shown", "profiles-refused"],
                     "browsers-list",
                 ),
             ] {

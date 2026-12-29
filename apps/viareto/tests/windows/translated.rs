@@ -55,6 +55,10 @@ fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
         let file = folder.join(format!("{system}-{name}-{look}.png"));
         Native.show(&frame);
         probe.wait(Duration::from_millis(450));
+        if name.starts_with("profiles-") {
+            Native.show(&super::show_profiles(&frame));
+            probe.wait(Duration::from_millis(450));
+        }
         #[cfg(target_os = "linux")]
         {
             probe.shoot(frame.surface, &file);

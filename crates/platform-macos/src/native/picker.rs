@@ -18,24 +18,25 @@
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObjectProtocol};
+use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility as _, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
-    NSCellImagePosition, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont,
-    NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel,
-    NSPopover, NSResponder, NSScreen, NSSearchField, NSSharingServicePicker, NSStackView,
-    NSStackViewGravity, NSTextAlignment, NSTextField, NSTextInputClient, NSTextView,
-    NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
+    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSLayoutAttribute,
+    NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder,
+    NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
+    NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
+    NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
+    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
 };
 use viareto_ui_model::{
     Action, Area, Change, Check, Code, Content, Frame, Key, KeyName, Layout, Modifier, Opening,
-    Picker, PickerEntry, Point, Shortcut, Spot, Step, Surface,
+    Picker, PickerEntry, Point, Serial, Shortcut, Spot, Step, Surface,
 };
 
 use super::choices::Choices;
@@ -45,8 +46,7 @@ use super::waiting::{self, Links};
 use super::{act, flags, held, images, modifiers, on_main, press, text, with};
 
 const SURFACE: Surface = Surface::Picker;
-/// How long the panel holds on to the keyboard after it has opened.
-const SETTLING: Duration = Duration::from_secs(2);
+const ESCAPE: u16 = 53;
 /// How far the pointer may move between the clicks of a double click. AppKit
 /// tells only the time.
 const SLIP: f64 = 4.0;
@@ -71,6 +71,19 @@ define_class!(
 
     unsafe impl NSObjectProtocol for KeyPanel {}
 
+    // SAFETY: AppKit reports the choice to the panel on its main thread.
+    unsafe impl NSSharingServicePickerDelegate for KeyPanel {
+        #[unsafe(method(sharingServicePicker:didChooseSharingService:))]
+        fn finished_sharing(&self, picker: &NSSharingServicePicker, _: Option<&NSSharingService>) {
+            let closed = with(|state| {
+                state.picker.as_mut()?.sharing.take_if(|shown| **shown == *picker)
+            });
+            if closed.is_some() && !self.isKeyWindow() {
+                check_keyboard();
+            }
+        }
+    }
+
     impl KeyPanel {
         /// A panel without a title bar refuses the keyboard otherwise.
         #[unsafe(method(canBecomeKeyWindow))]
@@ -82,25 +95,26 @@ define_class!(
         fn become_key(&self) {
             // SAFETY: the method of the superclass takes nothing.
             let () = unsafe { msg_send![super(self), becomeKeyWindow] };
+            with(|state| {
+                if let Some(panel) = &mut state.picker {
+                    panel.lost_key = None;
+                }
+            });
             show_keyboard();
         }
 
-        /// The app that shares a link closes a sheet right after the panel
-        /// has opened, and its window takes the keyboard again. The user has
-        /// not asked for that without a click.
         #[unsafe(method(resignKeyWindow))]
         fn resign_key(&self) {
             // SAFETY: the method of the superclass takes nothing.
             let () = unsafe { msg_send![super(self), resignKeyWindow] };
-            show_keyboard();
-            if newly_opened().is_some() && NSEvent::pressedMouseButtons() == 0 {
-                on_main(|mtm| {
-                    let is_ours = NSApplication::sharedApplication(mtm).keyWindow().is_some();
-                    if let Some(window) = newly_opened().filter(|_| !is_ours) {
-                        window.makeKeyWindow();
-                    }
-                });
-            }
+            check_keyboard();
+        }
+
+        /// AppKit can deliver Escape as a responder command instead of a
+        /// key event. Both paths close the innermost interaction first.
+        #[unsafe(method(cancelOperation:))]
+        fn cancel_operation(&self, _: Option<&AnyObject>) {
+            handle_key(ESCAPE, [None; 2], NSEventModifierFlags::empty(), false);
         }
 
         /// A link can arrive while an alert of Viareto is open.
@@ -190,8 +204,12 @@ define_class!(
 pub struct Panel {
     pub window: Retained<KeyPanel>,
     pub frame: Option<Frame>,
-    /// When it came to the screen.
-    opened: Option<Instant>,
+    /// The frame that lost the keyboard, until AppKit settles the new focus.
+    lost_key: Option<Serial>,
+    /// Only while the sending app is closing its share sheet.
+    share_host: Option<(i32, Instant)>,
+    /// The share menu may temporarily take the panel's keyboard.
+    sharing: Option<Retained<NSSharingServicePicker>>,
     /// Where the pointer was then.
     opening: Option<Opening>,
     /// The user has moved the pointer since then.
@@ -302,7 +320,9 @@ impl Panel {
         Panel {
             window,
             frame: None,
-            opened: None,
+            lost_key: None,
+            share_host: None,
+            sharing: None,
             opening: None,
             has_moved: false,
             focus: Spot::Entry(0),
@@ -790,6 +810,9 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     // The same frame again asks for the keyboard. A change does not: the user
     // can be at work in another window, and a program sent the link.
     let comes_forward = old.as_ref().is_none_or(|old| old.serial == frame.serial);
+    if comes_forward {
+        panel.lost_key = None;
+    }
     let is_quiet = picker.quiet.is_some();
     let stays_away = is_quiet && !window.isKeyWindow();
     let middle = panel.choices.middle(home);
@@ -824,12 +847,10 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
     window.orderFrontRegardless();
     if !is_quiet {
-        with(|state| {
-            if let Some(panel) = &mut state.picker {
-                panel.opened = Some(Instant::now());
-            }
-        });
         window.makeKeyWindow();
+        if !window.isKeyWindow() {
+            check_keyboard();
+        }
     }
     // The panel is on its way to the display before anything else happens.
     window.displayIfNeeded();
@@ -841,13 +862,61 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     });
 }
 
-/// The panel, while something other than the user may take its keyboard.
-fn newly_opened() -> Option<Retained<KeyPanel>> {
+/// A different arrival supersedes a share even if it needs no picker.
+pub(super) fn sharing_from(host: Option<i32>) {
     with(|state| {
-        let panel = state.picker.as_ref()?;
-        let is_new = panel.opened?.elapsed() < SETTLING;
-        is_new.then(|| panel.window.clone())
-    })
+        if let Some(panel) = &mut state.picker {
+            panel.share_host = host.map(|pid| (pid, Instant::now()));
+        }
+    });
+}
+
+/// Wait one turn for a temporary AppKit focus change to finish.
+fn check_keyboard() {
+    let lost = with(|state| {
+        let panel = state.picker.as_mut()?;
+        let serial = panel.frame.as_ref()?.serial;
+        panel.waits = None;
+        if panel.sharing.is_some() {
+            return None;
+        }
+        panel.lost_key = Some(serial);
+        Some(serial)
+    });
+    let Some(lost) = lost else { return };
+    let clicked = NSEvent::pressedMouseButtons() != 0;
+    on_main(move |_| {
+        let lost = with(|state| {
+            let panel = state.picker.as_mut()?;
+            if panel.lost_key != Some(lost) {
+                return None;
+            }
+            panel.lost_key = None;
+            if panel.window.isKeyWindow()
+                || panel.sharing.is_some()
+                || panel.code.as_ref().is_some_and(|code| code.isShown())
+            {
+                return None;
+            }
+            Some((panel.window.clone(), panel.share_host.take()))
+        });
+        let Some((window, host)) = lost else { return };
+        // At most once, when an incoming Share sheet restores its own app.
+        // Never reclaim focus after a click or an application switch.
+        if !clicked
+            && let Some((pid, sent)) = host
+            && sent.elapsed() < Duration::from_secs(2)
+            && NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .is_some_and(|app| app.processIdentifier() == pid)
+        {
+            window.makeKeyWindow();
+            if window.isKeyWindow() {
+                return;
+            }
+        }
+        act(SURFACE, Action::FocusLost);
+    });
 }
 
 /// Whether a click at this place of the screen is the second one of a double
@@ -890,7 +959,9 @@ pub fn hide(_: MainThreadMarker) {
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         panel.frame = None;
-        panel.opened = None;
+        panel.lost_key = None;
+        panel.share_host = None;
+        panel.sharing = None;
         panel.opening = None;
         Some(panel.window.clone())
     });
@@ -1182,11 +1253,11 @@ fn meaning(pressed: &Pressed<'_>, picker: &Picker) -> Option<Meaning> {
     let in_field = matches!(focus, Spot::Filter | Spot::Link);
     let is_filtering = picker.is_filtering(focus, text);
     match code {
-        53 if focus == Spot::Link => return Some(Meaning::GiveUp),
+        ESCAPE if focus == Spot::Link => return Some(Meaning::GiveUp),
         // The text is a link there, and the arrows go through it.
         123 | 124 if focus == Spot::Link => return None,
-        53 if !text.is_empty() => return Some(Meaning::Clear),
-        53 => return Some(Meaning::Close),
+        ESCAPE if !text.is_empty() => return Some(Meaning::Clear),
+        ESCAPE => return Some(Meaning::Close),
         36 | 76 => return Some(Meaning::ChooseFocused),
         49 if in_field => return None,
         49 => return Some(Meaning::UseFocused),
@@ -1379,9 +1450,31 @@ fn typed(event: &NSEvent) -> bool {
     let held = event.modifierFlags();
     let characters = first(event.charactersIgnoringModifiers());
     let latin = first(event.charactersByApplyingModifiers(NSEventModifierFlags::Command));
-    let code = event.keyCode();
-    if code == 53 && close_code() {
-        return true;
+    handle_key(
+        event.keyCode(),
+        [characters, latin],
+        held,
+        event.isARepeat(),
+    )
+}
+
+fn handle_key(
+    code: u16,
+    types: [Option<char>; 2],
+    held: NSEventModifierFlags,
+    repeat: bool,
+) -> bool {
+    if code == ESCAPE {
+        if repeat || close_code() {
+            return true;
+        }
+        // A queued Return for a filter that has just been canceled must
+        // never apply to the unfiltered entries.
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.waits = None;
+            }
+        });
     }
     let used = with(|state| {
         let panel = state.picker.as_ref()?;
@@ -1393,7 +1486,7 @@ fn typed(event: &NSEvent) -> bool {
         let text = panel.typed();
         let pressed = Pressed {
             code,
-            types: [characters, latin],
+            types,
             held,
             focus,
             text: &text,
@@ -1433,7 +1526,7 @@ fn typed(event: &NSEvent) -> bool {
             (Meaning::ChooseFocused | Meaning::UseFocused, spot) => press(spot),
         };
         // With the keyboard in the field, Shift is there to type the digit.
-        let types_digit = characters.is_some_and(|key| key.is_ascii_digit());
+        let types_digit = types[0].is_some_and(|key| key.is_ascii_digit());
         Some((doing, focus == Spot::Filter && types_digit))
     });
     let Some((doing, is_for_digit)) = used else {
@@ -1447,7 +1540,7 @@ fn typed(event: &NSEvent) -> bool {
         Some(Doing::Go(spot)) => go(spot),
         Some(Doing::Enter) => enter(),
         // A key that is held down chooses once, not in the next question too.
-        _ if event.isARepeat() => {}
+        _ if repeat => {}
         Some(Doing::Close) => act(SURFACE, Action::Dismissed),
         Some(Doing::Clear) => clear(),
         Some(Doing::Wait) => with(|state| {
@@ -1545,7 +1638,18 @@ fn use_action(button: &NSButton) {
                 &NSArray::from_retained_slice(&links),
             )
         };
-        picker.showRelativeToRect_ofView_preferredEdge(button.bounds(), button, NSRectEdge::MinY);
+        if let Some(window) = with(|state| {
+            let panel = state.picker.as_mut()?;
+            panel.sharing = Some(picker.clone());
+            Some(panel.window.clone())
+        }) {
+            picker.setDelegate(Some(ProtocolObject::from_ref(&*window)));
+            picker.showRelativeToRect_ofView_preferredEdge(
+                button.bounds(),
+                button,
+                NSRectEdge::MinY,
+            );
+        }
     }
     press(SURFACE, &key, held());
 }

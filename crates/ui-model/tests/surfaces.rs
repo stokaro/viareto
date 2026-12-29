@@ -50,6 +50,24 @@ fn change_for(accepts: Accepts<'_>) -> Option<Change> {
 }
 
 #[test]
+fn only_an_open_picker_can_lose_focus() {
+    for surface in Surface::ALL {
+        let open = screen(surface);
+        let lost = Event {
+            surface,
+            serial: open.frame().serial,
+            action: Action::FocusLost,
+        };
+        if surface == Surface::Picker {
+            assert_eq!(open.check(&lost), Ok(()));
+            assert_eq!(screen(surface).check(&lost), Err(Refused::Late));
+        } else {
+            assert_eq!(open.check(&lost), Err(Refused::OtherSurface));
+        }
+    }
+}
+
+#[test]
 fn every_surface_can_be_drawn_and_read_out() {
     for surface in Surface::ALL {
         assert_eq!(audit(screen(surface).frame()), [], "{}", surface.name());

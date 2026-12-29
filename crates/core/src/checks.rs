@@ -12,9 +12,9 @@ use crate::browsers::read_local;
 use crate::feature::Platform;
 use crate::managed::{self, Managed};
 use crate::ports::{
-    App, AtLogin, Availability, Catalog, Clipboard, Guesses, HeldKeys, Launcher, PageHosts,
-    PickerPlace, PortError, Reach, Record, Registered, Registration, SourceApps, Startup, Store,
-    Surroundings, TitleAccess, Trials,
+    App, AtLogin, Availability, Catalog, Clipboard, DataAccess, Guesses, HeldKeys, Launcher,
+    PageHosts, PickerPlace, PortError, Reach, Record, Registered, Registration, SourceApps,
+    Startup, Store, Surroundings, TitleAccess, Trials,
 };
 use crate::request::{Confidence, Source};
 use crate::role;
@@ -158,9 +158,8 @@ pub enum Verdict {
 pub enum Fix {
     MakeDefault,
     StartAtLogin,
-    /// The system's settings, where the user lets Viareto read the data of the
-    /// browsers.
-    OpenPermissions,
+    /// Opens the settings for the data this check needs.
+    OpenPermissions(DataAccess),
     /// The system asks the user whether Viareto may read the titles of
     /// windows.
     AllowTitles,
@@ -179,7 +178,7 @@ impl Fix {
         match self {
             Fix::MakeDefault => "make-default",
             Fix::StartAtLogin => "start-at-login",
-            Fix::OpenPermissions => "open-permissions",
+            Fix::OpenPermissions(_) => "open-permissions",
             Fix::AllowTitles => "allow-titles",
             Fix::AllowMenus => "allow-menus",
             Fix::ChooseBrowser => "choose-browser",
@@ -198,7 +197,11 @@ impl Fix {
             (Fix::StartAtLogin, _) => {
                 "Open Viareto and switch on “Start at login” in its settings."
             }
-            (Fix::OpenPermissions, _) => {
+            (Fix::OpenPermissions(DataAccess::BrowserProfiles), _) => {
+                "Open System Settings > Privacy & Security > Files & Folders. Click ⓘ next to \
+                 Viareto and allow the browsers you use."
+            }
+            (Fix::OpenPermissions(DataAccess::SlackWorkspaces), _) => {
                 "Allow it in System Settings, under Privacy & Security and Full Disk Access, and \
                  start Viareto again."
             }
@@ -815,17 +818,13 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
             .map(|browser| browser.name.as_str())
             .collect()
     };
-    let refused = names(Some(ProfilesUnknown::NotPermitted));
-    if !refused.is_empty() {
+    if let Some(names) = crate::choice::denied_profile_names(browsers, platform) {
         let refused = finding(
             Verdict::Failed,
-            say!(
-                "check-profiles-refused",
-                browsers = refused.join(word!("list-comma"))
-            ),
+            say!("profiles-not-permitted", name = names),
         );
         return if platform == Platform::Macos {
-            refused.fix(Fix::OpenPermissions)
+            refused.fix(Fix::OpenPermissions(DataAccess::BrowserProfiles))
         } else {
             refused
         };
@@ -877,7 +876,7 @@ fn workspaces(slack: Option<&App>, platform: Platform) -> Finding {
         Some(Err(ProfilesUnknown::NotPermitted)) => {
             let refused = finding(Verdict::Failed, say!("check-slack-permission"));
             if platform == Platform::Macos {
-                refused.fix(Fix::OpenPermissions)
+                refused.fix(Fix::OpenPermissions(DataAccess::SlackWorkspaces))
             } else {
                 refused
             }
@@ -1457,7 +1456,10 @@ mod tests {
             assert!(!failure.text.contains("Acme") && !failure.text.contains("T1"));
         }
         bench.platform = Platform::Macos;
-        let refused = (Verdict::Failed, Some(Fix::OpenPermissions));
+        let refused = (
+            Verdict::Failed,
+            Some(Fix::OpenPermissions(DataAccess::SlackWorkspaces)),
+        );
         assert_eq!(bench.verdict(Check::Workspaces), refused);
     }
 
@@ -1474,7 +1476,7 @@ mod tests {
         assert_eq!((finding.verdict, finding.fix), (Verdict::Failed, None));
         // Safari has no profiles that a link could go to.
         assert!(
-            finding.text.contains(": Firefox, Chrome."),
+            finding.text.contains("Firefox, Chrome."),
             "{}",
             finding.text
         );
@@ -1484,7 +1486,21 @@ mod tests {
         bench.platform = Platform::Macos;
         assert_eq!(
             bench.verdict(Check::Profiles),
-            (Verdict::Failed, Some(Fix::OpenPermissions))
+            (
+                Verdict::Failed,
+                Some(Fix::OpenPermissions(DataAccess::BrowserProfiles))
+            )
+        );
+        let advice = bench
+            .find(Check::Profiles)
+            .fix
+            .unwrap()
+            .advice(Platform::Macos);
+        assert!(
+            advice.contains("Files & Folders")
+                && advice.contains('ⓘ')
+                && !advice.contains("Full Disk"),
+            "{advice}"
         );
         *bench.system.browsers.borrow_mut() = vec![browser("safari", "Safari", Family::Safari)];
         assert_eq!(
@@ -1669,7 +1685,8 @@ mod tests {
             for fix in [
                 Fix::MakeDefault,
                 Fix::StartAtLogin,
-                Fix::OpenPermissions,
+                Fix::OpenPermissions(DataAccess::BrowserProfiles),
+                Fix::OpenPermissions(DataAccess::SlackWorkspaces),
                 Fix::ChooseBrowser,
                 Fix::ShowRules,
                 Fix::ClipboardOptions,

@@ -363,22 +363,25 @@ impl<S: Store> App<S> {
         }
     }
 
-    /// The user closed the picker without an answer.
-    pub(super) fn put_picker_away(&mut self) {
+    /// Escape cancels a single link, even when others wait in the menu.
+    pub(super) fn cancel_picker(&mut self) {
         if self.asked.is_none() {
             return;
         }
         if self.waiting.asked().count() > 1 {
-            self.waiting.put_all_away();
-        } else {
-            self.waiting.take(|link| !link.put_away);
-            self.bring_later();
+            return self.defer_picker();
         }
-        self.asked = None;
+        self.waiting.take(|link| !link.put_away);
+        self.go_on();
+    }
+
+    /// Leaving the panel is not consent to discard or open a link.
+    pub(super) fn defer_picker(&mut self) {
+        if self.asked.take().is_none() {
+            return;
+        }
+        self.waiting.put_all_away();
         self.effects.push(Effect::Hide(Surface::Picker));
-        if self.waiting.asked().next().is_some() {
-            self.open_picker(true);
-        }
         self.draw_tray();
     }
 

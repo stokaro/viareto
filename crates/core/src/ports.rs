@@ -80,6 +80,14 @@ pub struct App {
     pub workspaces: Workspaces,
 }
 
+/// Which data the user wants to let Viareto read. macOS has different
+/// settings for the two.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DataAccess {
+    BrowserProfiles,
+    SlackWorkspaces,
+}
+
 /// The installed browsers and apps.
 pub trait Catalog {
     /// Every browser on the machine, without Viareto and other link routers,
@@ -104,10 +112,8 @@ pub trait Catalog {
     /// first. [`Catalog::app`] finds each by its identity too.
     fn apps_for(&self, scheme: &str) -> Vec<App>;
 
-    /// Opens the page of the system's settings where the user lets Viareto
-    /// read the data of the browsers. See
-    /// [`ProfilesUnknown::NotPermitted`](crate::target::ProfilesUnknown).
-    fn open_permissions(&self) -> Result<(), PortError> {
+    /// Opens the relevant page in System Settings without granting access.
+    fn open_permissions(&self, _access: DataAccess) -> Result<(), PortError> {
         Err(PortError::new(word!("port-no-settings")))
     }
 
