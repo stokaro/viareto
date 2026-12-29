@@ -218,7 +218,7 @@ mod windows {
         ),
         (
             "the icon comes and goes",
-            Uses::Reader,
+            Uses::Hands,
             the_icon_comes_and_goes,
         ),
         ("a message is read", Uses::Hands, a_message_is_read),
@@ -2457,22 +2457,32 @@ mod windows {
             assert!(bench.probe.icon().is_some());
         }
         let hidden = sample_tray(|tray| tray.visible = false);
+        let wanted = names(entries_of(&hidden));
+        assert!(!wanted.is_empty());
         if let Some(frame) = bench.screen().update(hidden, None) {
             WindowsShell.show(&frame.clone());
         }
         bench.probe.wait(Duration::from_millis(300));
         assert!(bench.probe.icon().is_none());
         assert_eq!(bench.signals(), []);
-        // The menu opens without the icon too.
+        // Even without an icon the flyout activates a window. Losing the
+        // keyboard can dismiss it before a screen reader sees any entries.
         WindowsShell.open_menu();
-        assert!(!bench.probe.menu().is_empty());
-        assert_eq!(bench.signals(), [Signal::Opening(TRAY)]);
+        let menu = bench.probe.menu();
+        let signals = bench.signals();
+        assert_eq!(
+            menu,
+            wanted,
+            "foreground outside the test: {:?}, signals: {signals:?}",
+            probe::stranger()
+        );
+        assert_eq!(signals, [Signal::Opening(TRAY)]);
         // The program can be asked to end, and goes on until the application
         // agrees.
         bench.probe.ask_to_end();
         bench.probe.wait(Duration::from_millis(300));
         assert_eq!(bench.signals(), [Signal::Ending]);
-        assert!(bench.probe.has_menu());
+        assert_eq!(bench.probe.menu(), wanted);
     }
 
     fn a_message_is_read(bench: &mut Bench) {

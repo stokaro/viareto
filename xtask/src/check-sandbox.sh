@@ -27,7 +27,10 @@ cleanup() {
     for bundle in "$work/Browser.app" "$work/Shared.app" "$installed" "$work/Actions.app"; do
         if [[ -d $bundle ]]; then
             /usr/bin/pkill -f "^$bundle/Contents/MacOS/" || true
-            "$register" -u "$bundle" || true
+            # The action test launches its own binaries directly.
+            if [[ $bundle != "$work/Actions.app" ]]; then
+                "$register" -u "$bundle" || true
+            fi
         fi
     done
     if [[ -n $data ]]; then rm -rf "$data"; fi

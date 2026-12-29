@@ -33,22 +33,38 @@ struct ActionTrial {
         try Data(settings.utf8).write(
             to: folder.appendingPathComponent("settings.json"), options: .withoutOverwriting)
 
+        try Data(#"{"welcomed":true}"#.utf8).write(
+            to: folder.appendingPathComponent("memory.json"), options: .withoutOverwriting)
+
+        // Start the desktop entry point. On macOS --resident only receives
+        // links, and never installs the handler for action commands.
         // Its first command can arrive before the resident has its socket.
         let bin = Bundle.main.executableURL!.deletingLastPathComponent()
         let app = Process()
         app.executableURL = bin.appendingPathComponent("viareto")
-        app.arguments = ["--resident"]
         try app.run()
         defer {
             if app.isRunning { app.terminate() }
             app.waitUntilExit()
         }
-        try await exercise()
+        do {
+            try await exercise()
+        } catch {
+            if !app.isRunning {
+                FileHandle.standardError.write(
+                    Data("The desktop application exited with status \(app.terminationStatus).\n".utf8))
+            }
+            throw error
+        }
         precondition(app.isRunning)
         print("Shortcuts and Focus actions reached the resident and its helper in one sandbox.")
     }
 
     static func exercise() async throws {
+        func step(_ text: String) {
+            FileHandle.standardError.write(Data("Action test: \(text)\n".utf8))
+        }
+        step("Read the primary browser during startup")
         let browser = "com.example.viareto.sandbox-browser"
         let primary = try await GetPrimaryBrowser().perform()
         precondition(primary.value?.identifier == browser)
@@ -56,6 +72,7 @@ struct ActionTrial {
         let choices = shown + hidden
         precondition(!choices.contains { $0.options.contains("--private") || $0.options.contains("--profile") })
 
+        step("Read the alternative browser and start the test browsers")
         let other = try await GetAlternativeBrowser().perform()
         precondition(other.value?.identifier == "com.example.viareto.sandbox-share")
         _ = try await StartPrimaryBrowser().perform()
@@ -64,6 +81,7 @@ struct ActionTrial {
         start.browser = browser
         _ = try await start.perform()
 
+        step("Clean links and read a supplied context")
         let clean = CleanLinks()
         clean.links = ["https://a.example/one?utm_source=trial\nhttps://b.example/two?q=ok"]
         let result = try await clean.perform()
@@ -91,6 +109,7 @@ struct ActionTrial {
         precondition(record?.keys == ["alt"] && record?.background == true)
         precondition(record?.appIdentifier == "com.example.test" && record?.rule == "Read later")
 
+        step("Change the alternative browser and apply a Focus override")
         let choose = SetAlternativeBrowser()
         choose.browser = "picker"
         _ = try await choose.perform()
@@ -108,6 +127,7 @@ struct ActionTrial {
         let after = try await GetPrimaryBrowser().perform()
         precondition(after.value?.identifier == browser)
 
+        step("Open one link and change the primary browser")
         let open = OpenLinks()
         open.browser = browser
         open.background = false
