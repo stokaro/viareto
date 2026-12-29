@@ -677,8 +677,11 @@ mod tests {
 
     /// Starts a resident that passes on what it takes.
     fn resident(folder: &Path) -> mpsc::Receiver<Click> {
+        forward(Resident::start(folder).unwrap().unwrap())
+    }
+
+    fn forward(resident: Resident) -> mpsc::Receiver<Click> {
         let (sender, receiver) = mpsc::channel();
-        let resident = Resident::start(folder).unwrap().unwrap();
         thread::spawn(move || {
             resident.run(move |click| {
                 let _ = sender.send(click);
@@ -939,13 +942,18 @@ mod tests {
             sent == Sent::NoResident
         }));
         assert!(start.elapsed() < PATIENCE, "{:?}", start.elapsed());
-        // And the next one can start.
-        let clicks = resident(folder.path());
-        assert_eq!(
-            send(folder.path(), &click("https://a.example/")),
-            Sent::Taken
-        );
-        clicks.recv_timeout(RESIDENT_PATIENCE).unwrap();
+        // The socket can close before the last copy of the lock has
+        // gone. Keep the resident that gets it, without a second start.
+        let mut next = None;
+        assert!(is_soon(|| {
+            next = Resident::start(folder.path()).unwrap();
+            next.is_some()
+        }));
+        let clicks = forward(next.unwrap());
+        let again = click("https://a.example/");
+        assert_eq!(send(folder.path(), &again), Sent::Taken);
+        assert_eq!(clicks.recv_timeout(RESIDENT_PATIENCE).unwrap(), again);
+        assert!(clicks.recv_timeout(Duration::from_millis(100)).is_err());
     }
 
     #[test]
