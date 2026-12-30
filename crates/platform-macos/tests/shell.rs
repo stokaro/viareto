@@ -1251,6 +1251,32 @@ mod mac {
         list.selected = vec![list.items[0].key.clone()];
     }
 
+    fn browser_arrows_line_up_with_launch_arguments(bench: &mut Bench) {
+        bench.settings("browsers", |form| {
+            many_browsers(form);
+            let list = items(form, "shown");
+            list.items.truncate(3);
+            list.items[1].label = "Firefox (private window)".into();
+            list.items[1].detail = Some("--start-maximized".into());
+            list.selected = vec![list.items[1].key.clone()];
+        });
+        let check = |bench: &Bench| {
+            for (start, end) in [("", "/letter"), ("move-up:", ""), ("move-down:", "")] {
+                let keys = [0, 1, 2].map(|i| format!("{start}shown/{i}{end}"));
+                let (areas, _) = bench
+                    .probe
+                    .areas(SETTINGS, &keys.each_ref().map(String::as_str));
+                assert_eq!(areas.len(), 3);
+                for area in &areas[1..] {
+                    assert!((areas[0][0] - area[0]).abs() < 1.0, "{keys:?}: {areas:?}");
+                }
+            }
+        };
+        check(bench);
+        bench.update(|form| items(form, "shown").items.swap(1, 2), None);
+        check(bench);
+    }
+
     fn moving_a_browser_keeps_the_list_in_place(bench: &mut Bench) {
         bench.settings("browsers", many_browsers);
         bench.probe.squeeze(SETTINGS, 348.0);
@@ -2375,6 +2401,10 @@ mod mac {
             (
                 "a_field_keeps_what_the_user_types",
                 a_field_keeps_what_the_user_types,
+            ),
+            (
+                "browser_arrows_line_up_with_launch_arguments",
+                browser_arrows_line_up_with_launch_arguments,
             ),
             (
                 "moving_a_browser_keeps_the_list_in_place",

@@ -435,6 +435,12 @@ impl Source {
             up.setEnabled(enabled && index > 0);
             down.setEnabled(enabled && index + 1 < items.items.len());
             let pair = controls::row(&[&up, &down], 4.0, self.mtm());
+            // A second line of text can leave extra width in the trailing
+            // group. Keep that space between the name and the controls.
+            pair.setHuggingPriority_forOrientation(
+                NSLayoutPriorityRequired,
+                NSLayoutConstraintOrientation::Horizontal,
+            );
             // Keep the overlay scroller clear of the last hit target.
             pair.setEdgeInsets(objc2_foundation::NSEdgeInsets {
                 top: 0.0,
