@@ -69,13 +69,13 @@ The Mac picker starts with no highlight. Moving over a profile highlights just t
 | Plasma with GTK | [Light](picker/linux-kde-quiet-light.png) | [Dark](picker/linux-kde-quiet-dark.png) |
 | Plasma with Qt | [Light](picker/linux-kde-qt-quiet-light.png) | [Dark](picker/linux-kde-qt-quiet-dark.png) |
 
-The Mac examples use AppKit on macOS 27.3 at 2× and test data from [this revision](https://github.com/stokaro/viareto/commit/a8ebf13d93a22550505cf4db68de92dbe32e0deb). The [capture run](https://github.com/stokaro/viareto/actions/runs/52731315588) shows the same states on macOS 26.7.3 at 1×. The other desktops show the initial state at 1×. The sample uses the icons available on each test system.
+The Mac picker examples here and in the store folder use AppKit on macOS 27.3 at 2× and test data from [this revision](https://github.com/stokaro/viareto/commit/5be2a05548e8aaeed36c3bc48399963eb9f7a52f). The [earlier capture run](https://github.com/stokaro/viareto/actions/runs/52731315588) shows the same states with wider corners on macOS 26.7.3 at 1×. The other desktops show the initial state at 1×. The sample uses the icons available on each test system.
 
 ### Editing the address on Mac
 
-Use the [checkmark](picker/macos-edit-light.png) to keep an edit in the picker. The link opens when you choose a browser. The cross discards the current edit. For an [invalid address](picker/macos-no-link-dark.png), only the cross is available next to the field.
+Use the [checkmark](picker/macos-edit-light.png) to keep an edit in the picker. Copy leaves the picker open. The link opens when you choose a browser. The cross discards the current edit. For an [invalid address](picker/macos-no-link-dark.png), only the cross is available next to the field.
 
-On macOS 26 and later, AppKit draws the glass behind the picker. To see the blur, compare the [light](picker/macos-glass-light.png) and [dark](picker/macos-glass-dark.png) examples. A separate local test captured two windows together on macOS 27.3 at 2×. The front window is the real picker with example profiles. The other window contains sample text. No part of the user's desktop is in the image.
+On macOS 26 and later, AppKit draws the glass behind the picker. Its corners follow the shape of the [Settings window](settings/macos-browsers-light.png). To see the blur, compare the [light](picker/macos-glass-light.png) and [dark](picker/macos-glass-dark.png) examples. A separate local test captured two windows together on macOS 27.3 at 2×. The front window is the real picker with example profiles. The other window contains sample text. No part of the user's desktop is in the image.
 
 ## Names
 
