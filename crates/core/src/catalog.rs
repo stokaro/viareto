@@ -434,7 +434,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "A horizontal row of the shown browsers appears for a link when the primary or the alternative browser is the prompt, when a rule asks for it, or when a command forces it.",
         platforms: everywhere(each(
             15,
-            "Floating panel at the pointer",
+            "Floating panel beside the pointer",
             "Topmost popup window at the pointer",
             "Window at the pointer on X11; a layer-shell surface at the pointer on Wayland, or in the middle where the compositor does not tell the place; on GNOME a normal window in the middle",
         )),

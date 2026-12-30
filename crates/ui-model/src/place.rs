@@ -31,6 +31,10 @@ impl Area {
         self.top + self.height
     }
 
+    fn keep_top_center(&self, width: f64) -> Point {
+        (self.left + (self.width - width) / 2.0, self.top)
+    }
+
     /// The corner of a window of this size that is as near to the wanted one
     /// as the area allows. One that is larger begins at the corner of the
     /// area.
@@ -90,11 +94,33 @@ impl Opening {
     /// its middle, so that nothing in it moves away from the pointer.
     pub fn corner(&self, size: Point, under: Option<Point>, old: Option<Area>) -> Point {
         let wanted = match (under, old) {
-            (Some(_), Some(old)) => (old.left + (old.width - size.0) / 2.0, old.top),
+            (Some(_), Some(old)) => old.keep_top_center(size.0),
             (Some((x, y)), None) => (self.pointer.0 - x, self.pointer.1 - y),
             (None, old) => self.beside(size, old.map(|old| old.top)),
         };
         self.area.inside(wanted, size)
+    }
+
+    /// Put a corner next to the pointer so a click in place misses the
+    /// controls. Prefer right and down. If neither side fits on an axis,
+    /// use the side with more room. An open window keeps its anchor.
+    pub fn near_pointer(&self, size: Point, old: Option<Area>) -> Point {
+        if let Some(old) = old {
+            return self.area.inside(old.keep_top_center(size.0), size);
+        }
+        let gap = GAP * self.scale;
+        let start = |at: f64, length: f64, low: f64, high: f64| {
+            let after = high - at;
+            let before = at - low;
+            if after >= length + gap || after >= before {
+                at + gap
+            } else {
+                at - gap - length
+            }
+        };
+        let left = start(self.pointer.0, size.0, self.area.left, self.area.right());
+        let top = start(self.pointer.1, size.1, self.area.top, self.area.bottom());
+        self.area.inside((left, top), size)
     }
 
     /// Below the pointer, above it where there is no room, or to the side of
@@ -170,6 +196,44 @@ mod tests {
             let corner = at(pointer.0, pointer.1).corner(SIZE, under, None);
             assert_eq!(corner, wanted, "{pointer:?}");
         }
+    }
+
+    #[test]
+    fn a_corner_beside_the_pointer_flips_at_the_edges() {
+        for (x, y, wanted) in [
+            (2000.0, 500.0, (2012.0, 512.0)),
+            (2900.0, 100.0, (2488.0, 112.0)),
+            (1020.0, 1050.0, (1032.0, 838.0)),
+            (2900.0, 1050.0, (2488.0, 838.0)),
+        ] {
+            assert_eq!(at(x, y).near_pointer(SIZE, None), wanted);
+        }
+        // A wide row stays below, a tall list stays to one side.
+        assert_eq!(
+            at(1700.0, 500.0).near_pointer((1540.0, 200.0), None),
+            (1380.0, 512.0)
+        );
+        assert_eq!(
+            at(2150.0, 500.0).near_pointer((400.0, 900.0), None),
+            (2162.0, 180.0)
+        );
+        let display = Area {
+            left: -1920.0,
+            top: -1080.0,
+            ..AREA
+        };
+        let opening = Opening::new((-56.0, -80.0), display, 2.0);
+        assert_eq!(opening.near_pointer(SIZE, None), (-480.0, -304.0));
+        let old = Area {
+            left: -480.0,
+            top: -304.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        assert_eq!(
+            opening.near_pointer((360.0, 240.0), Some(old)),
+            (-460.0, -304.0)
+        );
     }
 
     #[test]

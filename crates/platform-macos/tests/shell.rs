@@ -226,6 +226,70 @@ mod mac {
         assert_eq!(bench.focus(), "filter");
     }
 
+    fn leaving_the_picker_clears_the_mark_until_the_next_choice(bench: &mut Bench) {
+        for (layout, key, text) in [
+            (viareto_ui_model::Layout::Row, LEFT, "\u{f702}"),
+            (viareto_ui_model::Layout::List, UP, "\u{f700}"),
+        ] {
+            bench.picker(|picker| picker.layout = layout);
+            let name = "Chrome, profile Work";
+            bench.probe.point_at(name);
+            assert_eq!(bench.probe.marked().as_deref(), Some(name));
+            bench.probe.leave_picker();
+            assert_eq!(bench.probe.marked(), None);
+            assert_eq!(bench.focus(), name);
+            assert_eq!(bench.key(RETURN, "\r", &[]), pressed("chrome:work", &[]));
+            bench.redraw(|picker| {
+                picker.note = Some((viareto_ui_model::Tone::Plain, "Updated".into()))
+            });
+            assert_eq!(bench.probe.marked(), None);
+            bench.probe.point_at(name);
+            assert_eq!(bench.probe.marked().as_deref(), Some(name));
+            bench.probe.leave_picker();
+            assert_eq!(bench.probe.marked(), None);
+            assert!(bench.key(key, text, &[]).is_empty());
+            assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+            assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+        }
+    }
+
+    fn a_fading_picker_releases_input_and_cannot_hide_a_new_link(bench: &mut Bench) {
+        bench.probe.animate_offscreen(true);
+        bench.picker(|_| {});
+        bench.probe.dismiss_offscreen();
+        assert!(!bench.probe.is_open());
+        assert!(
+            bench.probe.picker_appearance().1,
+            "a closing picker still takes clicks"
+        );
+        assert!(!bench.probe.picker_has_keyboard());
+
+        bench.show(Surface::Picker, samples::content(Surface::Picker));
+        bench.probe.wait(Duration::from_millis(300));
+        assert_eq!(bench.probe.picker_appearance(), (true, false, 1.0));
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+        bench.probe.dismiss_offscreen();
+        bench.probe.wait(Duration::from_millis(300));
+        assert!(!bench.probe.picker_appearance().0);
+
+        // Reduced motion still restores the opacity and input on reuse.
+        bench.probe.animate_offscreen(false);
+        bench.picker(|_| {});
+        assert_eq!(bench.probe.picker_appearance(), (true, false, 1.0));
+        bench.probe.dismiss_offscreen();
+        assert!(!bench.probe.picker_appearance().0);
+
+        // A change in the system setting can interrupt the last fade.
+        bench.probe.animate_offscreen(true);
+        bench.picker(|_| {});
+        bench.probe.dismiss_offscreen();
+        bench.probe.animate_offscreen(false);
+        bench.picker(|_| {});
+        bench.probe.wait(Duration::from_millis(300));
+        assert_eq!(bench.probe.picker_appearance(), (true, false, 1.0));
+        bench.probe.dismiss_offscreen();
+    }
+
     fn a_quiet_picker_follows_only_the_pointer(bench: &mut Bench) {
         let hint = "Click here to use the keys";
         for layout in [
@@ -328,15 +392,19 @@ mod mac {
         let opens_in_time = |bench: &mut Bench| {
             (0..10).any(|_| {
                 bench.picker(|_| {});
-                bench.probe.is_second_click(0.0)
+                bench.probe.ignores_click(3.0)
             })
         };
         assert!(opens_in_time(bench));
-        assert!(!bench.probe.is_second_click(30.0));
-        // A new window counts from the start.
+        assert!(!bench.probe.ignores_click(30.0));
+        // Even after the double-click interval, a big picker must not
+        // take a click at rest. Moving away and back is intentional.
         bench.probe.wait(Duration::from_millis(1500));
-        assert!(!bench.probe.is_second_click(0.0));
+        assert!(bench.probe.ignores_click(0.0));
+        bench.probe.point_at("Firefox");
+        assert!(!bench.probe.ignores_click(0.0));
         assert!(opens_in_time(bench));
+        assert!(bench.probe.ignores_click(0.0));
     }
 
     /// What the application does for a text: it leaves the entries with it.
@@ -384,6 +452,8 @@ mod mac {
             let shown = all.clone();
             bench.picker(|picker| *picker = shown);
             assert_eq!(bench.probe.search().is_some(), stays);
+            bench.probe.leave_picker();
+            assert_eq!(bench.probe.marked(), None);
             // A key that belongs to nothing else goes into the field.
             bench.probe.key(13, "w", &[], false);
             assert_eq!(bench.changes(), typed("w"));
@@ -2198,6 +2268,24 @@ mod mac {
         MacShell.hide(Surface::Picker);
         bench.wait();
         assert!(!bench.probe.is_open());
+        assert!(!bench.probe.picker_has_keyboard());
+    }
+
+    fn leaving_the_visible_panel_removes_the_highlight(bench: &mut Bench) {
+        for quiet in [false, true] {
+            bench.picker(|picker| picker.quiet = quiet.then(|| "Click for keys".into()));
+            let [x, y] = bench.probe.picker_clearance();
+            assert!(x.max(y) >= 11.0, "picker covers the pointer: {x}, {y}");
+            bench.probe.work(Duration::from_millis(300));
+            let name = "Chrome, profile Work";
+            bench.probe.move_over_picker(Some(name));
+            assert_eq!(bench.probe.marked().as_deref(), Some(name));
+            bench.probe.move_over_picker(None);
+            assert_eq!(bench.probe.marked(), None);
+            assert!(bench.used().is_empty());
+        }
+        MacShell.hide(Surface::Picker);
+        bench.wait();
     }
 
     // Have AppKit transfer the keyboard between two real windows. The old
@@ -2344,6 +2432,8 @@ mod mac {
             "quiet-",
             "quiet-hover-",
             "quiet-copy-",
+            "hover-",
+            "exit-",
             "names-",
             "found-",
             "edit-",
@@ -2368,13 +2458,17 @@ mod mac {
                 }
                 _ => {
                     six(picker);
-                    if !part.is_empty() {
+                    if part.starts_with("quiet-") {
                         picker.quiet = Some("Click here to use the keys".into());
                     }
                 }
             });
             match part {
-                "quiet-hover-" => bench.probe.point_at("Preview"),
+                "quiet-hover-" | "hover-" => bench.probe.point_at("Preview"),
+                "exit-" => {
+                    bench.probe.point_at("Preview");
+                    bench.probe.leave_picker();
+                }
                 "quiet-copy-" => bench.probe.point_at("copy"),
                 _ => {}
             }
@@ -2443,6 +2537,44 @@ mod mac {
         println!("median {:?}, slowest {:?}", times[15], times[29]);
     }
 
+    /// Show one sample destination without taking the keyboard or sending
+    /// input. Report only the offsets and opacity, never screen coordinates.
+    fn motion(bench: &mut Bench) {
+        bench.probe.appear();
+        bench.picker(|picker| {
+            picker.entries.truncate(1);
+            picker.quiet = Some("Preview".into());
+        });
+        let [x, y] = bench.probe.picker_clearance();
+        println!("distance to panel edges in points: {x}, {y}");
+        for showing in [true, false] {
+            if !showing {
+                MacShell.hide(Surface::Picker);
+            }
+            let start = Instant::now();
+            loop {
+                bench.probe.wait(Duration::from_millis(8));
+                let (visible, passive, alpha) = bench.probe.picker_appearance();
+                println!(
+                    "{:?} visible={visible} passive={passive} alpha={alpha:.2}",
+                    start.elapsed()
+                );
+                assert!(!bench.probe.picker_has_keyboard());
+                if showing && visible && alpha == 1.0 {
+                    assert!(!passive);
+                    break;
+                }
+                if !showing && !visible {
+                    return;
+                }
+                if !showing && !bench.probe.is_open() {
+                    assert!(passive);
+                }
+                assert!(start.elapsed() < Duration::from_secs(3));
+            }
+        }
+    }
+
     pub fn main() {
         let signals = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&signals);
@@ -2472,6 +2604,7 @@ mod mac {
             }
             Some("time") => return time(&mut bench, started),
             Some("time-order") => return time_order(&mut bench),
+            Some("motion") => return motion(&mut bench),
             _ => {}
         }
         for (name, test) in [
@@ -2520,6 +2653,14 @@ mod mac {
                 pointing_at_an_action_does_not_press_it,
             ),
             ("the_pointer_marks_an_entry", the_pointer_marks_an_entry),
+            (
+                "leaving_the_picker_clears_the_mark_until_the_next_choice",
+                leaving_the_picker_clears_the_mark_until_the_next_choice,
+            ),
+            (
+                "a_fading_picker_releases_input_and_cannot_hide_a_new_link",
+                a_fading_picker_releases_input_and_cannot_hide_a_new_link,
+            ),
             (
                 "a_double_click_on_a_link_chooses_nothing",
                 a_double_click_on_a_link_chooses_nothing,
@@ -2661,6 +2802,10 @@ mod mac {
             (
                 "escape_reaches_the_visible_panel",
                 escape_reaches_the_visible_panel,
+            ),
+            (
+                "leaving_the_visible_panel_removes_the_highlight",
+                leaving_the_visible_panel_removes_the_highlight,
             ),
             (
                 "a_visible_picker_yields_the_keyboard",

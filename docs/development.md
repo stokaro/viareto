@@ -95,7 +95,9 @@ The [Mac script pictures](../screenshots/script-editor) use the real editor and 
 
 On macOS, `cargo test --locked -p viareto-platform-macos --features probe --test shell -- time-order` measures 20 updates of 32 browser rows and the corresponding destination menu offscreen. The measurement covers the native update on the main thread. It excludes settings storage and the wait between moves. Compare the same build profile and machine load.
 
-With `VIARETO_TEST_SCREEN` set, `--test shell` presses real keys, dismisses the menu with clicks on and off the status item and drags a browser one row up and back down. CI uses a dedicated Mac for these checks. Leave it unset on any computer someone is using.
+`cargo test --locked -p viareto-platform-macos --features probe --test shell -- motion` briefly shows a sample picker with one entry beside the pointer. It reports the gap on each axis in points and samples opacity and mouse handling while the window opens and closes. It leaves the keyboard alone and sends no input.
+
+With `VIARETO_TEST_SCREEN` set, `--test shell` presses real keys, dismisses the menu with clicks on and off the status item, moves the pointer into and out of both kinds of picker and drags a browser one row up and back down. CI uses a dedicated Mac for these checks. Leave it unset on any computer someone is using.
 
 `cargo test -p viareto --features probe --test windows -- menu` briefly opens the native menu with sample data. It simulates the callback for a click in another app without an app switch and waits for AppKit to close the menu. It sends no mouse or keyboard input. Add a file path after `menu` to photograph the menu on a dedicated 1024 by 768 point display before closing it.
 

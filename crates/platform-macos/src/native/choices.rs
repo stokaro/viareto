@@ -16,7 +16,7 @@ use objc2_app_kit::{
     NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSSize};
-use viareto_ui_model::{Badge, Icon, Layout, Picker, PickerEntry, Point, Size, Surface};
+use viareto_ui_model::{Badge, Icon, Layout, Picker, PickerEntry, Size, Surface};
 
 use super::picker::{KeyPanel, contains, fix_width, pin, small, stack};
 use super::{form, images, menu, text, with};
@@ -286,17 +286,6 @@ impl Choices {
         if let (Some(_), Some(cell)) = (&self.list, self.cells.get(at)) {
             cell.around.scrollRectToVisible(cell.around.bounds());
         }
-    }
-
-    /// The middle of the icon of an entry in the panel, from its lower left
-    /// corner.
-    pub fn middle(&self, at: usize) -> Option<Point> {
-        let picture = &self.cells.get(at)?.picture;
-        let area = picture.convertRect_toView(picture.bounds(), None);
-        Some((
-            area.origin.x + area.size.width / 2.0,
-            area.origin.y + area.size.height / 2.0,
-        ))
     }
 
     /// The entry at a place in the panel.

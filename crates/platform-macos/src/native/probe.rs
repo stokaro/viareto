@@ -435,9 +435,7 @@ impl Probe {
         }
     }
 
-    /// Moves the pointer to the middle of an entry or a link action, as
-    /// far as the picker knows.
-    pub fn point_at(&self, name: &str) {
+    fn picker_point(&self, name: &str) -> (Retained<super::picker::KeyPanel>, NSPoint) {
         let found = with(|state| {
             let panel = state.picker.as_ref()?;
             let button = panel.choices().named(name).or_else(|| panel.action(name))?;
@@ -449,6 +447,13 @@ impl Probe {
             area.origin.x + area.size.width / 2.0,
             area.origin.y + area.size.height / 2.0,
         );
+        (window, place)
+    }
+
+    /// Moves the pointer to the middle of an entry or a link action, as
+    /// far as the picker knows.
+    pub fn point_at(&self, name: &str) {
+        let (window, place) = self.picker_point(name);
         let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             NSEventType::MouseMoved,
             place,
@@ -488,13 +493,66 @@ impl Probe {
         with(|state| state.picker.as_ref().unwrap().window.isKeyWindow())
     }
 
-    /// Whether a click that is this far from where the pointer was when the
-    /// picker opened would be the second one of a double click.
-    pub fn is_second_click(&self, distance: f64) -> bool {
+    pub fn animate_offscreen(&self, animate: bool) {
+        assert!(super::is_hidden());
+        with(|state| state.animate_offscreen = animate);
+    }
+
+    /// Observe the start of dismissal before the run loop advances.
+    pub fn dismiss_offscreen(&self) {
+        assert!(super::is_hidden());
+        super::picker::hide(self.mtm);
+    }
+
+    pub fn picker_appearance(&self) -> (bool, bool, f64) {
+        let window = with(|state| state.picker.as_ref().unwrap().window.clone());
+        (
+            window.isVisible(),
+            window.ignoresMouseEvents(),
+            window.alphaValue(),
+        )
+    }
+
+    /// Distance past the closest edges on each axis. A negative value
+    /// means the window spans the opening point on that axis.
+    pub fn picker_clearance(&self) -> [f64; 2] {
+        let (frame, (x, y)) = with(|state| {
+            let panel = state.picker.as_ref().unwrap();
+            (panel.window.frame(), panel.opening().unwrap().pointer)
+        });
+        [
+            (frame.origin.x - x).max(x - frame.origin.x - frame.size.width),
+            (frame.origin.y + y).max(-y - frame.origin.y - frame.size.height),
+        ]
+    }
+
+    /// On the dedicated desktop, cross the real tracking area in either
+    /// direction. None returns the pointer to the original click.
+    pub fn move_over_picker(&self, name: Option<&str>) {
+        assert!(!super::is_hidden());
+        let point = if let Some(name) = name {
+            let (window, place) = self.picker_point(name);
+            window.convertPointToScreen(place)
+        } else {
+            let (x, y) = with(|state| state.picker.as_ref().unwrap().opening().unwrap().pointer);
+            NSPoint::new(x, -y)
+        };
+        let screen = NSScreen::screens(self.mtm)
+            .firstObject()
+            .expect("a display");
+        mouse()(
+            CGEventType::MouseMoved,
+            [point.x, screen.frame().size.height - point.y],
+        );
+        self.work(Duration::from_millis(300));
+    }
+
+    /// Whether the panel would ignore a click this far from the opening point.
+    pub fn ignores_click(&self, distance: f64) -> bool {
         let opening = with(|state| state.picker.as_ref()?.opening());
         opening.is_some_and(|opening| {
             let (x, y) = opening.pointer;
-            super::picker::is_second_click(NSPoint::new(x + distance, -y))
+            super::picker::ignore_click(NSPoint::new(x + distance, -y))
         })
     }
 

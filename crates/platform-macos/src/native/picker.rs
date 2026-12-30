@@ -8,29 +8,32 @@
 //! user switched that on for the whole system. A key that belongs to nothing
 //! else goes into the search field, wherever the focus is.
 //!
-//! The panel opens with the usual choice under the pointer. The second click
-//! of a double click on a link chooses nothing.
+//! The panel opens with a corner beside the pointer. Even on a crowded
+//! screen, another click in place chooses nothing.
 //!
 //! Several links are a list below the entries. While the panel is open its
 //! upper edge and its middle stay, so that a further link moves no entry away
 //! from under the pointer.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
-    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSImage, NSImageSymbolConfiguration, NSLayoutAttribute,
-    NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder,
-    NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
-    NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
-    NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
-    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSAccessibility as _, NSAnimatablePropertyContainer as _, NSAnimationContext,
+    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition, NSColor, NSEvent,
+    NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView, NSGlassEffectViewStyle, NSImage,
+    NSImageSymbolConfiguration, NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSPanel,
+    NSPopUpMenuWindowLevel, NSPopover, NSResponder, NSScreen, NSSearchField, NSSharingService,
+    NSSharingServicePicker, NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity,
+    NSTextAlignment, NSTextField, NSTextInputClient, NSTextView, NSTrackingArea,
+    NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
@@ -89,7 +92,7 @@ define_class!(
         /// A panel without a title bar refuses the keyboard otherwise.
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_become_key(&self) -> bool {
-            true
+            !self.ignoresMouseEvents()
         }
 
         #[unsafe(method(becomeKeyWindow))]
@@ -130,7 +133,7 @@ define_class!(
             if kind == NSEventType::FlagsChanged {
                 show_held(&modifiers(event.modifierFlags()));
             }
-            if kind == NSEventType::LeftMouseDown && is_second_click(NSEvent::mouseLocation()) {
+            if kind == NSEventType::LeftMouseDown && ignore_click(NSEvent::mouseLocation()) {
                 return;
             }
             if kind == NSEventType::KeyDown {
@@ -215,6 +218,9 @@ define_class!(
 pub struct Panel {
     pub window: Retained<KeyPanel>,
     pub frame: Option<Frame>,
+    /// Only this dismissal may order the shared window out. A new question
+    /// revokes it even if AppKit is still completing the last animation.
+    fading: Option<Rc<()>>,
     /// The frame that lost the keyboard, until AppKit settles the new focus.
     lost_key: Option<Serial>,
     /// The share menu may temporarily take the panel's keyboard.
@@ -223,6 +229,8 @@ pub struct Panel {
     opening: Option<Opening>,
     /// The user has moved the pointer since then.
     has_moved: bool,
+    /// Leaving the panel clears the mark but keeps the position for the keys.
+    mark_hidden: bool,
     /// A temporary mark while another window has the keyboard. It never
     /// changes the entry for Return or the first responder.
     hovered: Option<usize>,
@@ -282,6 +290,7 @@ impl Panel {
                 backing: NSBackingStoreType::Buffered, defer: false]
         };
         window.setLevel(NSPopUpMenuWindowLevel);
+        window.setAnimationBehavior(NSWindowAnimationBehavior::None);
         window.setCollectionBehavior(
             NSWindowCollectionBehavior::CanJoinAllSpaces
                 | NSWindowCollectionBehavior::FullScreenAuxiliary,
@@ -330,10 +339,12 @@ impl Panel {
         Panel {
             window,
             frame: None,
+            fading: None,
             lost_key: None,
             sharing: None,
             opening: None,
             has_moved: false,
+            mark_hidden: false,
             hovered: None,
             focus: Spot::Entry(0),
             home: 0,
@@ -463,6 +474,10 @@ impl Panel {
             // The user may have typed on since then.
             if old.is_none() {
                 self.search.setStringValue(&text(&filter.text));
+            } else if old.is_some_and(|before| !before.has_found(&filter.text)) {
+                // A new search selects its first result even if the pointer
+                // left the panel. An unrelated refresh keeps the mark off.
+                self.mark_hidden = false;
             }
         }
         self.search.setHidden(!self.shows_field(picker));
@@ -841,7 +856,7 @@ fn take_panel(mtm: MainThreadMarker) -> Panel {
 /// the icons of the apps for this, and has them for the first link.
 pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
     let mut panel = take_panel(mtm);
-    if panel.frame.is_none() {
+    if panel.frame.is_none() && !panel.window.isVisible() {
         let area = Area {
             width: 1280.0,
             height: 800.0,
@@ -880,7 +895,10 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     opening.area = screen;
     if before.is_none() {
         super::menu::dismiss();
+        panel.fading = None;
+        window.setIgnoresMouseEvents(false);
         panel.has_moved = false;
+        panel.mark_hidden = false;
         panel.waits = None;
         // A new list starts at its top.
         if let Some(links) = panel.links.take() {
@@ -914,11 +932,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         panel.lost_key = None;
     }
     let is_quiet = picker.quiet.is_some();
-    let stays_away = is_quiet && !window.isKeyWindow();
-    let middle = panel.choices.middle(home);
-    let under = middle.map(|(x, y)| (x, size.height - y));
-    let under = under.filter(|_| !stays_away);
-    let (left, top) = opening.corner((size.width, size.height), under, area);
+    let (left, top) = opening.near_pointer((size.width, size.height), area);
     let corner = NSPoint::new(left.round(), (-top - size.height).round());
     panel.frame = Some(frame);
     with(|state| state.picker = Some(panel));
@@ -936,22 +950,23 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     if comes_forward {
         super::window::put_settings_away();
     }
-    #[cfg(feature = "probe")]
-    if with(|state| state.hidden) {
-        window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0));
-        window.orderFrontRegardless();
-        window.displayIfNeeded();
-        show_code(code, mtm);
-        return;
-    }
-    window.setFrameOrigin(corner);
+    let hidden = super::is_hidden();
+    window.setFrameOrigin(if hidden {
+        NSPoint::new(-9000.0, -9000.0)
+    } else {
+        corner
+    });
     if !comes_forward {
         window.displayIfNeeded();
         show_code(code, mtm);
         return;
     }
+    let appear = area.is_none() && animate();
+    if area.is_none() {
+        window.setAlphaValue(if appear { 0.5 } else { 1.0 });
+    }
     window.orderFrontRegardless();
-    if !is_quiet {
+    if !is_quiet && !hidden {
         window.makeKeyWindow();
         if !window.isKeyWindow() {
             check_keyboard();
@@ -959,6 +974,13 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
     // The panel is on its way to the display before anything else happens.
     window.displayIfNeeded();
+    if appear {
+        fade(&window, 1.0, 0.07, None);
+    }
+    if hidden {
+        show_code(code, mtm);
+        return;
+    }
     with(|state| {
         let opening = state.picker.as_mut().and_then(|it| it.opening.as_mut());
         if let Some(opening) = opening.filter(|_| area.is_none()) {
@@ -1020,13 +1042,17 @@ fn check_keyboard() {
     });
 }
 
-/// Whether a click at this place of the screen is the second one of a double
-/// click on the link.
-pub fn is_second_click(at: NSPoint) -> bool {
+/// A large panel can cover the original click even after fitting it to the
+/// screen. Wait for deliberate movement there, even after a double click.
+pub fn ignore_click(at: NSPoint) -> bool {
     let time = Duration::try_from_secs_f64(NSEvent::doubleClickInterval()).unwrap_or_default();
     with(|state| {
-        let opening = state.picker.as_ref()?.opening?;
-        Some(opening.is_second_click(point(at), time, SLIP))
+        let panel = state.picker.as_ref()?;
+        let opening = panel.opening?;
+        Some(
+            (!panel.has_moved && opening.is_at_rest(point(at)))
+                || opening.is_second_click(point(at), time, SLIP),
+        )
     })
     .unwrap_or_default()
 }
@@ -1038,8 +1064,8 @@ pub(super) fn contains(view: &NSView, place: NSPoint) -> bool {
     (0.0..area.size.width).contains(&x) && (0.0..area.size.height).contains(&y)
 }
 
-/// Hover is temporary in a quiet panel. With the keyboard, the mark
-/// follows the pointer like a menu and stays when the pointer leaves.
+/// The mark follows the pointer until it leaves the panel. Only a
+/// picker with the keyboard also moves the choice for Return.
 fn pointed(at: Option<NSPoint>) {
     let is_new = with(|state| {
         let panel = state.picker.as_mut()?;
@@ -1060,32 +1086,79 @@ fn pointed(at: Option<NSPoint>) {
             }
             return None;
         }
+        if at.is_none() {
+            panel.mark_hidden = true;
+            panel.choices.mark(None);
+            return None;
+        }
         let entry = entry?;
         // A field and a check box keep the keyboard.
         if matches!(panel.focused(), Spot::Entry(_)) {
             panel.focus = Spot::Entry(entry);
         }
-        (std::mem::replace(&mut panel.home, entry) != entry).then_some(())
+        let changed = std::mem::replace(&mut panel.home, entry) != entry;
+        let hidden = std::mem::take(&mut panel.mark_hidden);
+        (changed || hidden).then_some(())
     });
     if is_new.is_some() {
         mark_focus();
     }
 }
 
+fn animate() -> bool {
+    #[cfg(feature = "probe")]
+    if super::is_hidden() {
+        return with(|state| state.animate_offscreen);
+    }
+    !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
+fn fade(window: &KeyPanel, alpha: f64, seconds: f64, done: Option<&DynBlock<dyn Fn()>>) {
+    NSAnimationContext::beginGrouping();
+    let context = NSAnimationContext::currentContext();
+    context.setDuration(seconds);
+    context.setCompletionHandler(done);
+    window.animator().setAlphaValue(alpha);
+    NSAnimationContext::endGrouping();
+}
+
 pub fn hide(_: MainThreadMarker) {
     close_code();
-    let window = with(|state| {
+    let animate = animate();
+    let closing = with(|state| {
         state.share_host = None;
         let panel = state.picker.as_mut()?;
-        panel.frame = None;
+        panel.frame.take()?;
         panel.lost_key = None;
         panel.sharing = None;
         panel.opening = None;
-        Some(panel.window.clone())
+        panel.fading = animate.then(|| Rc::new(()));
+        Some((
+            panel.window.clone(),
+            panel.fading.as_ref().map(Rc::downgrade),
+        ))
     });
-    if let Some(window) = window {
+    let Some((window, fading)) = closing else {
+        return;
+    };
+    let Some(fading) = fading else {
         window.orderOut(None);
+        return;
+    };
+    // Give up both kinds of input now. Reorder a key panel as a passive
+    // window in this turn of the run loop, before the next display update.
+    window.setIgnoresMouseEvents(true);
+    if window.isKeyWindow() {
+        window.orderOut(None);
+        window.orderFrontRegardless();
     }
+    let retiring = window.clone();
+    let done = RcBlock::new(move || {
+        if fading.strong_count() != 0 {
+            retiring.orderOut(None);
+        }
+    });
+    fade(&window, 0.0, 0.12, Some(&done));
 }
 
 /// The part of the display with the pointer that windows may use.
@@ -1236,7 +1309,8 @@ fn mark_focus() {
         let panel = state.picker.as_ref()?;
         let picker = panel.picker()?;
         let focus = panel.focused();
-        let is_marked = panel.quiet().is_none() && picker.is_for_return(focus);
+        let is_marked =
+            !panel.mark_hidden && panel.quiet().is_none() && picker.is_for_return(focus);
         let home = is_marked.then_some(panel.home);
         panel.choices.mark(home);
         if home.is_some() {
@@ -1271,8 +1345,7 @@ fn refit() {
         let old = panel.area();
         let opening = panel.opening?;
         let size = panel.fit(opening.area, Some(old.top));
-        let under = panel.quiet().is_none().then(Point::default);
-        let corner = opening.corner((size.width, size.height), under, Some(old));
+        let corner = opening.near_pointer((size.width, size.height), Some(old));
         let corner = NSPoint::new(corner.0.round(), (-corner.1 - size.height).round());
         Some((panel.window.clone(), corner))
     });
@@ -1704,6 +1777,7 @@ fn go(spot: Spot) {
     let window = with(|state| {
         let panel = state.picker.as_mut()?;
         panel.focus = spot;
+        panel.mark_hidden = false;
         if let Spot::Entry(at) = spot {
             panel.home = at;
         }
