@@ -188,6 +188,7 @@ A link can come from a click, from a command that somebody typed, or from a prog
 - The command `open` that somebody types has ended in most cases when the event arrives on macOS 15, and is still there in most cases on macOS 26. So its process cannot say who started it.
 - The time of the last access of a terminal, `/dev/ttysNNN`, is when a program last read a key from it. A typed command starts within two milliseconds after that. An agent has started long before the user types into it. `proc_listpids` with `PROC_TTY_ONLY` has the processes of a terminal, and `e_tpgid` in `proc_bsdinfo` the job that has the keyboard there.
 - `login`, which stands between Terminal and the shell, belongs to root. `proc_pidinfo` says nothing about it with `PROC_PIDTBSDINFO`, but has its parent with `PROC_PIDT_SHORTBSDINFO`. Observed on macOS 27.3.
+- On macOS 27.3, a local Unix socket still had two readable replies after its peer closed, but clearing its read timeout then returned error 22. In the [browser extension exchange](../../crates/system/src/handover.rs), the client clears the timeout once the app is ready, before it tells the app to proceed. The test `a_fast_answer_survives_the_resident_closing_before_the_first_read` closes the sending end before reading either reply.
 
 ### Windows
 
