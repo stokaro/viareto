@@ -1022,6 +1022,31 @@ mod mac {
         bench.wait();
     }
 
+    fn a_click_in_the_front_app_closes_the_menu_without_switching_apps(bench: &mut Bench) {
+        let surface = Surface::TrayMenu;
+        MacShell.listen(&[]);
+        bench.show(surface, samples::content(surface));
+        let mut previous = bench.probe.click_in_other_app();
+        assert!(!previous());
+        for update in ["First refresh", "Second refresh"] {
+            bench.probe.track_menu(true);
+            let Content::Tray(mut tray) = samples::content(surface) else {
+                unreachable!()
+            };
+            tray.entries = vec![Entry::Heading(update.into())];
+            bench.show(surface, Content::Tray(tray));
+            assert!(!previous(), "a late click closed the new menu");
+            assert_ne!(bench.probe.menu(), [update]);
+            let click = bench.probe.click_in_other_app();
+            assert!(click(), "the menu stayed open");
+            bench.wait();
+            assert_eq!(bench.probe.menu(), [update]);
+            assert!(!click());
+            assert!(bench.used().is_empty());
+            previous = click;
+        }
+    }
+
     fn the_menu_is_the_one_of_the_system(bench: &mut Bench) {
         bench.show(Surface::TrayMenu, samples::content(Surface::TrayMenu));
         let menu = bench.probe.menu();
@@ -2532,6 +2557,10 @@ mod mac {
             (
                 "an_open_menu_keeps_its_items_until_the_user_clicks_away",
                 an_open_menu_keeps_its_items_until_the_user_clicks_away,
+            ),
+            (
+                "a_click_in_the_front_app_closes_the_menu_without_switching_apps",
+                a_click_in_the_front_app_closes_the_menu_without_switching_apps,
             ),
             (
                 "the_menu_is_the_one_of_the_system",

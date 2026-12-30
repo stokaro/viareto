@@ -4,6 +4,8 @@ Viareto sees every link that you click. This page says what it does with them, w
 
 On macOS 27, you can allow access to individual browsers in System Settings > Privacy & Security > Files & Folders. Click ⓘ next to Viareto and turn on only the browsers you want. macOS grants access to the selected folders. Viareto reads profile names, pictures and Firefox containers. You can open a browser without choosing a profile if you leave access off. [Safari](interface.md#profiles-of-safari) uses a separate permission for its menu.
 
+While the Viareto menu is open on Mac, Viareto listens for a mouse button press in another app so it can close the menu. It ignores the contents of the event. The listener receives no keystrokes and goes away when the menu closes.
+
 ## What leaves your computer
 
 Viareto has no server. It has no account, no telemetry and no crash service, and it sends nobody your links, rules, history or settings.

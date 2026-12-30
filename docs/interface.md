@@ -230,7 +230,9 @@ The permission for notices is the same as for the default browser. macOS asks on
 
 ## The menu
 
-On Mac, click outside the menu, click the status icon again or press Escape to close it without choosing a command. Viareto keeps the items in place while the menu is open. If the browser list changes, the next opening shows the latest list. A click still works during a refresh if its command remains enabled and unchanged. Switching to another app or opening the picker ends menu tracking.
+On Mac, click outside the menu, click the status icon again or press Escape to close it without choosing a command. Clicking back in the window you were using also closes the menu, even if that app kept focus. Viareto leaves the click with that app and sends no keystroke.
+
+Viareto keeps the items in place while the menu is open. If the browser list changes, the next opening shows the latest list. A click still works during a refresh if its command remains enabled and unchanged. Switching to another app or opening the picker ends menu tracking.
 
 On macOS 27 and later, Viareto asks AppKit to keep destination icons visible, including the alternate commands shown with Option. The menu has the icon of a place next to its name, and the icon of a profile has the picture or the initials of that profile, the same as in the picker. A container of Firefox has its first letter on the color of its tabs. The letter is black or white, whichever can be read on it. Several profiles of one browser would look the same otherwise. While the primary browser is [one of several](rules.md#one-of-several-browsers), an entry of its own at the top has the check mark, such as "Running Browser". Choosing a browser in the menu puts it in the place of the list. A switch in the settings takes the badges of the profiles away in both places. On macOS these icons are 24 points wide instead of the usual 16, because a badge on a smaller one cannot be read.
 

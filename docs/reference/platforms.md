@@ -417,6 +417,7 @@ The picker uses [NSGlassEffectView](https://developer.apple.com/documentation/ap
 
 - Moving one row of a view-based table can use the existing views. [AppKit's table update contract](https://developer.apple.com/documentation/appkit/nstableview/beginupdates()) covers selection and single moves. The AppKit test on macOS 27.3 checks the row object and the scroll offset before and after a drop.
 - Apple [advises against changing items as a menu opens](https://developer.apple.com/documentation/appkit/nsmenudelegate/menuwillopen%28_%3A%29). Viareto keeps the current menu intact through tracking and applies the latest pending update after the close callback. [Canceling tracking](https://developer.apple.com/documentation/appkit/nsmenu/canceltrackingwithoutanimation()) dismisses it without a command.
+- On December 30, 2026 a user on macOS 27.3 could select text in the terminal while the Viareto status menu remained open. Clicking the app that already has focus need not activate another app. During tracking, an [AppKit global event monitor](https://developer.apple.com/documentation/appkit/nsevent/addglobalmonitorforevents(matching:handler:)) observes mouse presses delivered to other apps. It cannot consume their clicks. A [local monitor](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/MonitoringEvents/MonitoringEvents.html) handles a second press delivered to the status button's own window. Each opening has its own listeners so a callback from a previous opening cannot close the next menu.
 
 ## Shortcuts for every app
 

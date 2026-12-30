@@ -533,6 +533,21 @@ impl Probe {
         }
     }
 
+    /// Simulate a mouse down delivered to the app that already has focus.
+    /// It produces no activation notification and no local mouse event.
+    pub fn click_in_other_app(&self) -> impl Fn() -> bool + use<> {
+        let click = menu::outside_click();
+        let mtm = self.mtm;
+        move || {
+            let canceled = click();
+            // A hidden menu has no native tracking loop to call menuDidClose.
+            if canceled && super::is_hidden() {
+                menu::closed(mtm);
+            }
+            canceled
+        }
+    }
+
     /// The menu of the menu bar item as text, one line per entry.
     pub fn menu(&self) -> Vec<String> {
         self.tray_menu()
@@ -1759,12 +1774,33 @@ pub fn drag_for_real([start, end]: [[f64; 2]; 2]) {
 /// Runs only on the dedicated display used for real keyboard tests. Wait
 /// for AppKit's delegate at both ends, including inside the tracking loop.
 pub fn click_status(point: [f64; 2], opens: bool) {
-    use std::sync::mpsc;
-
     let send = mouse();
     send(CGEventType::MouseMoved, point);
     send(CGEventType::LeftMouseDown, point);
     send(CGEventType::LeftMouseUp, point);
+    wait_for_menu(opens);
+}
+
+/// Check the real AppKit tracking loop without posting a key or moving the
+/// pointer. Deliver the callback separately from AppKit's own click handling.
+pub fn click_outside_menu() {
+    let (send, receive) = std::sync::mpsc::channel();
+    super::on_main(move |_| {
+        let close = menu::outside_click();
+        let handled = close();
+        if !handled {
+            menu::dismiss();
+        }
+        let _ = send.send(handled);
+    });
+    assert_eq!(receive.recv_timeout(Duration::from_secs(5)), Ok(true));
+    wait_for_menu(false);
+}
+
+/// Wait for the delegate, including from inside AppKit's nested run loop.
+pub fn wait_for_menu(opens: bool) {
+    use std::sync::mpsc;
+
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until {
         let (send, receive) = mpsc::channel();
@@ -1780,7 +1816,7 @@ pub fn click_status(point: [f64; 2], opens: bool) {
     super::on_main(|_| {
         menu::dismiss();
     });
-    panic!("expected menu tracking {opens} after click at {point:?}");
+    panic!("expected menu tracking {opens}");
 }
 
 /// Presses a key of the real keyboard while others are held, keeps it down while
