@@ -1566,6 +1566,14 @@ fn image_of(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> {
 
 fn save(picture: &NSBitmapImageRep, file: &Path) -> std::io::Result<()> {
     let missing = || std::io::Error::other("the picture cannot be written");
+    // Publish in a common color space without embedding the test display's
+    // hardware-specific profile in the PNG.
+    let picture = picture
+        .bitmapImageRepByConvertingToColorSpace_renderingIntent(
+            &objc2_app_kit::NSColorSpace::sRGBColorSpace(),
+            objc2_app_kit::NSColorRenderingIntent::Default,
+        )
+        .ok_or_else(missing)?;
     // SAFETY: no properties are passed.
     let data = unsafe {
         picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
