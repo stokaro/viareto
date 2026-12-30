@@ -482,30 +482,45 @@ impl Probe {
         crate::x11::area_of(&self.window(surface)?)
     }
 
-    /// How much of the page is out of view.
-    pub fn hidden_height(&self, surface: Surface) -> Option<f64> {
+    fn page(&self, surface: Surface) -> Option<gtk::ScrolledWindow> {
         shell::with(|state| {
             let mut windows = state.windows.iter();
             let window = windows.find(|window| window.frame.surface == surface)?;
             let Inside::Form(rows) = &window.inside else {
                 return None;
             };
-            let place = rows.body.as_ref()?.root.vadjustment();
-            Some(place.upper() - place.page_size())
+            Some(rows.body.as_ref()?.root.clone())
         })
+    }
+
+    /// Whether the whole height of the row fits inside the visible page.
+    pub fn row_in_view(&self, surface: Surface, key: &str) -> bool {
+        let Some(page) = self.page(surface) else {
+            return false;
+        };
+        let Some(row) = form::find(&page, key).filter(|row| row.is_mapped()) else {
+            return false;
+        };
+        row.compute_bounds(&page).is_some_and(|bounds| {
+            bounds.height() > 0.0
+                && bounds.y() >= 0.0
+                && f64::from(bounds.y() + bounds.height()) <= page.vadjustment().page_size()
+        })
+    }
+
+    /// How much of the page is out of view.
+    pub fn hidden_height(&self, surface: Surface) -> Option<f64> {
+        let place = self.page(surface)?.vadjustment();
+        Some(place.upper() - place.page_size())
     }
 
     /// The width below which the rows of the page would be cut off.
     pub fn least_width(&self, surface: Surface) -> Option<i32> {
-        shell::with(|state| {
-            let mut windows = state.windows.iter();
-            let window = windows.find(|window| window.frame.surface == surface)?;
-            let Inside::Form(rows) = &window.inside else {
-                return None;
-            };
-            let body = rows.body.as_ref()?;
-            Some(body.root.measure(gtk::Orientation::Horizontal, -1).0)
-        })
+        Some(
+            self.page(surface)?
+                .measure(gtk::Orientation::Horizontal, -1)
+                .0,
+        )
     }
 
     /// The names of the symbols that the program would have to do without in

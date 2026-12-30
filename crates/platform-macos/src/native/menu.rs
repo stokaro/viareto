@@ -251,6 +251,16 @@ pub fn heading(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     item
 }
 
+/// AppKit normally hides menu images on macOS 27. The user identifies
+/// browsers and profiles by their images and badges, even in a checked menu.
+pub(super) fn show_icon(item: &NSMenuItem) {
+    if objc2::available!(macos = 27.0) {
+        // SAFETY: macOS 27 adds the NSInteger property preferredImageVisibility.
+        // NSMenuItemImageVisibilityVisible is 1. objc2-app-kit 0.3 predates it.
+        let () = unsafe { objc2::msg_send![item, setPreferredImageVisibility: 1_isize] };
+    }
+}
+
 /// An entry, or its other meaning while a key is held. AppKit swaps the two
 /// when they follow each other and differ in the modifiers only.
 fn item(
@@ -275,6 +285,9 @@ fn item(
             images::image(icon, images::MENU)
         };
         item.setImage(image.as_deref());
+        if command.checked.is_some() || matches!(icon, viareto_ui_model::Icon::App { .. }) {
+            show_icon(&item);
+        }
     }
     let mut mask = NSEventModifierFlags::empty();
     if let Some(shortcut) = &command.shortcut

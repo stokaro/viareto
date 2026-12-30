@@ -236,6 +236,41 @@ fn without_a_check_mark_nothing_opens() {
 }
 
 #[test]
+fn leaving_the_picker_keeps_one_link_until_escape_or_an_answer() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    let previous = bench.picker.as_ref().unwrap().serial;
+    bench.act(
+        Surface::Picker,
+        Action::Used("always".into(), Change::Switched(true)),
+    );
+    bench.act(Surface::Picker, Action::FocusLost);
+    assert!(bench.picker.is_none());
+    assert_eq!(bench.reminder().as_deref(), Some("Show 1 Waiting Link…"));
+    assert!(bench.app.settings().rules.is_empty());
+    assert!(bench.opened().is_empty());
+
+    bench.press(Surface::TrayMenu, "waiting", &[]);
+    bench.signal(Signal::Used(Event {
+        surface: Surface::Picker,
+        serial: previous,
+        action: Action::FocusLost,
+    }));
+    assert_eq!(bench.picker().link.as_deref(), Some(A));
+    bench.escape();
+    assert!(bench.picker.is_none());
+    assert!(bench.reminder().is_none());
+    assert!(bench.opened().is_empty());
+
+    bench.click(&[B]);
+    bench.act(Surface::Picker, Action::FocusLost);
+    bench.press(Surface::TrayMenu, "waiting", &[]);
+    bench.choose("browser:firefox");
+    assert_eq!(bench.opened(), [to("Firefox", &[B])]);
+    assert!(bench.reminder().is_none());
+}
+
+#[test]
 fn escape_puts_several_links_away_and_the_menu_brings_them_back() {
     let mut bench = Bench::new(|settings| {
         settings.primary = Some(Target::Prompt);

@@ -441,6 +441,7 @@ mod windows {
             let changes = events.filter_map(|event| match event.action {
                 Action::Used(key, change) => Some((key.to_string(), change)),
                 Action::Dismissed => None,
+                Action::FocusLost => panic!("unexpected picker focus event"),
             });
             changes.collect()
         }
@@ -2668,7 +2669,7 @@ mod windows {
             (
                 SETTINGS,
                 Some("browsers"),
-                ["shown", "profiles-hidden"],
+                ["shown", "profiles-refused"],
                 "browsers-list",
             ),
         ] {

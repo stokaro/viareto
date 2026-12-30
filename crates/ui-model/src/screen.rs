@@ -44,6 +44,8 @@ pub struct Event {
 pub enum Action {
     /// The user closed the dialog in front, or the window if there is none.
     Dismissed,
+    /// Another window took the keyboard from the picker. No link was canceled.
+    FocusLost,
     /// The user used the control with this key.
     Used(Key, Change),
 }
@@ -152,7 +154,9 @@ impl Screen {
 
     /// Checks an event. Only one that this returns `Ok` for may be applied.
     pub fn check(&self, event: &Event) -> Result<(), Refused> {
-        if event.surface != self.frame.surface {
+        if event.surface != self.frame.surface
+            || (event.action == Action::FocusLost && event.surface != Surface::Picker)
+        {
             return Err(Refused::OtherSurface);
         }
         // The keys of such a list never get another meaning, so an event for

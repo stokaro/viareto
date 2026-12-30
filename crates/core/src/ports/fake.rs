@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
     Answer, App, Aside, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock,
-    Copies, DefaultBrowser, Files, Folders, Guesses, HeldKeys, Launcher, Machine, Network,
-    NetworkError, NextStep, NotOpened, PageHosts, PickerPlace, Place, PortError, Ports, Reach,
-    Record, Registered, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
+    Copies, DataAccess, DefaultBrowser, Files, Folders, Guesses, HeldKeys, Launcher, Machine,
+    Network, NetworkError, NextStep, NotOpened, PageHosts, PickerPlace, Place, PortError, Ports,
+    Reach, Record, Registered, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
     Session, SourceApps, Stamp, Startup, Store, Surroundings, TitleAccess, Trials, WindowTitles,
 };
 use crate::automation::Context;
@@ -126,8 +126,8 @@ pub struct FakeSystem {
     pub no_automations: Cell<Option<&'static str>>,
     /// What the user can choose from.
     pub shortcuts: RefCell<Availability<Vec<String>>>,
-    /// How often the permissions were opened in the system's settings.
-    pub permissions: Cell<usize>,
+    /// The last permission page opened in the system's settings.
+    pub permissions: Cell<Option<DataAccess>>,
     /// What Safari has in its menu, and whether the system lets Viareto look.
     pub menu: RefCell<(Vec<Profile>, bool)>,
     /// The menu of Safari does not answer a link.
@@ -307,8 +307,8 @@ impl Catalog for FakeSystem {
         taking.filter_map(|(_, id)| self.app(id)).collect()
     }
 
-    fn open_permissions(&self) -> Result<(), PortError> {
-        self.permissions.set(self.permissions.get() + 1);
+    fn open_permissions(&self, access: DataAccess) -> Result<(), PortError> {
+        self.permissions.set(Some(access));
         Ok(())
     }
 

@@ -299,6 +299,9 @@ fn popup(
         item.setEnabled(option.enabled);
         if let Some(icon) = &option.icon {
             item.setImage(images::image(icon, images::MENU).as_deref());
+            if matches!(icon, viareto_ui_model::Icon::App { .. }) {
+                menu::show_icon(&item);
+            }
         }
         list.addItem(&item);
     }

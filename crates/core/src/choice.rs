@@ -9,6 +9,7 @@ use std::fmt;
 use serde::Serialize;
 
 use crate::browsers;
+use crate::feature::Platform;
 use crate::ports::Place;
 use crate::settings::{Settings, Shown};
 use crate::target::{Browser, Extra, Family, Launch, Profile, ProfilesUnknown, Target};
@@ -161,35 +162,107 @@ pub fn initials(profile: &Profile) -> String {
         .collect()
 }
 
-/// Why a browser offers no profiles, for the settings.
-pub fn why_no_profiles(browser: &Browser) -> Option<String> {
-    let name = &browser.name;
-    Some(match browser.profiles_unknown {
-        Some(ProfilesUnknown::NotPermitted) => {
-            say!("profiles-not-permitted", name = name)
+/// Keep the reason separate from the names so Settings can explain it
+/// once, even with multiple editions of the same browser installed.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ProfileProblem {
+    Unknown(ProfilesUnknown),
+    NoMenu,
+    NoArguments,
+    Untested,
+    Unsupported,
+}
+
+impl ProfileProblem {
+    fn of(browser: &Browser) -> Option<Self> {
+        if let Some(reason) = browser.profiles_unknown {
+            return Some(Self::Unknown(reason));
         }
-        Some(ProfilesUnknown::Unreadable) => {
-            say!("profiles-unreadable", name = name)
+        if browser.capabilities.profiles {
+            return None;
         }
-        Some(ProfilesUnknown::MenuUnused) => say!("profiles-menu-unused", name = name),
-        Some(ProfilesUnknown::MenuNotPermitted) => {
-            say!("profiles-menu-forbidden", name = name)
-        }
-        Some(ProfilesUnknown::MenuNotSeen) => {
-            say!("profiles-menu-not-seen", name = name)
-        }
-        None if browser.capabilities.profiles => return None,
-        None => match browser.family {
-            Family::Safari => say!("profiles-no-menu", name = name),
+        Some(match browser.family {
+            Family::Safari => Self::NoMenu,
             Family::Chromium | Family::Firefox if !browser.capabilities.arguments => {
-                say!("profiles-no-arguments", name = name)
+                Self::NoArguments
             }
-            Family::Chromium | Family::Firefox => {
-                say!("profiles-untested", name = name)
+            Family::Chromium | Family::Firefox => Self::Untested,
+            Family::Other => Self::Unsupported,
+        })
+    }
+
+    fn explain(self, name: &str) -> String {
+        match self {
+            Self::Unknown(ProfilesUnknown::NotPermitted) => {
+                say!("profiles-not-permitted", name = name)
             }
-            Family::Other => say!("profiles-unknown", name = name),
-        },
-    })
+            Self::Unknown(ProfilesUnknown::Unreadable) => say!("profiles-unreadable", name = name),
+            Self::Unknown(ProfilesUnknown::MenuUnused) => say!("profiles-menu-unused", name = name),
+            Self::Unknown(ProfilesUnknown::MenuNotPermitted) => {
+                say!("profiles-menu-forbidden", name = name)
+            }
+            Self::Unknown(ProfilesUnknown::MenuNotSeen) => {
+                say!("profiles-menu-not-seen", name = name)
+            }
+            Self::NoMenu => say!("profiles-no-menu", name = name),
+            Self::NoArguments => say!("profiles-no-arguments", name = name),
+            Self::Untested => say!("profiles-untested", name = name),
+            Self::Unsupported => say!("profiles-unknown", name = name),
+        }
+    }
+}
+
+/// One explanation for the browser list on the command line.
+pub fn why_no_profiles(browser: &Browser) -> Option<String> {
+    Some(ProfileProblem::of(browser)?.explain(&browser.name))
+}
+
+/// Browser names for the permission notice and Diagnostics. Files & Folders
+/// on macOS shows a single switch for editions sharing a data folder, such
+/// as Firefox and Firefox Developer Edition. Never display the path.
+pub fn denied_profile_names(browsers: &[Browser], platform: Platform) -> Option<String> {
+    let mut folders = Vec::new();
+    let mut names = Vec::new();
+    for browser in browsers.iter().filter(|browser| {
+        browser.is_browser
+            && browser.capabilities.profiles
+            && browser.profiles_unknown == Some(ProfilesUnknown::NotPermitted)
+    }) {
+        if platform == Platform::Macos
+            && let Some(data) = &browser.data
+        {
+            if folders.contains(&data) {
+                continue;
+            }
+            folders.push(data);
+        }
+        if !names.contains(&browser.name.as_str()) {
+            names.push(browser.name.as_str());
+        }
+    }
+    (!names.is_empty()).then(|| names.join(word!("list-comma")))
+}
+
+/// One line per reason, in order of first appearance in the list.
+pub fn profile_notes<'a>(browsers: impl Iterator<Item = &'a Browser>) -> String {
+    let mut groups: Vec<(ProfileProblem, Vec<&str>)> = Vec::new();
+    for browser in browsers {
+        let Some(reason) = ProfileProblem::of(browser) else {
+            continue;
+        };
+        if let Some((_, names)) = groups.iter_mut().find(|(kind, _)| *kind == reason) {
+            if !names.contains(&browser.name.as_str()) {
+                names.push(&browser.name);
+            }
+        } else {
+            groups.push((reason, vec![&browser.name]));
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(reason, names)| reason.explain(&names.join(word!("list-comma"))))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Writes the list into the settings the way the user sees it, so that a

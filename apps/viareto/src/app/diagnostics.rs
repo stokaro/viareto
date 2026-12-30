@@ -3,6 +3,7 @@
 
 use viareto_core::checks::{Check, Finding, Fix, Verdict};
 use viareto_core::feature::Platform;
+use viareto_core::ports::DataAccess;
 use viareto_core::say;
 use viareto_ui_model::{Button, Control, Key, Row, Section, Tone};
 
@@ -189,9 +190,14 @@ fn second_step(rows: &mut Vec<Row>, attempt: &Attempt, platform: Platform) {
 }
 
 fn row(finding: &Finding) -> Row {
+    let mut text = finding.text.clone();
+    if finding.fix == Some(Fix::OpenPermissions(DataAccess::BrowserProfiles)) {
+        text.push('\n');
+        text.push_str(&say!("browsers-refused-how"));
+    }
     let control = super::shell::note(
         tone(finding.verdict),
-        finding.text.clone(),
+        text,
         button(finding).into_iter().collect(),
     );
     Row::new(
@@ -218,7 +224,8 @@ fn button(finding: &Finding) -> Option<Button> {
     let label = match finding.fix? {
         Fix::MakeDefault => say!("default-make"),
         Fix::StartAtLogin => say!("fix-login"),
-        Fix::OpenPermissions => say!("open-system-settings"),
+        Fix::OpenPermissions(DataAccess::BrowserProfiles) => say!("files-and-folders"),
+        Fix::OpenPermissions(DataAccess::SlackWorkspaces) => say!("open-system-settings"),
         Fix::AllowMenus => say!("allow"),
         Fix::AllowTitles => say!("allow"),
         Fix::ChooseBrowser => say!("fix-browser"),

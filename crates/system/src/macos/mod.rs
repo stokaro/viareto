@@ -19,9 +19,9 @@ use viareto_core::feature::Platform;
 use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::managed::POLICIES;
 use viareto_core::ports::{
-    App, Automations, Availability, Calendar, Catalog, DefaultBrowser, HeldKeys, Launcher,
-    NextStep, NotOpened, PickerPlace, Place, PortError, Record, Registered, Registration, Session,
-    SourceApps, Store as _, TitleAccess, WindowTitles,
+    App, Automations, Availability, Calendar, Catalog, DataAccess, DefaultBrowser, HeldKeys,
+    Launcher, NextStep, NotOpened, PickerPlace, Place, PortError, Record, Registered, Registration,
+    Session, SourceApps, Store as _, TitleAccess, WindowTitles,
 };
 use viareto_core::request::{Confidence, Key, Keys, Source, SourceApp};
 use viareto_core::target::{
@@ -50,10 +50,19 @@ pub use pasteboard::copies;
 /// Any https link: Launch Services only looks at the scheme.
 const WEB_LINK: &str = "https://example.com/";
 
-/// Full Disk Access in the settings of the system. macOS 27.3 stops at the
-/// page above it, Privacy & Security.
-const PERMISSIONS: &str =
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+/// macOS 27 lists individual browsers under Viareto in Files & Folders.
+/// Slack from the App Store has a separate container. Its old link stops at
+/// the parent page on macOS 27.3.
+fn permission_page(access: DataAccess) -> &'static str {
+    match access {
+        DataAccess::BrowserProfiles => {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+        }
+        DataAccess::SlackWorkspaces => {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+        }
+    }
+}
 
 /// A property list has a few kinds of values more than JSON. No policy has one
 /// of them.
@@ -401,11 +410,11 @@ impl Catalog for System {
         app_from(path)
     }
 
-    fn open_permissions(&self) -> Result<(), PortError> {
+    fn open_permissions(&self, access: DataAccess) -> Result<(), PortError> {
         if self.sandboxed {
             return Err(PortError::new(word!("mac-sandbox-access")));
         }
-        run_open(&[PERMISSIONS.to_owned()])
+        run_open(&[permission_page(access).to_owned()])
     }
 
     fn use_menus(&self) -> Result<(), PortError> {
@@ -1172,6 +1181,13 @@ mod tests {
     }
 
     #[test]
+    fn browser_profiles_open_files_and_folders() {
+        let page = permission_page(DataAccess::BrowserProfiles);
+        assert!(page.ends_with("?Privacy_FilesAndFolders"), "{page}");
+        assert_ne!(page, permission_page(DataAccess::SlackWorkspaces));
+    }
+
+    #[test]
     fn the_permission_has_the_name_of_this_macos() {
         for (version, page) in [
             ("macOS 12.7.6", "Accessibility"),
@@ -1510,7 +1526,9 @@ mod tests {
         let system = System { sandboxed: true };
         assert!(matches!(system.access(), TitleAccess::Never(_)));
         assert!(system.ask_for_access().is_err());
-        assert!(system.open_permissions().is_err());
+        for access in [DataAccess::BrowserProfiles, DataAccess::SlackWorkspaces] {
+            assert!(system.open_permissions(access).is_err());
+        }
         assert!(system.use_menus().is_err());
         assert!(system.shortcuts().is_err());
         assert!(matches!(

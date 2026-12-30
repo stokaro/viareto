@@ -44,7 +44,26 @@ mod edition;
 #[path = "../src/work.rs"]
 mod work;
 
-fn translated() -> [(&'static str, viareto_ui_model::Frame); 10] {
+#[cfg(not(target_os = "macos"))]
+const PROFILE_NOTICES: [&str; 2] = ["profiles-refused", "no-profiles"];
+
+/// After the native layout pass, reveal both notices below the list.
+#[cfg(not(target_os = "macos"))]
+fn show_profiles(frame: &viareto_ui_model::Frame) -> viareto_ui_model::Frame {
+    use viareto_ui_model::{Content, Reveal, Screen};
+    let mut screen = Screen::new(frame.surface, frame.content.clone()).unwrap();
+    let mut content = frame.content.clone();
+    let Content::Form(form) = &mut content else {
+        panic!("the Browsers page")
+    };
+    form.reveal = Some(Reveal {
+        rows: PROFILE_NOTICES.into_iter().map(Into::into).collect(),
+        turn: 1,
+    });
+    screen.update(content, None).unwrap().clone()
+}
+
+fn translated() -> [(&'static str, viareto_ui_model::Frame); 12] {
     let platform = viareto_system::host().expect("a desktop");
     let (automatic, english) = app::tests::translated_windows(platform, "en");
     let (settings, russian) = app::tests::translated_windows(platform, "ru");
@@ -60,6 +79,8 @@ fn translated() -> [(&'static str, viareto_ui_model::Frame); 10] {
             app::tests::layout::sample(automatic.clone(), false),
         ),
         ("general-rtl", app::tests::layout::sample(automatic, true)),
+        ("profiles-en", app::tests::profile_page(platform, "en")),
+        ("profiles-ru", app::tests::profile_page(platform, "ru")),
         ("slack-apps-en", apps),
         ("slack-apps-ru", apps_ru),
         ("slack-diagnostics-en", diagnostics),
@@ -609,6 +630,22 @@ mod mac {
             .map(|entry| entry.target.label())
             .collect();
         assert_eq!(labels[2], "safari", "{labels:?}");
+
+        // The arrows follow Safari, including at the first row. No second
+        // selection is necessary after the application redraws the list.
+        for (button, at) in [
+            ("move-up:shown", 1),
+            ("move-up:shown", 0),
+            ("move-up:shown", 0),
+            ("move-down:shown", 1),
+        ] {
+            bench.press(button);
+            let settings = bench.app.settings();
+            assert_eq!(settings.browsers[at].target.label(), "safari");
+        }
+        assert!(bench.probe.drag(SETTINGS, "shown", 1, 2));
+        bench.go();
+        assert_eq!(bench.app.settings().browsers[2].target.label(), "safari");
     }
 
     fn a_sheet_adds_a_service_and_an_alert_deletes_everything(bench: &mut Bench) {
@@ -1392,6 +1429,35 @@ mod mac {
         }
     }
 
+    fn escape_cancels_but_leaving_keeps_the_link(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::Prompt));
+        for leave in [false, true] {
+            bench
+                .signals
+                .borrow_mut()
+                .push_back(Signal::Arrived(Arrived {
+                    links: vec!["https://example.com/escape".into()],
+                    clicked: true,
+                    ..Arrived::default()
+                }));
+            bench.go();
+            assert!(bench.probe.is_open());
+            if leave {
+                bench.probe.resign_picker();
+                bench.go();
+                assert!(!bench.probe.is_open());
+                assert!(bench.probe.choose("Show 1 Waiting Link…"));
+                bench.go();
+                assert!(bench.probe.is_open());
+            }
+            bench.probe.key(ESCAPE, "\u{1b}", &[], false);
+            bench.go();
+            assert!(!bench.probe.is_open());
+            assert!(bench.system.opened().is_empty());
+            assert!(!bench.probe.choose("Show 1 Waiting Link…"));
+        }
+    }
+
     fn waiting_links_go_to_different_browsers(bench: &mut Bench) {
         bench.restart(|settings| settings.primary = Some(Target::Prompt));
         links_come(bench);
@@ -1856,6 +1922,9 @@ mod mac {
         for (name, frame) in super::translated() {
             MacShell.show(&frame);
             bench.probe.wait(Duration::from_millis(100));
+            if name.starts_with("profiles-") {
+                bench.probe.scroll(SETTINGS, 10_000.0);
+            }
             shoot(bench, frame.surface, &translated, name);
             if matches!(name, "general-long" | "general-rtl") {
                 check_marks(bench, name, frame.is_rtl);
@@ -2091,6 +2160,10 @@ mod mac {
             (
                 "a_loss_is_told_and_the_links_go_back",
                 a_loss_is_told_and_the_links_go_back,
+            ),
+            (
+                "escape_cancels_but_leaving_keeps_the_link",
+                escape_cancels_but_leaving_keeps_the_link,
             ),
             (
                 "waiting_links_go_to_different_browsers",

@@ -24,6 +24,18 @@ The shell tests show the samples from `crates/ui-model/src/samples.rs`. For [tra
 
 The `macos-services` pictures in [translation](translation) show the Services menu that AppKit builds for selected text in a test editor. Viareto supplies the two link commands. The other services and their order depend on the machine. Only the disposable macOS runner registers the test application and switches the language and appearance for these pictures. It restores both on exit. The test checks the menu background and the contrast of its labels.
 
+The [browser profile notices](profiles) use the application's Browsers page with synthetic browser entries. On the Mac, two editions of Firefox share one folder. The first notice names the two switches in Files & Folders. Safari has its own button. The last notice separates unsupported browsers from untested ones. The Windows and Linux examples exercise the same error states without Mac-specific controls.
+
+| Desktop | English | Russian |
+| --- | --- | --- |
+| macOS | [Light](profiles/macos-profiles-en-light.png) · [Dark](profiles/macos-profiles-en-dark.png) | [Light](profiles/macos-profiles-ru-light.png) · [Dark](profiles/macos-profiles-ru-dark.png) |
+| Windows | [Light](profiles/windows-profiles-en-light.png) · [Dark](profiles/windows-profiles-en-dark.png) | [Light](profiles/windows-profiles-ru-light.png) · [Dark](profiles/windows-profiles-ru-dark.png) |
+| GNOME | [Light](profiles/linux-gnome-profiles-en-light.png) · [Dark](profiles/linux-gnome-profiles-en-dark.png) | [Light](profiles/linux-gnome-profiles-ru-light.png) · [Dark](profiles/linux-gnome-profiles-ru-dark.png) |
+| Plasma with GTK | [Light](profiles/linux-kde-profiles-en-light.png) · [Dark](profiles/linux-kde-profiles-en-dark.png) | [Light](profiles/linux-kde-profiles-ru-light.png) · [Dark](profiles/linux-kde-profiles-ru-dark.png) |
+| Plasma with Qt | [Light](profiles/linux-kde-qt-profiles-en-light.png) · [Dark](profiles/linux-kde-qt-profiles-en-dark.png) | [Light](profiles/linux-kde-qt-profiles-ru-light.png) · [Dark](profiles/linux-kde-qt-profiles-ru-dark.png) |
+
+The [capture run](https://github.com/stokaro/viareto/actions/runs/52643786234) produced the 20 examples above at 1×. The Mac fixture on macOS 26.7.3 uses the permission names from macOS 27. Synthetic browsers can have a generic icon if the test machine lacks that app. The updated Mac [settings](settings), [rules](rules) and [store browser lists](store) show the same [application code](https://github.com/stokaro/viareto/commit/a2555b0356ceb4a3417309e69fa0bf383528deff) in AppKit on macOS 27.3 at 2×. The up and down buttons move the selected row. The [end of the list](settings/macos-browsers-end-light.png) shows where to request profile access.
+
 In the [Slack examples](translation), `slack-apps` shows two test workspaces. In `slack-diagnostics`, Viareto cannot read the list. The pictures show both languages and both appearances on macOS, Windows, GNOME and the Qt shell on Plasma. The test uses no account.
 
 [The installed Plasma application](plasma) was photographed separately with both shell packages installed. These pictures follow a [manual session](../docs/reference/platforms.md#using-the-installed-plasma-application) with two test browsers and include the menu that the panel itself displays. The fixture camera does not replace them.

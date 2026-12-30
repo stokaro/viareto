@@ -318,6 +318,18 @@ done
 iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 ```
 
+### Browser access after a Mac build change
+
+If the switches for Firefox or Chrome turn off when Viareto restarts, first check that only the intended copy runs. A personal build signed the same way on every update can keep a stable identity. An older development build can leave macOS with a requirement tied to that binary.
+
+On macOS 27.3, the relevant Console message from `tccd` says the existing code requirement for `com.stokaro.viareto` and `SystemPolicyAppDataDetailed` failed to match. For that specific problem, quit Viareto and reset just its decisions for other apps’ protected data. You will need to grant any wanted permissions in that category again.
+
+```sh
+tccutil reset SystemPolicyAppDataDetailed com.stokaro.viareto
+```
+
+Open the installed Viareto. In Browsers, choose **Files & Folders…**, click ⓘ beside Viareto and allow only the browsers you use. Click **Done**. Return to Browsers and check that the profiles appear. Reopen Viareto and confirm that the switches stay on. The reset grants no access by itself.
+
 ## Packages for Windows
 
 `cargo xtask package` makes the installer and the archive that [the decision about packages](decisions/windows-packages.md) names, in `target/package/TARGET`, each with its SHA-256 beside it. It needs a .NET runtime for WiX, version 6 or later, and brings WiX and the files of WinUI itself.

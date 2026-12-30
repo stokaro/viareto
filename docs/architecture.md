@@ -198,7 +198,7 @@ The core asks the operating system through traits it defines, and `viareto-syste
 
 | Port | Purpose |
 | --- | --- |
-| Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background). Any other app by its identity or by the file the user chose, and whether it was made from a web page. The apps that take links with a scheme of their own |
+| Browser catalog | Installed browsers, their channels, their profiles with names and pictures, and what each supports (profiles, private window, new window, background). Any other app by its identity or by the file the user chose, and whether it was made from a web page. The apps that take links with a scheme of their own. The permission page for browser profiles or Slack workspaces, opened only at the user's request |
 | Launcher | Start a target with links and options; report a failure and how many links were open before it |
 | Automations | Report a permanent restriction of the edition, run a shortcut or a program as a rule's destination, stop it at its deadline and list the shortcuts |
 | Default-browser registration | Which app gets http links and which one https links, how to become it, and how to give both back to the browsers from before |

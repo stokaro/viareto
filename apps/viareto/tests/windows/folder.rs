@@ -78,7 +78,9 @@ fn choose(bench: &mut Bench, local: &Path, chosen: &Path) -> SelectedPath {
                         assert_eq!(paths.len(), 1);
                         return paths.pop().unwrap();
                     }
-                    Action::Dismissed => panic!("the panel closed without a selection"),
+                    Action::Dismissed | Action::FocusLost => {
+                        panic!("the panel closed without a selection")
+                    }
                     _ => {}
                 }
             }
