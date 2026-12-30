@@ -1865,7 +1865,11 @@ pub fn wait_for_menu(opens: bool) {
         super::on_main(move |_| {
             let _ = send.send(menu::tracking());
         });
-        if receive.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(opens) {
+        // A query queued in the same batch as performClick can be stuck
+        // behind it until the menu closes. Give the nested tracking loop
+        // its own query while keeping the original overall deadline.
+        let remaining = until.saturating_duration_since(Instant::now());
+        if receive.recv_timeout(remaining.min(Duration::from_millis(100))) == Ok(opens) {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
