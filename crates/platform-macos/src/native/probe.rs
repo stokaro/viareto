@@ -336,26 +336,33 @@ impl Probe {
         })
     }
 
-    /// Measure the row when AppKit stretches it to the waiting list's width.
-    pub fn wide_row_offset(&self) -> f64 {
+    /// The buttons, window width and left inset when the stack offers
+    /// the row spare width or the waiting list requires that width.
+    pub fn stretched_row(&self) -> (Vec<[f64; 4]>, f64, f64) {
         let (row, list) = with(|state| {
             let panel = state.picker.as_ref()?;
             let row = panel.choices().view.arrangedSubviews().firstObject()?;
-            Some((row, panel.links()?.view.clone()))
+            Some((row, panel.links().map(|links| links.view.clone())))
         })
-        .expect("a row of browsers above the waiting links");
+        .expect("a row of browsers");
         let root = row.window().unwrap().contentView().unwrap();
-        let fill = row
-            .widthAnchor()
-            .constraintEqualToAnchor(&list.widthAnchor());
+        let fill = if let Some(list) = list {
+            row.widthAnchor()
+                .constraintEqualToAnchor(&list.widthAnchor())
+        } else {
+            let width = row
+                .widthAnchor()
+                .constraintEqualToAnchor(&root.widthAnchor());
+            width.setPriority(objc2_app_kit::NSLayoutPriorityDefaultLow);
+            width
+        };
         fill.setActive(true);
         root.layoutSubtreeIfNeeded();
         let (cells, [width, _]) = self.layout();
-        let left = cells.first().unwrap()[0];
-        let [x, _, w, _] = *cells.last().unwrap();
+        let inset = cells[0][0] - row.convertRect_toView(row.bounds(), None).origin.x;
         fill.setActive(false);
         root.layoutSubtreeIfNeeded();
-        (left + x + w - width) / 2.0
+        (cells, width, inset)
     }
 
     /// The line below the entries, and how many buttons are beside it.

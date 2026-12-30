@@ -11,9 +11,9 @@ use objc2::{MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_se
 use objc2_app_kit::{
     NSAccessibility as _, NSBox, NSBoxType, NSButton, NSColor, NSFocusRingType, NSFont,
     NSImageView, NSLayoutAttribute, NSLayoutConstraint, NSLayoutConstraintOrientation,
-    NSLineBreakMode, NSMenu, NSScrollView, NSStackView, NSStackViewGravity, NSTextAlignment,
-    NSTextField, NSTitlePosition, NSUserInterfaceItemIdentification as _,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSLayoutPriorityDefaultLow, NSLineBreakMode, NSMenu, NSScrollView, NSStackView,
+    NSStackViewGravity, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSSize};
 use viareto_ui_model::{Badge, Icon, Layout, Picker, PickerEntry, Point, Size, Surface};
@@ -186,7 +186,10 @@ impl Choices {
         self.clear();
         for cells in self.cells.chunks(self.in_row) {
             let row = stack(ROW, SPACE, mtm);
-            // A waiting list can stretch the row past the width of the icons.
+            // Prefer the buttons' width to a loose fit. Otherwise a reused
+            // row can keep the last window's inset. A higher priority can
+            // pull the buttons apart above a wider list of waiting links.
+            row.setHuggingPriority_forOrientation(NSLayoutPriorityDefaultLow + 1.0, ACROSS);
             for cell in cells {
                 row.addView_inGravity(&cell.around, NSStackViewGravity::Center);
             }

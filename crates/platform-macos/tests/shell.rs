@@ -606,6 +606,47 @@ mod mac {
         assert_eq!(bench.used()[0].0, "firefox/private");
     }
 
+    fn check_row(cells: &[[f64; 4]], width: f64) {
+        let left = cells[0][0];
+        let [x, _, w, _] = *cells.last().unwrap();
+        let offset = (left + x + w - width) / 2.0;
+        assert!(
+            offset.abs() <= 1.0,
+            "row offset {offset} in {width}: {cells:?}"
+        );
+        let mut gaps = cells
+            .windows(2)
+            .map(|pair| pair[1][0] - (pair[0][0] + pair[0][2]));
+        let first = gaps.next().unwrap();
+        assert!(
+            gaps.all(|gap| (gap - first).abs() <= 1.0),
+            "uneven gaps: {cells:?}"
+        );
+    }
+
+    fn two_browsers_stay_centered_when_the_next_address_is_wider(bench: &mut Bench) {
+        let [first, next] = [
+            "https://docs.example/plan",
+            "https://docs.example/guide/getting-started-with-the-application",
+        ]
+        .map(|address| {
+            bench.picker(|picker| {
+                picker.always = None;
+                picker.link = Some(address.into());
+            });
+            let (cells, [width, _]) = bench.probe.layout();
+            assert_eq!(cells.len(), 2);
+            check_row(&cells, width);
+            let (stretched, panel, inset) = bench.probe.stretched_row();
+            check_row(&stretched, panel);
+            // An inset on the reused buttons can survive the move of the
+            // row itself and shift them a second time on the first frame.
+            assert!(inset.abs() <= 1.0, "extra inset {inset}");
+            width
+        });
+        assert!(next > first, "{first} then {next}");
+    }
+
     fn the_prepared_buttons_serve_the_first_and_later_links(bench: &mut Bench) {
         let Content::Picker(mut picker) = samples::content(Surface::Picker) else {
             unreachable!();
@@ -886,8 +927,9 @@ mod mac {
             picker.entries.truncate(5);
             many(picker, 2);
         });
-        let offset = bench.probe.wide_row_offset();
-        assert!(offset.abs() <= 1.0, "browser row offset {offset}");
+        let (cells, width, inset) = bench.probe.stretched_row();
+        check_row(&cells, width);
+        assert!(inset > 1.0, "waiting list did not stretch the row");
         let (entries, [_, before]) = bench.probe.layout();
         bench.redraw(|picker| {
             many(picker, 3);
@@ -2421,6 +2463,10 @@ mod mac {
             (
                 "the_entries_stand_side_by_side",
                 the_entries_stand_side_by_side,
+            ),
+            (
+                "two_browsers_stay_centered_when_the_next_address_is_wider",
+                two_browsers_stay_centered_when_the_next_address_is_wider,
             ),
             (
                 "the_prepared_buttons_serve_the_first_and_later_links",
