@@ -3,7 +3,7 @@
 //!
 //! AppKit has no such control. It is composed of a borderless `NSPanel` with
 //! a system glass background, an `NSButton` per entry, and an `NSBox` around
-//! each button that marks the one that Return opens. The keys are read by the
+//! each button for the highlight. The keys are read by the
 //! panel, because a button takes the focus from the keyboard only when the
 //! user switched that on for the whole system. A key that belongs to nothing
 //! else goes into the search field, wherever the focus is.
@@ -15,26 +15,25 @@
 //! upper edge and its middle stay, so that a further link moves no entry away
 //! from under the pointer.
 
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use block2::{DynBlock, RcBlock};
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility as _, NSAnimatablePropertyContainer as _, NSAnimationContext,
-    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition, NSColor, NSEvent,
-    NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView, NSGlassEffectViewStyle, NSImage,
-    NSImageSymbolConfiguration, NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSPanel,
-    NSPopUpMenuWindowLevel, NSPopover, NSResponder, NSScreen, NSSearchField, NSSharingService,
-    NSSharingServicePicker, NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity,
-    NSTextAlignment, NSTextField, NSTextInputClient, NSTextView, NSTrackingArea,
-    NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
-    NSWindowStyleMask, NSWorkspace,
+    NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
+    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
+    NSGlassEffectViewStyle, NSImage, NSImageSymbolConfiguration, NSLayoutAttribute,
+    NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder,
+    NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
+    NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
+    NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
+    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
+use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes};
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
 };
@@ -218,9 +217,8 @@ define_class!(
 pub struct Panel {
     pub window: Retained<KeyPanel>,
     pub frame: Option<Frame>,
-    /// Only this dismissal may order the shared window out. A new question
-    /// revokes it even if AppKit is still completing the last animation.
-    fading: Option<Rc<()>>,
+    /// Only the current fade can change the opacity or hide the shared panel.
+    fading: Option<Fade>,
     /// The frame that lost the keyboard, until AppKit settles the new focus.
     lost_key: Option<Serial>,
     /// The share menu may temporarily take the panel's keyboard.
@@ -980,7 +978,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     // The panel is on its way to the display before anything else happens.
     window.displayIfNeeded();
     if appear {
-        fade(&window, 1.0, 0.07, None);
+        fade(&window, 1.0, 0.07);
     }
     if hidden {
         show_code(code, mtm);
@@ -1118,13 +1116,57 @@ fn animate() -> bool {
     !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
-fn fade(window: &KeyPanel, alpha: f64, seconds: f64, done: Option<&DynBlock<dyn Fn()>>) {
-    NSAnimationContext::beginGrouping();
-    let context = NSAnimationContext::currentContext();
-    context.setDuration(seconds);
-    context.setCompletionHandler(done);
-    window.animator().setAlphaValue(alpha);
-    NSAnimationContext::endGrouping();
+struct Fade(CFRetained<CFRunLoopTimer>);
+
+impl Drop for Fade {
+    fn drop(&mut self) {
+        self.0.invalidate();
+    }
+}
+
+fn opacity(window: &KeyPanel, alpha: f64) {
+    window.setAlphaValue(alpha);
+    if alpha == 0.0 {
+        window.orderOut(None);
+    }
+}
+
+/// The window animator can stall even as the main loop processes input.
+/// Use elapsed time so a delayed tick skips straight to the right opacity.
+fn fade(window: &KeyPanel, target: f64, seconds: f64) {
+    let from = window.alphaValue();
+    let start = Instant::now();
+    let tick = RcBlock::new(move |source: *mut CFRunLoopTimer| {
+        let left = (1.0 - start.elapsed().as_secs_f64() / seconds).max(0.0);
+        let current = with(|state| {
+            let panel = state.picker.as_mut()?;
+            if !std::ptr::eq(&*panel.fading.as_ref()?.0, source) {
+                return None;
+            }
+            if left == 0.0 {
+                panel.fading = None;
+            }
+            Some(panel.window.clone())
+        });
+        if let Some(window) = current {
+            opacity(&window, target + (from - target) * left * left);
+        }
+    });
+    // SAFETY: the default allocator is valid. The main loop owns the timer
+    // and calls its block on this thread. The pointer only identifies it.
+    let timer = unsafe { CFRunLoopTimer::with_handler(None, 0.0, 1.0 / 120.0, 0, 0, Some(&tick)) };
+    if let (Some(main), Some(timer)) = (CFRunLoop::main(), timer) {
+        // SAFETY: the modes are a system constant.
+        main.add_timer(Some(&timer), unsafe { kCFRunLoopCommonModes });
+        let fade = Fade(timer);
+        with(|state| {
+            if let Some(panel) = &mut state.picker {
+                panel.fading = Some(fade);
+            }
+        });
+    } else {
+        opacity(window, target);
+    }
 }
 
 pub fn hide(_: MainThreadMarker) {
@@ -1137,19 +1179,16 @@ pub fn hide(_: MainThreadMarker) {
         panel.lost_key = None;
         panel.sharing = None;
         panel.opening = None;
-        panel.fading = animate.then(|| Rc::new(()));
-        Some((
-            panel.window.clone(),
-            panel.fading.as_ref().map(Rc::downgrade),
-        ))
+        panel.fading = None;
+        Some(panel.window.clone())
     });
-    let Some((window, fading)) = closing else {
+    let Some(window) = closing else {
         return;
     };
-    let Some(fading) = fading else {
+    if !animate {
         window.orderOut(None);
         return;
-    };
+    }
     // Give up both kinds of input now. Reorder a key panel as a passive
     // window in this turn of the run loop, before the next display update.
     window.setIgnoresMouseEvents(true);
@@ -1157,13 +1196,7 @@ pub fn hide(_: MainThreadMarker) {
         window.orderOut(None);
         window.orderFrontRegardless();
     }
-    let retiring = window.clone();
-    let done = RcBlock::new(move || {
-        if fading.strong_count() != 0 {
-            retiring.orderOut(None);
-        }
-    });
-    fade(&window, 0.0, 0.12, Some(&done));
+    fade(&window, 0.0, 0.12);
 }
 
 /// The part of the display with the pointer that windows may use.

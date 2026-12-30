@@ -80,7 +80,7 @@ On macOS, a fresh picker starts with no highlighted browser. The pointer sits in
 
 Pointing at a browser, navigating with the keyboard or typing a search highlights a choice. Moving out of the panel clears the highlight. Returning to the same entry restores it. A refresh alone leaves an unmarked panel unmarked. Return still opens the default choice before the first movement and the last keyboard choice after the pointer leaves.
 
-The Mac panel fades in over 70 ms and out over 120 ms. It responds as soon as it appears and releases the keyboard and mouse as soon as it starts closing. An update keeps the panel in place without repeating the effect. A new question can interrupt a fade. Reduce Motion skips both effects.
+The Mac panel fades in over 70 ms and out over 120 ms. It responds as soon as it appears and releases the keyboard and mouse as soon as it starts closing. An update keeps the panel in place without repeating the effect. A new question cancels the previous fade. If the main loop is busy, the panel skips missed frames. Reduce Motion skips both effects.
 
 On Windows, X11 and Wayland with layer-shell, the marked entry opens under the pointer. Where the system does not report the pointer position, the window opens in the middle of the screen.
 

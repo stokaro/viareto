@@ -95,7 +95,7 @@ The [Mac script pictures](../screenshots/script-editor) use the real editor and 
 
 On macOS, `cargo test --locked -p viareto-platform-macos --features probe --test shell -- time-order` measures 20 updates of 32 browser rows and the corresponding destination menu offscreen. The measurement covers the native update on the main thread. It excludes settings storage and the wait between moves. Compare the same build profile and machine load.
 
-`cargo test --locked -p viareto-platform-macos --features probe --test shell -- motion` briefly shows a sample picker with one entry beside the pointer. It reports the gap on each axis in points and samples opacity and mouse handling while the window opens and closes. It leaves the keyboard alone and sends no input.
+`cargo test --locked -p viareto-platform-macos --features probe --test shell -- motion` briefly shows a sample picker with one entry. It reports the distance to the nearest edges in points. A negative value means the pointer is inside that edge. The test samples opacity and mouse handling through both fades. It leaves the keyboard alone and sends no input. The offscreen test `a_late_tick_finishes_the_picker_fade` holds the main loop past each deadline and checks the final state when it resumes.
 
 With `VIARETO_TEST_SCREEN` set, `--test shell` presses real keys, dismisses the menu with clicks on and off the status item, moves the pointer into and out of both kinds of picker and drags a browser one row up and back down. CI uses a dedicated Mac for these checks. Leave it unset on any computer someone is using.
 

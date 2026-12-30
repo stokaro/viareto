@@ -282,6 +282,32 @@ mod mac {
         }
     }
 
+    fn a_late_tick_finishes_the_picker_fade(bench: &mut Bench) {
+        // Keep the main loop busy past the final frame. Other events can
+        // run first, so observe the first change in opacity after the pause.
+        fn miss_frames(bench: &Bench, millis: u64) {
+            let before = bench.probe.picker_appearance().2;
+            std::thread::sleep(Duration::from_millis(millis));
+            let deadline = Instant::now() + Duration::from_millis(300);
+            while bench.probe.picker_appearance().2 == before && Instant::now() < deadline {
+                bench.probe.wait(Duration::from_millis(8));
+            }
+        }
+
+        let screen = Screen::new(Surface::Picker, samples::content(Surface::Picker)).unwrap();
+        bench.probe.dismiss_offscreen();
+        bench.probe.animate_offscreen(true);
+        bench.probe.draw_now(screen.frame());
+        assert_eq!(bench.probe.picker_appearance(), (true, false, 0.5));
+        miss_frames(bench, 100);
+        assert_eq!(bench.probe.picker_appearance(), (true, false, 1.0));
+        bench.probe.dismiss_offscreen();
+        assert!(bench.probe.picker_appearance().1);
+        miss_frames(bench, 150);
+        assert_eq!(bench.probe.picker_appearance(), (false, true, 0.0));
+        bench.probe.animate_offscreen(false);
+    }
+
     fn a_fading_picker_releases_input_and_cannot_hide_a_new_link(bench: &mut Bench) {
         bench.probe.animate_offscreen(true);
         bench.picker(|_| {});
@@ -2697,6 +2723,10 @@ mod mac {
             (
                 "leaving_the_picker_clears_the_mark_until_the_next_choice",
                 leaving_the_picker_clears_the_mark_until_the_next_choice,
+            ),
+            (
+                "a_late_tick_finishes_the_picker_fade",
+                a_late_tick_finishes_the_picker_fade,
             ),
             (
                 "a_fading_picker_releases_input_and_cannot_hide_a_new_link",
