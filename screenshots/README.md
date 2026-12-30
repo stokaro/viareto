@@ -55,6 +55,22 @@ The [store pictures](store) show the test desktop in free mode in English and Ru
 
 The [Windows share pictures](share) show the rule editor and log with the Windows share target available. They use WinUI, a test system and two example addresses, in English and Russian and both appearances. Only the Windows MSIX adds that channel. These pictures do not exercise a share from another application.
 
+### Opening the Mac picker
+
+The pointer starts in the empty margin at a rounded corner. No browser is highlighted. Moving over the second entry highlights it. Moving out of the window clears the highlight and keeps the panel open. The [waiting links](picker/macos-list-light.png) example shows the same initial state with several links.
+
+| Picker | Light | Dark |
+| --- | --- | --- |
+| Mac at rest | [Light](picker/macos-light.png) | [Dark](picker/macos-dark.png) |
+| Mac over a profile | [Light](picker/macos-hover-light.png) | [Dark](picker/macos-hover-dark.png) |
+| Mac after the pointer leaves | [Light](picker/macos-exit-light.png) | [Dark](picker/macos-exit-dark.png) |
+| Windows | [Light](picker/windows-light.png) | [Dark](picker/windows-dark.png) |
+| GNOME | [Light](picker/linux-gnome-light.png) | [Dark](picker/linux-gnome-dark.png) |
+| Plasma with GTK | [Light](picker/linux-kde-light.png) | [Dark](picker/linux-kde-dark.png) |
+| Plasma with Qt | [Light](picker/linux-kde-qt-row-light.png) | [Dark](picker/linux-kde-qt-row-dark.png) |
+
+The Mac pictures use AppKit on macOS 27.3 at 2× with sample data. The [Windows and Linux captures](https://github.com/stokaro/viareto/actions/runs/52815745671) show the unchanged initial selection on those desktops at 1×.
+
 ### A link arrives while another app has the keyboard
 
 The Mac picker starts with no highlight. Moving over a profile highlights just that entry. Moving to Copy clears the profile highlight and tints the Copy symbol. The address and the keyboard hint stay in place.

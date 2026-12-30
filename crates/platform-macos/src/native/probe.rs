@@ -526,16 +526,26 @@ impl Probe {
         ]
     }
 
+    /// Leave room for the sample panel to open below and to the right.
+    pub fn position_before_picker(&self) {
+        assert!(!super::is_hidden());
+        mouse()(CGEventType::MouseMoved, [160.0, 160.0]);
+        self.work(Duration::from_millis(100));
+    }
+
     /// On the dedicated desktop, cross the real tracking area in either
-    /// direction. None returns the pointer to the original click.
+    /// direction. None puts the pointer outside the panel's left edge.
     pub fn move_over_picker(&self, name: Option<&str>) {
         assert!(!super::is_hidden());
         let point = if let Some(name) = name {
             let (window, place) = self.picker_point(name);
             window.convertPointToScreen(place)
         } else {
-            let (x, y) = with(|state| state.picker.as_ref().unwrap().opening().unwrap().pointer);
-            NSPoint::new(x, -y)
+            let frame = with(|state| state.picker.as_ref().unwrap().window.frame());
+            NSPoint::new(
+                frame.origin.x - 24.0,
+                frame.origin.y + frame.size.height / 2.0,
+            )
         };
         let screen = NSScreen::screens(self.mtm)
             .firstObject()

@@ -1467,7 +1467,11 @@ mod mac {
             assert!(bench.probe.is_open());
             assert!(bench.system.opened().is_empty());
             assert!(!bench.probe.click_action(button));
-            assert!(bench.probe.marked().is_some());
+            assert_eq!(
+                bench.probe.marked(),
+                None,
+                "editing did not choose a browser"
+            );
         }
         for shortcut in [false, true] {
             bench.system.clipboard.borrow_mut().take();

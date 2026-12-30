@@ -8,8 +8,8 @@
 //! user switched that on for the whole system. A key that belongs to nothing
 //! else goes into the search field, wherever the focus is.
 //!
-//! The panel opens with a corner beside the pointer. Even on a crowded
-//! screen, another click in place chooses nothing.
+//! The panel opens unmarked with the pointer in an empty corner. Even on
+//! a crowded screen, another click in place chooses nothing.
 //!
 //! Several links are a list below the entries. While the panel is open its
 //! upper edge and its middle stay, so that a further link moves no entry away
@@ -229,7 +229,7 @@ pub struct Panel {
     opening: Option<Opening>,
     /// The user has moved the pointer since then.
     has_moved: bool,
-    /// Leaving the panel clears the mark but keeps the position for the keys.
+    /// An opening or a pointer exit leaves the keyboard choice unpainted.
     mark_hidden: bool,
     /// A temporary mark while another window has the keyboard. It never
     /// changes the entry for Return or the first responder.
@@ -344,7 +344,7 @@ impl Panel {
             sharing: None,
             opening: None,
             has_moved: false,
-            mark_hidden: false,
+            mark_hidden: true,
             hovered: None,
             focus: Spot::Entry(0),
             home: 0,
@@ -898,7 +898,12 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         panel.fading = None;
         window.setIgnoresMouseEvents(false);
         panel.has_moved = false;
-        panel.mark_hidden = false;
+        // A default for Return is not a hover. Only a search in progress
+        // already has a choice the user has made.
+        panel.mark_hidden = picker
+            .filter
+            .as_ref()
+            .is_none_or(|filter| filter.text.is_empty());
         panel.waits = None;
         // A new list starts at its top.
         if let Some(links) = panel.links.take() {

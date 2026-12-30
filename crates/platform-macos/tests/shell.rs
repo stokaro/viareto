@@ -209,6 +209,8 @@ mod mac {
     fn the_pointer_marks_an_entry(bench: &mut Bench) {
         bench.picker(|_| {});
         let marked = |bench: &Bench| bench.probe.marked().expect("an entry has the mark");
+        assert_eq!(bench.probe.marked(), None);
+        bench.probe.point_at("Firefox");
         assert_eq!(marked(bench), "Firefox");
         bench.probe.point_at("Chrome, profile Work");
         assert_eq!(marked(bench), "Chrome, profile Work");
@@ -224,6 +226,33 @@ mod mac {
         bench.probe.point_at("Chrome, profile Work");
         assert_eq!(marked(bench), "Chrome, profile Work");
         assert_eq!(bench.focus(), "filter");
+    }
+
+    fn the_picker_opens_unmarked_and_waits_for_a_choice(bench: &mut Bench) {
+        for layout in [
+            viareto_ui_model::Layout::Row,
+            viareto_ui_model::Layout::List,
+        ] {
+            for count in [1, 2] {
+                bench.picker(|picker| {
+                    picker.layout = layout;
+                    picker.entries.truncate(count);
+                });
+                assert_eq!(bench.probe.marked(), None);
+                assert!(bench.probe.ignores_click(0.0));
+                bench.redraw(|picker| {
+                    picker.note = Some((viareto_ui_model::Tone::Plain, "Updated".into()))
+                });
+                assert_eq!(bench.probe.marked(), None);
+                assert!(bench.key(RIGHT, "\u{f703}", &[]).is_empty());
+                let expected = if count == 1 {
+                    "Firefox"
+                } else {
+                    "Chrome, profile Work"
+                };
+                assert_eq!(bench.probe.marked().as_deref(), Some(expected));
+            }
+        }
     }
 
     fn leaving_the_picker_clears_the_mark_until_the_next_choice(bench: &mut Bench) {
@@ -318,7 +347,7 @@ mod mac {
             // Hovering over a profile did not select it for the keyboard.
             bench.probe.point_at("Chrome, profile Work");
             bench.redraw(|picker| picker.quiet = None);
-            assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+            assert_eq!(bench.probe.marked(), None);
             assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
         }
     }
@@ -530,7 +559,7 @@ mod mac {
         });
         let line = bench.probe.link().unwrap();
         assert!(line.ends_with("id=21f "), "{line}");
-        assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+        assert_eq!(bench.probe.marked(), None);
         assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
 
         // The arrows go through the text, and up and down out of it.
@@ -925,7 +954,7 @@ mod mac {
         assert_eq!(bench.probe.marked(), None);
         bench.redraw(|picker| picker.quiet = None);
         assert_eq!(Some(&*bench.probe.line().0), sample.link_text());
-        assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+        assert_eq!(bench.probe.marked(), None);
     }
 
     fn a_further_link_replaces_no_control(bench: &mut Bench) {
@@ -2273,10 +2302,18 @@ mod mac {
 
     fn leaving_the_visible_panel_removes_the_highlight(bench: &mut Bench) {
         for quiet in [false, true] {
+            bench.probe.position_before_picker();
             bench.picker(|picker| picker.quiet = quiet.then(|| "Click for keys".into()));
             let [x, y] = bench.probe.picker_clearance();
-            assert!(x.max(y) >= 11.0, "picker covers the pointer: {x}, {y}");
+            for gap in [x, y] {
+                assert!(
+                    (-6.5..=-5.5).contains(&gap),
+                    "expected an empty corner: {x}, {y}"
+                );
+            }
             bench.probe.work(Duration::from_millis(300));
+            assert_eq!(bench.probe.marked(), None);
+            assert!(bench.probe.ignores_click(0.0));
             let name = "Chrome, profile Work";
             bench.probe.move_over_picker(Some(name));
             assert_eq!(bench.probe.marked().as_deref(), Some(name));
@@ -2653,6 +2690,10 @@ mod mac {
                 pointing_at_an_action_does_not_press_it,
             ),
             ("the_pointer_marks_an_entry", the_pointer_marks_an_entry),
+            (
+                "the_picker_opens_unmarked_and_waits_for_a_choice",
+                the_picker_opens_unmarked_and_waits_for_a_choice,
+            ),
             (
                 "leaving_the_picker_clears_the_mark_until_the_next_choice",
                 leaving_the_picker_clears_the_mark_until_the_next_choice,
