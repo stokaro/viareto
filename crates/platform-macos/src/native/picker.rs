@@ -22,9 +22,9 @@ use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
-    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSLayoutAttribute,
-    NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder,
-    NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
+    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSImageSymbolConfiguration,
+    NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel,
+    NSPopover, NSResponder, NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
     NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
     NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
     NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
@@ -156,7 +156,17 @@ define_class!(
         /// the pointer then.
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
-            pointed(event.locationInWindow());
+            pointed(Some(event.locationInWindow()));
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, event: &NSEvent) {
+            pointed(Some(event.locationInWindow()));
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _: &NSEvent) {
+            pointed(None);
         }
 
         #[unsafe(method(chooseEntry:))]
@@ -214,6 +224,9 @@ pub struct Panel {
     opening: Option<Opening>,
     /// The user has moved the pointer since then.
     has_moved: bool,
+    /// A temporary mark while another window has the keyboard. It never
+    /// changes the entry for Return or the first responder.
+    hovered: Option<usize>,
     focus: Spot,
     /// The entry that Return chooses.
     home: usize,
@@ -325,6 +338,7 @@ impl Panel {
             sharing: None,
             opening: None,
             has_moved: false,
+            hovered: None,
             focus: Spot::Entry(0),
             home: 0,
             waits: None,
@@ -354,6 +368,33 @@ impl Panel {
     fn quiet(&self) -> Option<&str> {
         let quiet = self.picker()?.quiet.as_deref()?;
         (!self.window.isKeyWindow()).then_some(quiet)
+    }
+
+    fn buttons(&self) -> impl Iterator<Item = &Retained<NSButton>> {
+        self.foot
+            .actions
+            .iter()
+            .chain(self.links.iter().flat_map(Links::buttons))
+    }
+
+    /// Tint the symbol and use AppKit's own button highlight.
+    fn highlight_buttons(&self, at: Option<NSPoint>) {
+        for button in self.buttons() {
+            let over = at.is_some_and(|point| contains(button, point) && button.isEnabled());
+            if button.isHighlighted() != over {
+                button.highlight(over);
+            }
+            // AppKit clears the highlight after a click. The symbol can
+            // still be tinted when the pointer leaves the button.
+            if button.image().is_some() && button.symbolConfiguration().is_some() != over {
+                let tint = over.then(|| {
+                    NSImageSymbolConfiguration::configurationWithHierarchicalColor(
+                        &NSColor::controlAccentColor(),
+                    )
+                });
+                button.setSymbolConfiguration(tint.as_deref());
+            }
+        }
     }
 
     /// What the user has typed. It can be newer than the entries.
@@ -413,6 +454,8 @@ impl Panel {
     /// screen. Nothing hears of it, because there is no question in this
     /// moment.
     fn fill(&mut self, picker: &Picker, old: Option<&Picker>, area: Area, mtm: MainThreadMarker) {
+        self.hovered = None;
+        self.highlight_buttons(None);
         self.window.setTitle(&text(&picker.label));
         self.window
             .setAccessibilityLabel(Some(&text(&picker.label)));
@@ -714,7 +757,7 @@ impl Panel {
     }
 
     pub fn action(&self, key: &str) -> Option<Retained<NSButton>> {
-        let mut actions = self.foot.actions.iter();
+        let mut actions = self.buttons();
         let is = |button: &&Retained<NSButton>| {
             button.identifier().is_some_and(|it| it.to_string() == key)
         };
@@ -831,6 +874,11 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         press(SURFACE, key.as_str(), held);
     }
 
+    // Even a link that leaves the keyboard alone can bring the URL
+    // handler's other windows forward.
+    if comes_forward {
+        super::window::put_settings_away();
+    }
     #[cfg(feature = "probe")]
     if with(|state| state.hidden) {
         window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0));
@@ -844,9 +892,6 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         window.displayIfNeeded();
         show_code(code, mtm);
         return;
-    }
-    if !is_quiet && before.is_none() {
-        super::window::put_settings_away();
     }
     window.orderFrontRegardless();
     if !is_quiet {
@@ -933,19 +978,36 @@ pub fn is_second_click(at: NSPoint) -> bool {
     .unwrap_or_default()
 }
 
-/// The pointer is at this place of the panel. As in a menu, the entry below it
-/// becomes the one that Return opens, but only when the user has moved it
-/// there.
-fn pointed(at: NSPoint) {
+/// Hit testing uses window coordinates in both picker layouts.
+pub(super) fn contains(view: &NSView, place: NSPoint) -> bool {
+    let area = view.convertRect_toView(view.bounds(), None);
+    let (x, y) = (place.x - area.origin.x, place.y - area.origin.y);
+    (0.0..area.size.width).contains(&x) && (0.0..area.size.height).contains(&y)
+}
+
+/// Hover is temporary in a quiet panel. With the keyboard, the mark
+/// follows the pointer like a menu and stays when the pointer leaves.
+fn pointed(at: Option<NSPoint>) {
     let is_new = with(|state| {
         let panel = state.picker.as_mut()?;
         panel.frame.as_ref()?;
-        let on_screen = point(panel.window.convertPointToScreen(at));
-        panel.has_moved |= !panel.opening?.is_at_rest(on_screen);
-        if !panel.has_moved || panel.quiet().is_some() {
+        if let Some(at) = at {
+            let on_screen = point(panel.window.convertPointToScreen(at));
+            panel.has_moved |= !panel.opening?.is_at_rest(on_screen);
+            if !panel.has_moved {
+                return None;
+            }
+        }
+        panel.highlight_buttons(at);
+        let entry = at.and_then(|point| panel.choices.at(point));
+        if panel.quiet().is_some() {
+            if panel.hovered != entry {
+                panel.hovered = entry;
+                panel.choices.mark(entry);
+            }
             return None;
         }
-        let entry = panel.choices.at(at)?;
+        let entry = entry?;
         // A field and a check box keep the keyboard.
         if matches!(panel.focused(), Spot::Entry(_)) {
             panel.focus = Spot::Entry(entry);
@@ -1064,6 +1126,7 @@ fn whole(
             NSTrackingArea::alloc(),
             NSRect::ZERO,
             NSTrackingAreaOptions::MouseMoved
+                | NSTrackingAreaOptions::MouseEnteredAndExited
                 | NSTrackingAreaOptions::ActiveAlways
                 | NSTrackingAreaOptions::InVisibleRect,
             Some(window),

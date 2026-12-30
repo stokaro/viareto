@@ -323,7 +323,7 @@ impl Probe {
         with(|state| state.picker.as_ref()?.shown_code())
     }
 
-    /// The label of the entry that the picker marks as the one for Return.
+    /// The label of the entry with the visible mark.
     pub fn marked(&self) -> Option<String> {
         with(|state| state.picker.as_ref()?.choices().marked())
     }
@@ -356,17 +356,15 @@ impl Probe {
         }
     }
 
-    /// Moves the pointer to the middle of an entry, as far as the picker
-    /// knows.
+    /// Moves the pointer to the middle of an entry or a link action, as
+    /// far as the picker knows.
     pub fn point_at(&self, name: &str) {
         let found = with(|state| {
             let panel = state.picker.as_ref()?;
-            let button = panel.choices().named(name)?;
+            let button = panel.choices().named(name).or_else(|| panel.action(name))?;
             Some((panel.window.clone(), button))
         });
-        let Some((window, button)) = found else {
-            return;
-        };
+        let (window, button) = found.expect("the picker has this control");
         let area = button.convertRect_toView(button.bounds(), None);
         let place = NSPoint::new(
             area.origin.x + area.size.width / 2.0,
@@ -386,6 +384,29 @@ impl Probe {
         if let Some(event) = event {
             window.mouseMoved(&event);
         }
+    }
+
+    /// A fast movement can leave the panel without crossing its margin.
+    pub fn leave_picker(&self) {
+        let window = with(|state| state.picker.as_ref().unwrap().window.clone());
+        // SAFETY: this test supplies no user data with the tracking event.
+        let event = unsafe {
+            NSEvent::enterExitEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_trackingNumber_userData(
+                NSEventType::MouseExited, NSPoint::new(-1.0, -1.0),
+                NSEventModifierFlags::empty(), 0.0, window.windowNumber(), None, 0, 0, null_mut(),
+            )
+        };
+        window.mouseExited(&event.expect("a pointer exit"));
+    }
+
+    pub fn highlighted_action(&self, key: &str) -> bool {
+        let button =
+            with(|state| state.picker.as_ref()?.action(key)).expect("the picker has this action");
+        button.isHighlighted() || button.symbolConfiguration().is_some()
+    }
+
+    pub fn picker_has_keyboard(&self) -> bool {
+        with(|state| state.picker.as_ref().unwrap().window.isKeyWindow())
     }
 
     /// Whether a click that is this far from where the pointer was when the
@@ -438,6 +459,15 @@ impl Probe {
     pub fn window_visible(&self, surface: Surface) -> bool {
         self.window(surface)
             .is_some_and(|window| window.isVisible())
+    }
+
+    /// Let AppKit order a real window behind an offscreen picker without
+    /// taking the keyboard from the person running the tests.
+    pub fn show_offscreen(&self, surface: Surface) {
+        assert!(super::is_hidden());
+        let window = self.window(surface).expect("a window of the shell");
+        window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0));
+        window.orderFrontRegardless();
     }
 
     fn window(&self, surface: Surface) -> Option<Retained<NSWindow>> {

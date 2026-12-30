@@ -320,6 +320,31 @@ fn discarded_links_open_nowhere_and_are_not_in_the_history() {
 }
 
 #[test]
+fn reopening_the_mac_app_during_a_question_keeps_settings_away() {
+    for clicked in [false, true] {
+        let mut bench = Bench::asking();
+        bench.signal(Signal::Arrived(Arrived {
+            links: vec![A.to_owned()],
+            clicked,
+            ..Arrived::default()
+        }));
+        bench.signal(Signal::Reopened);
+        assert!(bench.options.is_none());
+        assert_eq!(bench.picker().quiet.is_none(), clicked);
+        assert_eq!(bench.picker().link.as_deref(), Some(A));
+        assert!(bench.opened().is_empty());
+
+        // The Settings command itself must still work.
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        assert!(bench.options.is_some());
+        bench.act(Surface::Settings, Action::Dismissed);
+        bench.escape();
+        bench.signal(Signal::Reopened);
+        assert!(bench.options.is_some());
+    }
+}
+
+#[test]
 fn a_program_does_not_take_the_keyboard_again() {
     let mut bench = Bench::asking();
     let shown = |bench: &mut Bench, clicked| {

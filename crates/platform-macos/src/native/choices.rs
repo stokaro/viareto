@@ -18,7 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSSize};
 use viareto_ui_model::{Layout, Picker, PickerEntry, Point, Size, Surface};
 
-use super::picker::{KeyPanel, fix_width, pin, small, stack};
+use super::picker::{KeyPanel, contains, fix_width, pin, small, stack};
 use super::{form, images, menu, text, with};
 
 const ROW: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Horizontal;
@@ -239,8 +239,7 @@ impl Choices {
         }
     }
 
-    /// Marks the entry that Return opens, and shows it when it is scrolled
-    /// out of view.
+    /// Marks an entry without moving the list or the keyboard.
     pub fn mark(&self, home: Option<usize>) {
         for (at, cell) in self.cells.iter().enumerate() {
             cell.mark(home == Some(at));
@@ -273,17 +272,14 @@ impl Choices {
 
     /// The entry at a place in the panel.
     pub fn at(&self, place: NSPoint) -> Option<usize> {
-        let has = |view: &NSView| {
-            let area = view.convertRect_toView(view.bounds(), None);
-            let (x, y) = (place.x - area.origin.x, place.y - area.origin.y);
-            (0.0..area.size.width).contains(&x) && (0.0..area.size.height).contains(&y)
-        };
         // An entry that is scrolled out of view is not there.
         let list = self.list.as_ref().map(|list| list.scroll.contentView());
-        if list.is_some_and(|clip| !has(&clip)) {
+        if list.is_some_and(|clip| !contains(&clip, place)) {
             return None;
         }
-        self.cells.iter().position(|cell| has(&cell.around))
+        self.cells
+            .iter()
+            .position(|cell| cell.button.isEnabled() && contains(&cell.around, place))
     }
 }
 

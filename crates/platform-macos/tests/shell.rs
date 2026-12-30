@@ -205,6 +205,103 @@ mod mac {
         assert_eq!(bench.focus(), "filter");
     }
 
+    fn a_quiet_picker_follows_only_the_pointer(bench: &mut Bench) {
+        let hint = "Click here to use the keys";
+        for layout in [
+            viareto_ui_model::Layout::Row,
+            viareto_ui_model::Layout::List,
+        ] {
+            bench.picker(|picker| {
+                picker.quiet = Some(hint.into());
+                picker.layout = layout;
+            });
+            let holder = bench.probe.holder(Surface::Picker);
+            assert_eq!(bench.probe.marked(), None);
+            for name in ["Firefox", "Chrome, profile Work"] {
+                bench.probe.point_at(name);
+                assert_eq!(bench.probe.marked().as_deref(), Some(name));
+                assert!(!bench.probe.picker_has_keyboard());
+                assert_eq!(bench.probe.holder(Surface::Picker), holder);
+                assert_eq!(bench.probe.line().0, hint);
+            }
+            bench.probe.leave_picker();
+            assert_eq!(bench.probe.marked(), None);
+            bench.probe.point_at("Chrome, profile Work");
+            bench.probe.point_at("copy");
+            assert_eq!(bench.probe.marked(), None);
+            assert!(bench.used().is_empty());
+            // Hovering over a profile did not select it for the keyboard.
+            bench.probe.point_at("Chrome, profile Work");
+            bench.redraw(|picker| picker.quiet = None);
+            assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+            assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+        }
+    }
+
+    fn pointing_at_an_action_does_not_press_it(bench: &mut Bench) {
+        let actions = ["edit-link", "code", "copy", "share"];
+        for quiet in [true, false] {
+            bench.picker(|picker| picker.quiet = quiet.then(|| "Click for keys".into()));
+            let holder = bench.probe.holder(Surface::Picker);
+            let marked = bench.probe.marked();
+            for name in actions {
+                bench.probe.point_at(name);
+                for other in actions {
+                    assert_eq!(
+                        bench.probe.highlighted_action(other),
+                        other == name,
+                        "{other}"
+                    );
+                }
+                assert_eq!(bench.probe.marked(), marked);
+                assert_eq!(bench.probe.holder(Surface::Picker), holder);
+                assert!(!bench.probe.picker_has_keyboard());
+            }
+            bench.probe.leave_picker();
+            assert!(!bench.probe.highlighted_action("share"));
+            bench.probe.point_at("copy");
+            bench.probe.point_at("Firefox");
+            assert!(!bench.probe.highlighted_action("copy"));
+            bench.redraw(|picker| picker.actions[0].button.enabled = false);
+            bench.probe.point_at("edit-link");
+            assert!(!bench.probe.highlighted_action("edit-link"));
+            assert!(bench.used().is_empty());
+            bench.probe.point_at("copy");
+            assert!(bench.probe.click_action("copy"));
+            assert_eq!(bench.used(), pressed("copy", &[]));
+            bench.probe.leave_picker();
+            assert!(!bench.probe.highlighted_action("copy"));
+        }
+
+        bench.picker(|picker| *picker = samples::waiting());
+        bench.probe.point_at("each");
+        assert!(bench.probe.highlighted_action("each"));
+        bench.probe.point_at("discard");
+        assert!(!bench.probe.highlighted_action("each"));
+        assert!(bench.probe.highlighted_action("discard"));
+        assert!(bench.used().is_empty());
+        bench.redraw(|picker| {
+            picker.waiting.as_mut().unwrap().buttons[1].enabled = false;
+        });
+        assert!(!bench.probe.highlighted_action("discard"));
+    }
+
+    fn a_background_link_puts_settings_away(bench: &mut Bench) {
+        bench.show(SETTINGS, samples::content(SETTINGS));
+        bench.probe.show_offscreen(SETTINGS);
+        assert!(bench.probe.window_visible(SETTINGS));
+        bench.picker(|picker| picker.quiet = Some("Click for keys".into()));
+        assert!(bench.probe.is_open());
+        assert!(!bench.probe.picker_has_keyboard());
+        assert!(!bench.probe.window_visible(SETTINGS));
+        // Settings is still available, with the same controls.
+        bench.probe.show_offscreen(SETTINGS);
+        assert!(bench.probe.window_visible(SETTINGS));
+        MacShell.hide(Surface::Picker);
+        MacShell.hide(SETTINGS);
+        bench.wait();
+    }
+
     fn a_double_click_on_a_link_chooses_nothing(bench: &mut Bench) {
         // On a busy machine a window can take longer than a double click.
         let opens_in_time = |bench: &mut Bench| {
@@ -1615,6 +1712,23 @@ mod mac {
         MacShell.show(settings.frame());
         bench.wait();
         assert!(bench.probe.window_visible(SETTINGS));
+        bench.picker(|picker| picker.quiet = Some("Click for keys".into()));
+        assert!(!bench.probe.window_visible(SETTINGS));
+        assert!(!bench.probe.picker_has_keyboard());
+        bench.probe.point_at("Chrome, profile Work");
+        assert_eq!(
+            bench.probe.marked().as_deref(),
+            Some("Chrome, profile Work")
+        );
+        bench.probe.point_at("copy");
+        assert!(bench.probe.highlighted_action("copy"));
+        assert_eq!(bench.probe.marked(), None);
+        assert!(!bench.probe.picker_has_keyboard());
+        assert!(bench.used().is_empty());
+        MacShell.hide(Surface::Picker);
+        MacShell.show(settings.frame());
+        bench.wait();
+        assert!(bench.probe.window_visible(SETTINGS));
         bench.picker(|_| {});
         assert!(!bench.probe.window_visible(SETTINGS));
         assert!(bench.probe.is_open());
@@ -1730,7 +1844,16 @@ mod mac {
                 println!("{}", file.display());
             }
         }
-        for part in ["", "quiet-", "names-", "found-", "edit-", "no-link-"] {
+        for part in [
+            "",
+            "quiet-",
+            "quiet-hover-",
+            "quiet-copy-",
+            "names-",
+            "found-",
+            "edit-",
+            "no-link-",
+        ] {
             bench.picker(|picker| match part {
                 "edit-" | "no-link-" => {
                     let problem = (part == "no-link-").then_some("Begin with https://");
@@ -1755,6 +1878,11 @@ mod mac {
                     }
                 }
             });
+            match part {
+                "quiet-hover-" => bench.probe.point_at("Preview"),
+                "quiet-copy-" => bench.probe.point_at("copy"),
+                _ => {}
+            }
             for (look, dark) in [("light", false), ("dark", true)] {
                 let file = folder.join(format!("picker/macos-{part}{look}.png"));
                 bench
@@ -1860,6 +1988,18 @@ mod mac {
             ),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
             ("a_quiet_picker_says_so", a_quiet_picker_says_so),
+            (
+                "a_background_link_puts_settings_away",
+                a_background_link_puts_settings_away,
+            ),
+            (
+                "a_quiet_picker_follows_only_the_pointer",
+                a_quiet_picker_follows_only_the_pointer,
+            ),
+            (
+                "pointing_at_an_action_does_not_press_it",
+                pointing_at_an_action_does_not_press_it,
+            ),
             ("the_pointer_marks_an_entry", the_pointer_marks_an_entry),
             (
                 "a_double_click_on_a_link_chooses_nothing",

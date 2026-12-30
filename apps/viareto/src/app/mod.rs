@@ -543,6 +543,9 @@ impl<S: Store> App<S> {
             Signal::Reopened if !self.has_tray && self.reminds() => {
                 self.show_waiting();
             }
+            // A Mac URL handler can be reopened while the picker is up.
+            // Keep the question alone. The Settings command is explicit.
+            Signal::Reopened if self.platform == Platform::Macos && self.asked.is_some() => {}
             Signal::Reopened => self.open_options(),
             Signal::Used(event) => self.used(&event, keys),
             // The ports of the system have it already.
