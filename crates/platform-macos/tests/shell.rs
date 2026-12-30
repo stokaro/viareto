@@ -22,7 +22,7 @@ mod mac {
 
     use viareto_platform_macos::MacShell;
     use viareto_platform_macos::probe::{
-        Handed, Probe, click_status, holds_modifiers, may_press, press_for_real,
+        Handed, Probe, click_status, drag_for_real, holds_modifiers, may_press, press_for_real,
     };
     use viareto_ui_model::{
         Action, Button, ButtonRole, Change, Command, Content, Control, Dialog, Entry, Event, Form,
@@ -1828,6 +1828,46 @@ mod mac {
         std::thread::sleep(Duration::from_millis(600));
     }
 
+    fn short_drags_reorder_visible_browsers(bench: &mut Bench) {
+        bench.settings("browsers", many_browsers);
+        bench.probe.work(Duration::from_millis(400));
+        let [first, end, _] = bench.probe.in_view(SETTINGS, "shown", Some(21));
+        assert!(first > 0 && end >= first + 4, "visible rows {first}..{end}");
+        let middle = first.midpoint(end);
+        let top = bench.probe.list_top(SETTINGS, "shown");
+        let key = |number| viareto_ui_model::Key::new(format!("shown/{number}"));
+        let upper = middle - 1;
+        bench.changes();
+        for (from, to, before) in [(middle, upper, upper), (upper, middle, middle + 1)] {
+            let points = bench.probe.drag_points(SETTINGS, "shown", [from, to]);
+            while_it_works(bench, move || drag_for_real(points));
+            let mut changes = bench.changes();
+            changes.retain(|(_, change)| !matches!(change, Change::Selected(_)));
+            assert_eq!(
+                changes,
+                change(
+                    "shown",
+                    Change::Moved {
+                        item: key(middle),
+                        before: Some(key(before)),
+                    }
+                ),
+                "drag {from} to {to} at {points:?}"
+            );
+            bench.update(
+                |form| {
+                    let list = items(form, "shown");
+                    list.items.swap(from, to);
+                    list.selected = vec![key(middle)];
+                },
+                None,
+            );
+            assert!((top - bench.probe.list_top(SETTINGS, "shown")).abs() < 1.0);
+        }
+        MacShell.hide(SETTINGS);
+        bench.wait();
+    }
+
     fn clicks_close_the_status_menu_without_a_command(bench: &mut Bench) {
         let surface = Surface::TrayMenu;
         MacShell.listen(&[]);
@@ -2371,6 +2411,10 @@ mod mac {
             (
                 "clicks_close_the_status_menu_without_a_command",
                 clicks_close_the_status_menu_without_a_command as fn(&mut Bench),
+            ),
+            (
+                "short_drags_reorder_visible_browsers",
+                short_drags_reorder_visible_browsers,
             ),
             (
                 "real_keys_open_and_close_the_menu",

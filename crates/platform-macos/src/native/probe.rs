@@ -24,7 +24,8 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
-    CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey, CGWindowListOption,
+    CGEventType, CGMouseButton, CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey,
+    CGWindowListOption,
 };
 use objc2_foundation::{
     NSArray, NSData, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange,
@@ -1012,6 +1013,29 @@ impl Probe {
         self.view(surface, key)?.downcast().ok()
     }
 
+    /// Points in the text column of two visible rows, in screen coordinates.
+    /// Only the dedicated desktop tests use the real pointer.
+    pub fn drag_points(&self, surface: Surface, key: &str, rows: [usize; 2]) -> [[f64; 2]; 2] {
+        assert!(!super::is_hidden());
+        let table = self.table(surface, key).expect("a table");
+        let window = table.window().expect("a settings window");
+        let display = NSScreen::screens(self.mtm)
+            .firstObject()
+            .expect("a display");
+        let height = display.frame().size.height;
+        let visible = table.visibleRect();
+        rows.map(|row| {
+            let line = table.rectOfRow(row.cast_signed());
+            let point = NSPoint::new(line.min().x + 80.0, line.mid().y);
+            assert!(
+                point.y >= visible.min().y && point.y < visible.max().y,
+                "row {row} at {point:?} outside {visible:?}"
+            );
+            let screen = window.convertPointToScreen(table.convertPoint_toView(point, None));
+            [screen.x, height - screen.y]
+        })
+    }
+
     /// Drags a line onto another line of the same list.
     pub fn drag(&self, surface: Surface, key: &str, from: isize, to: isize) -> bool {
         self.view(surface, key)
@@ -1629,19 +1653,11 @@ pub fn may_press() -> bool {
     objc2_core_graphics::CGPreflightPostEventAccess()
 }
 
-/// Runs only on the dedicated display used for real keyboard tests. Wait
-/// for AppKit's delegate at both ends, including inside the tracking loop.
-pub fn click_status(point: [f64; 2], opens: bool) {
-    use objc2_core_graphics::{CGEventType, CGMouseButton};
-    use std::sync::mpsc;
-
+/// Post a sequence of pointer events from one source on a dedicated display.
+fn mouse() -> impl Fn(CGEventType, [f64; 2]) {
     assert!(std::env::var_os("VIARETO_TEST_SCREEN").is_some());
     let source = CGEventSource::new(CGEventSourceStateID::Private);
-    for kind in [
-        CGEventType::MouseMoved,
-        CGEventType::LeftMouseDown,
-        CGEventType::LeftMouseUp,
-    ] {
+    move |kind, point| {
         let event = CGEvent::new_mouse_event(
             source.as_deref(),
             kind,
@@ -1652,6 +1668,30 @@ pub fn click_status(point: [f64; 2], opens: bool) {
         CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
         std::thread::sleep(Duration::from_millis(40));
     }
+}
+
+/// Drive a short vertical drag on the same disposable desktop as the
+/// keyboard tests. Give AppKit intermediate events to start its drag session.
+pub fn drag_for_real([start, end]: [[f64; 2]; 2]) {
+    let send = mouse();
+    send(CGEventType::MouseMoved, start);
+    send(CGEventType::LeftMouseDown, start);
+    for step in 1..=12 {
+        let y = start[1] + (end[1] - start[1]) * f64::from(step) / 12.0;
+        send(CGEventType::LeftMouseDragged, [start[0], y]);
+    }
+    send(CGEventType::LeftMouseUp, end);
+}
+
+/// Runs only on the dedicated display used for real keyboard tests. Wait
+/// for AppKit's delegate at both ends, including inside the tracking loop.
+pub fn click_status(point: [f64; 2], opens: bool) {
+    use std::sync::mpsc;
+
+    let send = mouse();
+    send(CGEventType::MouseMoved, point);
+    send(CGEventType::LeftMouseDown, point);
+    send(CGEventType::LeftMouseUp, point);
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until {
         let (send, receive) = mpsc::channel();
