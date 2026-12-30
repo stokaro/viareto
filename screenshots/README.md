@@ -10,7 +10,7 @@ cargo xtask gui-capture
 
 The command writes to `target/gui-capture`, with the folders and names of this one:
 
-- **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. If the window comes back transparent the test waits for up to three more frames of the same appearance. After four unsuccessful attempts it names the missing picture. Retry in an active desktop session. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
+- **macOS.** The windows are photographed where the user does not see them, so it is safe on a Mac that somebody uses. The test exports PNG files in sRGB. If AppKit returns a solid outline for the glass picker, the test asks WindowServer for that window alone. If the picture is empty, the test waits for up to three more frames of the same appearance. After four unsuccessful attempts it names the missing picture. Retry in an active desktop session. The menu needs the screen, and is only there with `VIARETO_TEST_SCREEN` set.
 - **Windows.** The windows are on the screen and take the keyboard, so it needs `VIARETO_TEST_SCREEN`, on a machine that nobody uses. They have the colors that the user chose for apps. Run it once with the light and once with the dark ones.
 - **Linux.** The windows are drawn by GNOME on Fedora 45 and by KDE Plasma on Ubuntu 26.04, in new containers. It needs `docker` and what the build needs. The pictures show the whole desktop. On Plasma, `linux-kde-qt` marks the windows drawn by the Qt test program in Breeze, including the picker, the two editors, dialogs, waiting links, History, the log and the menu opened by a shortcut. The test also reads the panel menu over D-Bus. In `at-pointer` and `beside-pointer`, the pointer is at (570, 430) in a 1400 × 1000 desktop. The camera leaves out the cursor. The test checks the position and focus of the window itself. The `x11-pointer` and `x11-quiet` pictures show the same Qt picker with its pointer on an isolated Xvfb display with Openbox, running alongside the Plasma session. The `x11` and `x11-edge` menu pictures show the shortcut menu near opposite corners on that display. In `restored`, Settings has its normal size again after being maximized, closed and reopened. The Plasma build of the application test draws the translated windows and the long and right-to-left examples. `linux-kde` without `qt` still shows the GTK application.
 
@@ -34,7 +34,7 @@ The [browser profile notices](profiles) use the application's Browsers page with
 | Plasma with GTK | [Light](profiles/linux-kde-profiles-en-light.png) · [Dark](profiles/linux-kde-profiles-en-dark.png) | [Light](profiles/linux-kde-profiles-ru-light.png) · [Dark](profiles/linux-kde-profiles-ru-dark.png) |
 | Plasma with Qt | [Light](profiles/linux-kde-qt-profiles-en-light.png) · [Dark](profiles/linux-kde-qt-profiles-en-dark.png) | [Light](profiles/linux-kde-qt-profiles-ru-light.png) · [Dark](profiles/linux-kde-qt-profiles-ru-dark.png) |
 
-The [capture run](https://github.com/stokaro/viareto/actions/runs/52643786234) produced the 20 examples above at 1×. The Mac fixture on macOS 26.7.3 uses the permission names from macOS 27. Synthetic browsers can have a generic icon if the test machine lacks that app. The updated Mac [settings](settings), [rules](rules) and [store browser lists](store) show the same [application code](https://github.com/stokaro/viareto/commit/a2555b0356ceb4a3417309e69fa0bf383528deff) in AppKit on macOS 27.3 at 2×. The up and down buttons move the selected row. The [end of the list](settings/macos-browsers-end-light.png) shows where to request profile access.
+The [capture run](https://github.com/stokaro/viareto/actions/runs/52643786234) produced the 16 Windows and Linux examples above at 1×. The Mac [profile notices](profiles), [browser list](settings/macos-browsers-light.png), [end of the list](settings/macos-browsers-end-light.png) and [store examples](store/macos-browsers-en-light.png) use [this revision](https://github.com/stokaro/viareto/commit/a8ebf13d93a22550505cf4db68de92dbe32e0deb) on macOS 27.3 at 2×. The arrows beside each browser move that row. The [running browser](settings/macos-running-light.png) and the [row with launch arguments](settings/macos-arguments-list-dark.png) show the same columns after [the alignment fix](https://github.com/stokaro/viareto/commit/87aef51ae8d66263aa8ddb869b74ead50868b707) on macOS 27.3 at 2×. Synthetic browsers can have a generic icon if the test machine lacks that app.
 
 In the [Slack examples](translation), `slack-apps` shows two test workspaces. In `slack-diagnostics`, Viareto cannot read the list. The pictures show both languages and both appearances on macOS, Windows, GNOME and the Qt shell on Plasma. The test uses no account.
 
@@ -54,6 +54,28 @@ The [store pictures](store) show the test desktop in free mode in English and Ru
 | Ended | [Light](store/macos-ended-en-light.png) · [Dark](store/macos-ended-en-dark.png) | [Light](store/windows-ended-en-light.png) · [Dark](store/windows-ended-en-dark.png) | [Light](store/macos-ended-ru-light.png) · [Dark](store/macos-ended-ru-dark.png) | [Light](store/windows-ended-ru-light.png) · [Dark](store/windows-ended-ru-dark.png) |
 
 The [Windows share pictures](share) show the rule editor and log with the Windows share target available. They use WinUI, a test system and two example addresses, in English and Russian and both appearances. Only the Windows MSIX adds that channel. These pictures do not exercise a share from another application.
+
+### A link arrives while another app has the keyboard
+
+The Mac picker starts with no highlight. Moving over a profile highlights just that entry. Moving to Copy clears the profile highlight and tints the Copy symbol. The address and the keyboard hint stay in place.
+
+| Picker | Light | Dark |
+| --- | --- | --- |
+| Mac at rest | [Light](picker/macos-quiet-light.png) | [Dark](picker/macos-quiet-dark.png) |
+| Mac over a profile | [Light](picker/macos-quiet-hover-light.png) | [Dark](picker/macos-quiet-hover-dark.png) |
+| Mac over Copy | [Light](picker/macos-quiet-copy-light.png) | [Dark](picker/macos-quiet-copy-dark.png) |
+| Windows | [Light](picker/windows-quiet-light.png) | [Dark](picker/windows-quiet-dark.png) |
+| GNOME | [Light](picker/linux-gnome-quiet-light.png) | [Dark](picker/linux-gnome-quiet-dark.png) |
+| Plasma with GTK | [Light](picker/linux-kde-quiet-light.png) | [Dark](picker/linux-kde-quiet-dark.png) |
+| Plasma with Qt | [Light](picker/linux-kde-qt-quiet-light.png) | [Dark](picker/linux-kde-qt-quiet-dark.png) |
+
+The Mac picker examples here and in the store folder use AppKit on macOS 27.3 at 2× and test data from [this revision](https://github.com/stokaro/viareto/commit/5be2a05548e8aaeed36c3bc48399963eb9f7a52f). The [earlier capture run](https://github.com/stokaro/viareto/actions/runs/52731315588) shows the same states with wider corners on macOS 26.7.3 at 1×. The other desktops show the initial state at 1×. The sample uses the icons available on each test system.
+
+### Editing the address on Mac
+
+Use the [checkmark](picker/macos-edit-light.png) to keep an edit in the picker. Copy leaves the picker open. The link opens when you choose a browser. The cross discards the current edit. For an [invalid address](picker/macos-no-link-dark.png), only the cross is available next to the field.
+
+On macOS 26 and later, AppKit draws the glass behind the picker. Its corners follow the shape of the [Settings window](settings/macos-browsers-light.png). To see the blur, compare the [light](picker/macos-glass-light.png) and [dark](picker/macos-glass-dark.png) examples. A separate local test captured two windows together on macOS 27.3 at 2×. The front window is the real picker with example profiles. The other window contains sample text. No part of the user's desktop is in the image.
 
 ## Names
 

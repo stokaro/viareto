@@ -2,7 +2,7 @@
 //! active app, so that the app before it stays active when it closes.
 //!
 //! AppKit has no such control. It is composed of a borderless `NSPanel` with
-//! the material of a popover, an `NSButton` per entry, and an `NSBox` around
+//! a system glass background, an `NSButton` per entry, and an `NSBox` around
 //! each button that marks the one that Return opens. The keys are read by the
 //! panel, because a button takes the focus from the keyboard only when the
 //! user switched that on for the whole system. A key that belongs to nothing
@@ -22,14 +22,15 @@ use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
-    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSLayoutAttribute,
+    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
+    NSGlassEffectViewStyle, NSImage, NSImageSymbolConfiguration, NSLayoutAttribute,
     NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder,
     NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
     NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
     NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
     NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior,
-    NSWindowStyleMask, NSWorkspace,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
@@ -156,7 +157,17 @@ define_class!(
         /// the pointer then.
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
-            pointed(event.locationInWindow());
+            pointed(Some(event.locationInWindow()));
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, event: &NSEvent) {
+            pointed(Some(event.locationInWindow()));
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _: &NSEvent) {
+            pointed(None);
         }
 
         #[unsafe(method(chooseEntry:))]
@@ -206,14 +217,15 @@ pub struct Panel {
     pub frame: Option<Frame>,
     /// The frame that lost the keyboard, until AppKit settles the new focus.
     lost_key: Option<Serial>,
-    /// Only while the sending app is closing its share sheet.
-    share_host: Option<(i32, Instant)>,
     /// The share menu may temporarily take the panel's keyboard.
     sharing: Option<Retained<NSSharingServicePicker>>,
     /// Where the pointer was then.
     opening: Option<Opening>,
     /// The user has moved the pointer since then.
     has_moved: bool,
+    /// A temporary mark while another window has the keyboard. It never
+    /// changes the entry for Return or the first responder.
+    hovered: Option<usize>,
     focus: Spot,
     /// The entry that Return chooses.
     home: usize,
@@ -244,6 +256,8 @@ struct Foot {
     /// the middle.
     room: Retained<NSLayoutConstraint>,
     actions: Vec<Retained<NSButton>>,
+    /// The ordinary buttons. Share reads the current links at click time.
+    ordinary: Option<Vec<(viareto_ui_model::Button, bool)>>,
 }
 
 /// The check box that makes a rule of the choice.
@@ -257,7 +271,7 @@ struct Always {
 }
 
 impl Panel {
-    pub fn new(mtm: MainThreadMarker) -> Panel {
+    fn new(mtm: MainThreadMarker) -> Panel {
         let this = KeyPanel::alloc(mtm).set_ivars(());
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(320.0, 160.0));
         // SAFETY: the designated initializer of NSPanel, with its argument
@@ -298,20 +312,16 @@ impl Panel {
         for part in parts {
             whole.addArrangedSubview(part);
         }
-        let wide: [&NSView; 4] = [&search, &line, &foot.view, &always.view];
+        let wide: [&NSView; 5] = [&search, &line, &link.view, &foot.view, &always.view];
         for part in wide {
             part.widthAnchor()
                 .constraintEqualToAnchor_constant(&whole.widthAnchor(), -2.0 * MARGIN)
                 .setActive(true);
         }
-        link.view
-            .widthAnchor()
-            .constraintLessThanOrEqualToAnchor_constant(&whole.widthAnchor(), -2.0 * MARGIN)
-            .setActive(true);
-        // A field takes the whole width.
+        // Even a small picker leaves room for the warning and both buttons.
         link.field
             .widthAnchor()
-            .constraintGreaterThanOrEqualToConstant(NARROWEST - 100.0)
+            .constraintGreaterThanOrEqualToConstant(96.0)
             .setActive(true);
         let list_width = choices
             .view
@@ -321,10 +331,10 @@ impl Panel {
             window,
             frame: None,
             lost_key: None,
-            share_host: None,
             sharing: None,
             opening: None,
             has_moved: false,
+            hovered: None,
             focus: Spot::Entry(0),
             home: 0,
             waits: None,
@@ -354,6 +364,33 @@ impl Panel {
     fn quiet(&self) -> Option<&str> {
         let quiet = self.picker()?.quiet.as_deref()?;
         (!self.window.isKeyWindow()).then_some(quiet)
+    }
+
+    fn buttons(&self) -> impl Iterator<Item = &Retained<NSButton>> {
+        self.foot
+            .actions
+            .iter()
+            .chain(self.links.iter().flat_map(Links::buttons))
+    }
+
+    /// Tint the symbol and use AppKit's own button highlight.
+    fn highlight_buttons(&self, at: Option<NSPoint>) {
+        for button in self.buttons() {
+            let over = at.is_some_and(|point| contains(button, point) && button.isEnabled());
+            if button.isHighlighted() != over {
+                button.highlight(over);
+            }
+            // AppKit clears the highlight after a click. The symbol can
+            // still be tinted when the pointer leaves the button.
+            if button.image().is_some() && button.symbolConfiguration().is_some() != over {
+                let tint = over.then(|| {
+                    NSImageSymbolConfiguration::configurationWithHierarchicalColor(
+                        &NSColor::controlAccentColor(),
+                    )
+                });
+                button.setSymbolConfiguration(tint.as_deref());
+            }
+        }
     }
 
     /// What the user has typed. It can be newer than the entries.
@@ -413,6 +450,8 @@ impl Panel {
     /// screen. Nothing hears of it, because there is no question in this
     /// moment.
     fn fill(&mut self, picker: &Picker, old: Option<&Picker>, area: Area, mtm: MainThreadMarker) {
+        self.hovered = None;
+        self.highlight_buttons(None);
         self.window.setTitle(&text(&picker.label));
         self.window
             .setAccessibilityLabel(Some(&text(&picker.label)));
@@ -433,7 +472,7 @@ impl Panel {
 
         self.choices.enable(!picker.is_blocked());
         self.link.fill(picker, old, mtm);
-        let least = self.foot.fill(&self.window, picker, mtm);
+        let least = self.foot.fill(&self.window, &self.link, picker, mtm);
         self.always.show(picker);
 
         let entries = self.choices.view.fittingSize().width;
@@ -530,31 +569,75 @@ impl Foot {
             line,
             room,
             actions: Vec::new(),
+            ordinary: None,
         }
     }
 
     /// Returns the width that it needs for the longest text that can stand
     /// here. A link is cut in the middle.
-    fn fill(&mut self, window: &KeyPanel, picker: &Picker, mtm: MainThreadMarker) -> f64 {
-        for button in self.actions.drain(..) {
-            button.removeFromSuperview();
+    fn fill(
+        &mut self,
+        window: &KeyPanel,
+        link: &LinkLine,
+        picker: &Picker,
+        mtm: MainThreadMarker,
+    ) -> f64 {
+        let beside_field = |key: &Key| {
+            let edit = picker.edit.as_ref()?;
+            let apply = edit.apply.as_ref()?;
+            if key == apply {
+                Some("checkmark")
+            } else if key == &edit.cancel {
+                Some("xmark")
+            } else {
+                None
+            }
+        };
+        // Edit controls also belong to the link field and change as the
+        // text is validated. Rebuild them whenever that field is present.
+        let buttons = picker.edit.is_none().then(|| {
+            picker
+                .actions
+                .iter()
+                .map(|action| (action.button.clone(), action.before))
+                .collect()
+        });
+        if buttons.is_none() || self.ordinary != buttons {
+            self.ordinary = buttons;
+            for button in self.actions.drain(..) {
+                button.removeFromSuperview();
+            }
+            self.actions = picker
+                .actions
+                .iter()
+                .map(|action| {
+                    let button = action_button(window, action, mtm);
+                    if let Some(symbol) = beside_field(&action.button.key) {
+                        let name = text(symbol);
+                        if let Some(icon) =
+                            NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None)
+                        {
+                            button.setImage(Some(&icon));
+                            button.setImagePosition(NSCellImagePosition::ImageOnly);
+                        }
+                        link.view
+                            .addView_inGravity(&button, NSStackViewGravity::Center);
+                    } else {
+                        let side = match action.before {
+                            true => NSStackViewGravity::Leading,
+                            false => NSStackViewGravity::Trailing,
+                        };
+                        self.view.addView_inGravity(&button, side);
+                    }
+                    button
+                })
+                .collect();
         }
-        self.actions = picker
-            .actions
-            .iter()
-            .map(|action| {
-                let button = action_button(window, action, mtm);
-                let side = match action.before {
-                    true => NSStackViewGravity::Leading,
-                    false => NSStackViewGravity::Trailing,
-                };
-                self.view.addView_inGravity(&button, side);
-                button
-            })
-            .collect();
         let side = |before: bool| {
             let all = picker.actions.iter().zip(&self.actions);
-            let here = all.filter(|(action, _)| action.before == before);
+            let here = all.filter(|(action, _)| {
+                action.before == before && beside_field(&action.button.key).is_none()
+            });
             here.map(|(_, button)| button.fittingSize().width + self.view.spacing())
                 .sum::<f64>()
         };
@@ -713,8 +796,13 @@ impl Panel {
         self.link.read()
     }
 
+    pub fn link_offset(&self) -> f64 {
+        self.link
+            .offset_when_wide(self.window.frame().size.width - 2.0 * MARGIN)
+    }
+
     pub fn action(&self, key: &str) -> Option<Retained<NSButton>> {
-        let mut actions = self.foot.actions.iter();
+        let mut actions = self.buttons();
         let is = |button: &&Retained<NSButton>| {
             button.identifier().is_some_and(|it| it.to_string() == key)
         };
@@ -736,11 +824,24 @@ impl Panel {
     }
 }
 
+/// The question can be ready before this reaches the main loop.
+pub(super) fn warm(mtm: MainThreadMarker) {
+    with(|state| {
+        state.picker.get_or_insert_with(|| Panel::new(mtm));
+    });
+}
+
+/// Let the menu start before building a window. Either the browser list
+/// or a link can arrive first.
+fn take_panel(mtm: MainThreadMarker) -> Panel {
+    with(|state| state.picker.take()).unwrap_or_else(|| Panel::new(mtm))
+}
+
 /// Fills the panel while nobody sees it. AppKit loads its fonts, symbols and
 /// the icons of the apps for this, and has them for the first link.
 pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
-    let free = with(|state| state.picker.take_if(|panel| panel.frame.is_none()));
-    if let Some(mut panel) = free {
+    let mut panel = take_panel(mtm);
+    if panel.frame.is_none() {
         let area = Area {
             width: 1280.0,
             height: 800.0,
@@ -749,17 +850,15 @@ pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
         panel.fill(picker, None, area, mtm);
         panel.fit(area, None);
         panel.window.displayIfNeeded();
-        with(|state| state.picker = Some(panel));
     }
+    with(|state| state.picker = Some(panel));
 }
 
 pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Content::Picker(picker) = &frame.content else {
         return;
     };
-    let Some(mut panel) = with(|state| state.picker.take()) else {
-        return;
-    };
+    let mut panel = take_panel(mtm);
     let window = panel.window.clone();
     let old = panel.frame.take();
     let before = old.as_ref().and_then(|old| match &old.content {
@@ -780,6 +879,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         .unwrap_or_else(|| Opening::new(point(place), screen, 1.0));
     opening.area = screen;
     if before.is_none() {
+        super::menu::dismiss();
         panel.has_moved = false;
         panel.waits = None;
         // A new list starts at its top.
@@ -831,6 +931,11 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         press(SURFACE, key.as_str(), held);
     }
 
+    // Even a link that leaves the keyboard alone can bring the URL
+    // handler's other windows forward.
+    if comes_forward {
+        super::window::put_settings_away();
+    }
     #[cfg(feature = "probe")]
     if with(|state| state.hidden) {
         window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0));
@@ -844,9 +949,6 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         window.displayIfNeeded();
         show_code(code, mtm);
         return;
-    }
-    if !is_quiet && before.is_none() {
-        super::window::put_settings_away();
     }
     window.orderFrontRegardless();
     if !is_quiet {
@@ -867,11 +969,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
 
 /// A different arrival supersedes a share even if it needs no picker.
 pub(super) fn sharing_from(host: Option<i32>) {
-    with(|state| {
-        if let Some(panel) = &mut state.picker {
-            panel.share_host = host.map(|pid| (pid, Instant::now()));
-        }
-    });
+    with(|state| state.share_host = host.map(|pid| (pid, Instant::now())));
 }
 
 /// Wait one turn for a temporary AppKit focus change to finish.
@@ -901,7 +999,7 @@ fn check_keyboard() {
             {
                 return None;
             }
-            Some((panel.window.clone(), panel.share_host.take()))
+            Some((panel.window.clone(), state.share_host.take()))
         });
         let Some((window, host)) = lost else { return };
         // At most once, when an incoming Share sheet restores its own app.
@@ -933,19 +1031,36 @@ pub fn is_second_click(at: NSPoint) -> bool {
     .unwrap_or_default()
 }
 
-/// The pointer is at this place of the panel. As in a menu, the entry below it
-/// becomes the one that Return opens, but only when the user has moved it
-/// there.
-fn pointed(at: NSPoint) {
+/// Hit testing uses window coordinates in both picker layouts.
+pub(super) fn contains(view: &NSView, place: NSPoint) -> bool {
+    let area = view.convertRect_toView(view.bounds(), None);
+    let (x, y) = (place.x - area.origin.x, place.y - area.origin.y);
+    (0.0..area.size.width).contains(&x) && (0.0..area.size.height).contains(&y)
+}
+
+/// Hover is temporary in a quiet panel. With the keyboard, the mark
+/// follows the pointer like a menu and stays when the pointer leaves.
+fn pointed(at: Option<NSPoint>) {
     let is_new = with(|state| {
         let panel = state.picker.as_mut()?;
         panel.frame.as_ref()?;
-        let on_screen = point(panel.window.convertPointToScreen(at));
-        panel.has_moved |= !panel.opening?.is_at_rest(on_screen);
-        if !panel.has_moved || panel.quiet().is_some() {
+        if let Some(at) = at {
+            let on_screen = point(panel.window.convertPointToScreen(at));
+            panel.has_moved |= !panel.opening?.is_at_rest(on_screen);
+            if !panel.has_moved {
+                return None;
+            }
+        }
+        panel.highlight_buttons(at);
+        let entry = at.and_then(|point| panel.choices.at(point));
+        if panel.quiet().is_some() {
+            if panel.hovered != entry {
+                panel.hovered = entry;
+                panel.choices.mark(entry);
+            }
             return None;
         }
-        let entry = panel.choices.at(at)?;
+        let entry = entry?;
         // A field and a check box keep the keyboard.
         if matches!(panel.focused(), Spot::Entry(_)) {
             panel.focus = Spot::Entry(entry);
@@ -960,10 +1075,10 @@ fn pointed(at: NSPoint) {
 pub fn hide(_: MainThreadMarker) {
     close_code();
     let window = with(|state| {
+        state.share_host = None;
         let panel = state.picker.as_mut()?;
         panel.frame = None;
         panel.lost_key = None;
-        panel.share_host = None;
         panel.sharing = None;
         panel.opening = None;
         Some(panel.window.clone())
@@ -1038,6 +1153,30 @@ pub fn pin(inside: &NSView, around: &NSView) {
     }
 }
 
+/// The whole picker floats on one system material. AppKit adapts the
+/// background to the desktop, appearance and accessibility settings.
+fn backdrop(content: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    // Match the corners of a regular titled window in each appearance.
+    if objc2::available!(macos = 26.0) {
+        let glass = NSGlassEffectView::new(mtm);
+        glass.setStyle(NSGlassEffectViewStyle::Regular);
+        glass.setCornerRadius(18.0);
+        glass.setContentView(Some(content));
+        pin(content, &glass);
+        glass.into_super()
+    } else {
+        let hud = NSVisualEffectView::new(mtm);
+        hud.setMaterial(NSVisualEffectMaterial::HUDWindow);
+        hud.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        hud.setState(NSVisualEffectState::Active);
+        // The window shadow follows a mask, unlike a rounded layer.
+        hud.setMaskImage(Some(&images::round(10.0)));
+        hud.addSubview(content);
+        pin(content, &hud);
+        hud.into_super()
+    }
+}
+
 /// The stack for everything in the panel, and its least width.
 fn whole(
     window: &KeyPanel,
@@ -1050,20 +1189,14 @@ fn whole(
         .constraintGreaterThanOrEqualToConstant(0.0);
     width.setActive(true);
 
-    let back = NSVisualEffectView::new(mtm);
-    back.setMaterial(NSVisualEffectMaterial::Popover);
-    back.setState(NSVisualEffectState::Active);
-    // The shadow of the window takes this shape too. It stays a rectangle
-    // when only a layer is round.
-    back.setMaskImage(Some(&images::round(14.0)));
-    back.addSubview(&view);
-    pin(&view, &back);
+    let back = backdrop(&view, mtm);
     // SAFETY: the owner is the window of the view and lives as long.
     let moves = unsafe {
         NSTrackingArea::initWithRect_options_owner_userInfo(
             NSTrackingArea::alloc(),
             NSRect::ZERO,
             NSTrackingAreaOptions::MouseMoved
+                | NSTrackingAreaOptions::MouseEnteredAndExited
                 | NSTrackingAreaOptions::ActiveAlways
                 | NSTrackingAreaOptions::InVisibleRect,
             Some(window),

@@ -167,6 +167,7 @@ pub fn rows(field: Field<'_>, list: &[Listed], selected: Vec<Key>, seen: &Seen) 
         },
         remove: Some(say!("remove")),
         reorder: Some(Reorder {
+            row_buttons: false,
             up: say!("move-up"),
             down: say!("move-down"),
         }),

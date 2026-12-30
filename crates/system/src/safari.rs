@@ -72,11 +72,12 @@ impl Goal<'_> {
 }
 
 /// Adds what the menu offers to the entry of Safari.
-pub fn complete(browser: &mut Browser, note: Option<&Note>, is_allowed: bool) {
+pub fn complete(browser: &mut Browser, note: Option<&Note>, is_allowed: impl FnOnce() -> bool) {
     let Some(note) = note else {
         browser.profiles_unknown = Some(ProfilesUnknown::MenuUnused);
         return;
     };
+    let is_allowed = is_allowed();
     browser.capabilities = Capabilities {
         profiles: true,
         private_window: is_allowed,
@@ -656,7 +657,10 @@ mod tests {
     fn the_entry_of_safari_says_what_is_missing() {
         let state = |note: Option<&Note>, is_allowed| {
             let mut safari = browser("com.apple.Safari", "Safari", Family::Safari);
-            complete(&mut safari, note, is_allowed);
+            complete(&mut safari, note, || {
+                assert!(note.is_some(), "the user has not enabled the Safari menu");
+                is_allowed
+            });
             let can = safari.capabilities;
             let names: Vec<String> = safari.profiles.iter().map(|one| one.name.clone()).collect();
             (

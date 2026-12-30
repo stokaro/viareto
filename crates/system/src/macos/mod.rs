@@ -394,7 +394,7 @@ impl Catalog for System {
         for browser in &mut browsers {
             // The preview of Safari has profiles of its own.
             if browser.id.as_str() == SAFARI && !self.sandboxed {
-                safari::complete(browser, note().as_ref(), ffi::element::is_allowed());
+                safari::complete(browser, note().as_ref(), ffi::element::is_allowed);
             }
         }
         Ok(browsers)

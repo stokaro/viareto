@@ -12,9 +12,9 @@ use objc2_app_kit::{
     NSAccessibility as _, NSBorderType, NSButton, NSCellImagePosition, NSColor, NSControl,
     NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSDatePicker,
     NSDatePickerElementFlags, NSDatePickerStyle, NSFont, NSFontWeightRegular, NSImageView,
-    NSLayoutAttribute, NSLayoutPriorityDefaultHigh, NSMenuItem, NSPopUpButton, NSSearchField,
-    NSStackView, NSStackViewDistribution, NSTextDelegate, NSTextField, NSTextFieldDelegate,
-    NSTextView, NSTextViewDelegate, NSUserInterfaceItemIdentification as _,
+    NSLayoutAttribute, NSLayoutPriorityDefaultHigh, NSMenu, NSMenuItem, NSPopUpButton,
+    NSSearchField, NSStackView, NSStackViewDistribution, NSTextDelegate, NSTextField,
+    NSTextFieldDelegate, NSTextView, NSTextViewDelegate, NSUserInterfaceItemIdentification as _,
     NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSDate, NSNotification, NSObjectProtocol, NSTimeZone};
@@ -280,13 +280,40 @@ fn popup(
 ) -> Retained<NSPopUpButton> {
     let popup =
         NSPopUpButton::initWithFrame_pullsDown(mtm.alloc(), objc2_foundation::NSRect::ZERO, false);
-    let list = popup.menu();
-    if let Some(list) = &list {
+    if let Some(list) = popup.menu() {
         list.setAutoenablesItems(false);
+        fill_popup(&list, options, mtm);
     }
+    connect(&popup, key, name, mtm);
+    popup
+}
+
+/// A destination menu follows the browser list. Moving its item keeps both
+/// the popup and the rest of the form alive. A different set of options or
+/// heading structure needs fresh entries in the same popup.
+pub fn replace_options(root: &NSView, key: &Key, old: &[Choice], new: &[Choice]) {
+    let Some(view) = find(root, key.as_str()) else {
+        return;
+    };
+    let Some(popup) = view.downcast_ref::<NSPopUpButton>() else {
+        return;
+    };
+    let Some(menu) = popup.menu() else { return };
+    if old.iter().all(|choice| choice.group.is_none())
+        && let Some((from, to)) = list::one_move(old, new)
+        && let Some(item) = menu.itemAtIndex(from.cast_signed())
+    {
+        menu.removeItem(&item);
+        menu.insertItem_atIndex(&item, to.cast_signed());
+    } else {
+        menu.removeAllItems();
+        fill_popup(&menu, new, popup.mtm());
+    }
+}
+
+fn fill_popup(list: &NSMenu, options: &[Choice], mtm: MainThreadMarker) {
     let mut group: Option<&str> = None;
     for option in options {
-        let Some(list) = &list else { break };
         if option.group.as_deref() != group {
             group = option.group.as_deref();
             if let Some(group) = group {
@@ -305,8 +332,6 @@ fn popup(
         }
         list.addItem(&item);
     }
-    connect(&popup, key, name, mtm);
-    popup
 }
 
 fn choose(popup: &NSPopUpButton, chosen: Option<&Key>) {

@@ -377,8 +377,10 @@ picker-last = В прошлый раз вы выбрали здесь { $browser
 picker-background = Откроется в фоне
 # What a held key does. $host: a site.
 picker-always = Всегда открывать { $host } там
-# The link is as it came again.
+# Discard the current edit and return to the last accepted address.
 picker-undo = Отменить изменения
+# Keep the edited address in the picker without opening it.
+picker-apply = Применить изменения
 # A field with the link opens.
 picker-edit = Изменить ссылку
 # A button that is off.

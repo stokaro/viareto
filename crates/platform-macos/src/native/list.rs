@@ -7,19 +7,18 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility as _, NSBorderType, NSButton, NSCellImagePosition,
-    NSControlTextEditingDelegate, NSDragOperation, NSDraggingInfo, NSEvent, NSImage, NSImageView,
-    NSLayoutConstraintOrientation, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow,
-    NSLayoutPriorityRequired, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem,
-    NSPasteboardWriting, NSResponder, NSScrollView, NSStackViewGravity, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewDropOperation, NSTextField,
-    NSUserInterfaceItemIdentification as _, NSView,
+    NSAccessibility as _, NSAnimationContext, NSBorderType, NSButton, NSCellImagePosition,
+    NSControlSize, NSControlTextEditingDelegate, NSDragOperation, NSDraggingInfo, NSEvent, NSImage,
+    NSImageView, NSLayoutConstraintOrientation, NSLayoutPriorityDefaultHigh,
+    NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLineBreakMode, NSMenu, NSMenuItem,
+    NSPasteboard, NSPasteboardItem, NSPasteboardWriting, NSResponder, NSScrollView, NSStackView,
+    NSStackViewGravity, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
+    NSTableViewDropOperation, NSTextField, NSUserInterfaceItemIdentification as _, NSView,
 };
 use objc2_foundation::{
-    NSArray, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSObject, NSObjectProtocol,
-    NSSize,
+    NSArray, NSInteger, NSMutableIndexSet, NSNotification, NSObject, NSObjectProtocol, NSSize,
 };
-use viareto_ui_model::{Action, Change, Control, Item, Items, Key, Modifier, Tone};
+use viareto_ui_model::{Action, Change, Control, Item, Items, Key, Modifier, Reorder, Tone};
 
 use super::controls::{self, Late, button, column, control, find, fix_width, label, note, row};
 use super::{act, form, images, menu, modifiers, text, window, with};
@@ -81,7 +80,9 @@ define_class!(
                 .downcast_ref::<NSTextField>()
                 .is_some_and(|field| field.isEditable());
             // SAFETY: the method of the superclass with the same arguments.
-            is_field || unsafe {
+            is_field || responder.downcast_ref::<NSButton>().is_some_and(|button| {
+                button.action() == Some(sel!(moveUpOne:)) || button.action() == Some(sel!(moveDownOne:))
+            }) || unsafe {
                 msg_send![super(self), validateProposedFirstResponder: responder, forEvent: event]
             }
         }
@@ -92,6 +93,8 @@ pub struct Lines {
     key: Key,
     items: RefCell<Items>,
     enabled: Cell<bool>,
+    /// A drag sequence asks for a new insertion point at every mouse move.
+    drag: Cell<Option<(NSInteger, usize)>>,
     arrows: OnceCell<[Retained<NSButton>; 2]>,
     remove: OnceCell<Retained<NSButton>>,
     /// The text while the list is empty.
@@ -132,7 +135,9 @@ define_class!(
             row: NSInteger,
             operation: NSTableViewDropOperation,
         ) -> NSDragOperation {
-            let Some((_, slot)) = self.insertion(&info.draggingPasteboard(), row, operation) else {
+            let sequence = info.draggingSequenceNumber();
+            let from = self.drag_source(sequence, || info.draggingPasteboard());
+            let Some(slot) = from.and_then(|from| self.insertion(from, row, operation)) else {
                 return NSDragOperation::None;
             };
             if operation == NSTableViewDropOperation::On {
@@ -185,19 +190,14 @@ define_class!(
             }
         }
 
-        #[unsafe(method(moveLine:))]
-        fn move_line(&self, sender: &NSButton) {
-            let Some([up, down]) = self.ivars().arrows.get() else { return };
-            let Some(table) = self.table(sender) else { return };
-            let Ok(row) = usize::try_from(table.selectedRow()) else { return };
-            if !sender.isEnabled() || table.numberOfSelectedRows() != 1 {
-                return;
-            }
-            if std::ptr::eq(sender, &**up) {
-                self.step(&table, row, Step::Up);
-            } else if std::ptr::eq(sender, &**down) {
-                self.step(&table, row, Step::Down);
-            }
+        #[unsafe(method(moveUpOne:))]
+        fn move_up_one(&self, sender: &NSButton) {
+            self.moved_by(sender, Step::Up);
+        }
+
+        #[unsafe(method(moveDownOne:))]
+        fn move_down_one(&self, sender: &NSButton) {
+            self.moved_by(sender, Step::Down);
         }
 
         #[unsafe(method(removeLines:))]
@@ -295,6 +295,66 @@ impl Source {
         find(&root, self.ivars().key.as_str())?.downcast().ok()
     }
 
+    /// One target for the arrows of a row and the ones below other lists.
+    /// A row can move several times without getting a new pair of buttons.
+    fn moved_by(&self, sender: &NSButton, step: Step) {
+        if !sender.isEnabled() || !self.ivars().enabled.get() {
+            return;
+        }
+        let Some(table) = self.table(sender) else {
+            return;
+        };
+        let row = if self.ivars().arrows.get().is_some() {
+            if table.numberOfSelectedRows() != 1 {
+                return;
+            }
+            table.selectedRow()
+        } else {
+            table.rowForView(sender)
+        };
+        if let Ok(row) = usize::try_from(row) {
+            self.step(&table, row, step);
+        }
+    }
+
+    fn arrows(&self, order: &Reorder, key: &Key, name: Option<&str>) -> [Retained<NSButton>; 2] {
+        let arrow = |direction: &str, title: &str, selector| {
+            let label = text(title);
+            // SAFETY: the table retains the source. Both selectors take the
+            // NSButton that sent the action.
+            let button = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &label,
+                    Some(self),
+                    Some(selector),
+                    self.mtm(),
+                )
+            };
+            let symbol = text(&format!("chevron.{direction}"));
+            if let Some(image) =
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(&symbol, Some(&label))
+            {
+                button.setImage(Some(&image));
+                button.setImagePosition(NSCellImagePosition::ImageOnly);
+            }
+            button.setToolTip(Some(&label));
+            if let Some(name) = name {
+                button.setControlSize(NSControlSize::Small);
+                fix_width(&button, 28.0);
+                button.setAccessibilityLabel(Some(&text(&format!("{title}, {name}"))));
+            } else {
+                button.setAccessibilityLabel(Some(&label));
+            }
+            button.setIdentifier(Some(&text(&format!("move-{direction}:{key}"))));
+            button.setEnabled(false);
+            button
+        };
+        [
+            arrow("up", &order.up, sel!(moveUpOne:)),
+            arrow("down", &order.down, sel!(moveDownOne:)),
+        ]
+    }
+
     fn enable_buttons(&self, table: &NSTableView) {
         let lines = self.ivars();
         let enabled = lines.enabled.get();
@@ -366,11 +426,33 @@ impl Source {
 
     fn line(&self, row: NSInteger) -> Option<Retained<NSView>> {
         let items = self.ivars().items.borrow();
-        let item = items.items.get(usize::try_from(row).ok()?)?;
+        let index = usize::try_from(row).ok()?;
+        let item = items.items.get(index)?;
         let view = line(item, self.mtm());
+        let enabled = self.ivars().enabled.get();
+        if let Some(order) = items.reorder.as_ref().filter(|order| order.row_buttons) {
+            let [up, down] = self.arrows(order, &item.key, Some(&item.label));
+            up.setEnabled(enabled && index > 0);
+            down.setEnabled(enabled && index + 1 < items.items.len());
+            let pair = controls::row(&[&up, &down], 4.0, self.mtm());
+            // A second line of text can leave extra width in the trailing
+            // group. Keep that space between the name and the controls.
+            pair.setHuggingPriority_forOrientation(
+                NSLayoutPriorityRequired,
+                NSLayoutConstraintOrientation::Horizontal,
+            );
+            // Keep the overlay scroller clear of the last hit target.
+            pair.setEdgeInsets(objc2_foundation::NSEdgeInsets {
+                top: 0.0,
+                left: 0.0,
+                bottom: 0.0,
+                right: 8.0,
+            });
+            view.addView_inGravity(&pair, NSStackViewGravity::Trailing);
+        }
         // A new view has nothing that the user typed.
-        set_line(&view, item, self.ivars().enabled.get(), &mut Late::new());
-        Some(view)
+        set_line(&view, item, enabled, &mut Late::new());
+        Some(view.into_super())
     }
 
     fn lifted(&self, row: NSInteger) -> Option<Retained<NSPasteboardItem>> {
@@ -386,32 +468,51 @@ impl Source {
             .then_some(item)
     }
 
+    /// Read the pasteboard once while hovering and validate it again on drop.
+    fn drag_source(
+        &self,
+        sequence: NSInteger,
+        board: impl FnOnce() -> Retained<NSPasteboard>,
+    ) -> Option<usize> {
+        let drag = &self.ivars().drag;
+        if let Some((seen, from)) = drag.get()
+            && seen == sequence
+        {
+            return Some(from);
+        }
+        let from = self.read_source(&board())?;
+        drag.set(Some((sequence, from)));
+        Some(from)
+    }
+
+    fn read_source(&self, board: &NSPasteboard) -> Option<usize> {
+        let line = board.stringForType(&text(LIFTED))?.to_string();
+        let (from, list) = line.split_once(' ')?;
+        if list != self.ivars().key.as_str() {
+            return None;
+        }
+        from.parse().ok()
+    }
+
     /// A drop between rows already gives an insertion point. On a row,
     /// take its place. Moving down needs the gap after it because removing
     /// the dragged row shifts the destination up by one.
     fn insertion(
         &self,
-        board: &NSPasteboard,
+        from: usize,
         row: NSInteger,
         operation: NSTableViewDropOperation,
-    ) -> Option<(Key, NSInteger)> {
-        let line = board.stringForType(&text(LIFTED))?.to_string();
-        let (from, list) = line.split_once(' ')?;
+    ) -> Option<NSInteger> {
         let lines = self.ivars();
-        if list != lines.key.as_str()
-            || !lines.enabled.get()
-            || lines.items.borrow().reorder.is_none()
-        {
+        let items = lines.items.borrow();
+        if !lines.enabled.get() || items.reorder.is_none() || from >= items.items.len() {
             return None;
         }
-        let from: usize = from.parse().ok()?;
-        let item = self.key(from)?;
-        let slot = if operation == NSTableViewDropOperation::On && row > from.cast_signed() {
-            row.checked_add(1)?
+        if operation == NSTableViewDropOperation::On && row > from.cast_signed() {
+            row.checked_add(1)
         } else {
-            row
-        };
-        Some((item, slot))
+            Some(row)
+        }
     }
 
     fn dropped(
@@ -421,7 +522,14 @@ impl Source {
         row: NSInteger,
         operation: NSTableViewDropOperation,
     ) -> bool {
-        let Some((item, slot)) = self.insertion(board, row, operation) else {
+        self.ivars().drag.set(None);
+        let Some(from) = self.read_source(board) else {
+            return false;
+        };
+        let Some(slot) = self.insertion(from, row, operation) else {
+            return false;
+        };
+        let Some(item) = self.key(from) else {
             return false;
         };
         let before = usize::try_from(slot).ok().and_then(|row| self.key(row));
@@ -470,7 +578,7 @@ impl Source {
 }
 
 /// The view of one line, without its values.
-fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
+fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSStackView> {
     let name = label(&item.label, mtm);
     name.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     // A long name gives way to the controls.
@@ -553,7 +661,7 @@ fn line(item: &Item, mtm: MainThreadMarker) -> Retained<NSView> {
     for (index, row) in others.into_iter().enumerate() {
         line.addView_inGravity(&part(row, index == 0), NSStackViewGravity::Trailing);
     }
-    line.into_super()
+    line
 }
 
 fn set_line(view: &NSView, item: &Item, enabled: bool, late: &mut Late) {
@@ -584,6 +692,7 @@ pub fn view(key: &Key, name: &str, items: &Items, mtm: MainThreadMarker) -> Reta
             ..items.clone()
         }),
         enabled: Cell::new(true),
+        drag: Cell::new(None),
         arrows: OnceCell::new(),
         remove: OnceCell::new(),
         empty: OnceCell::new(),
@@ -633,34 +742,8 @@ pub fn view(key: &Key, name: &str, items: &Items, mtm: MainThreadMarker) -> Reta
 
     let whole = column(&[&scroll], 8.0, mtm);
     let bar = row(&[], 8.0, mtm);
-    if let Some(reorder) = &items.reorder {
-        let arrow = |direction: &str, title: &str| {
-            let label = text(title);
-            // SAFETY: the table retains the source and moveLine: takes
-            // the NSButton that sent the action.
-            let button = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &label,
-                    Some(&source),
-                    Some(sel!(moveLine:)),
-                    mtm,
-                )
-            };
-            let symbol = text(&format!("chevron.{direction}"));
-            if let Some(image) =
-                NSImage::imageWithSystemSymbolName_accessibilityDescription(&symbol, Some(&label))
-            {
-                button.setImage(Some(&image));
-                button.setImagePosition(NSCellImagePosition::ImageOnly);
-            }
-            button.setToolTip(Some(&label));
-            button.setAccessibilityLabel(Some(&label));
-            button.setIdentifier(Some(&text(&format!("move-{direction}:{key}"))));
-            button.setEnabled(false);
-            button
-        };
-        let up = arrow("up", &reorder.up);
-        let down = arrow("down", &reorder.down);
+    if let Some(order) = items.reorder.as_ref().filter(|order| !order.row_buttons) {
+        let [up, down] = source.arrows(order, key, None);
         bar.addArrangedSubview(&up);
         bar.addArrangedSubview(&down);
         let _ = source.ivars().arrows.set([up, down]);
@@ -721,6 +804,11 @@ pub fn drag(view: &NSView, from: isize, to: isize) -> bool {
     let is_there = board.writeObjects(&NSArray::from_retained_slice(&[
         ProtocolObject::from_retained(item),
     ]));
+    let from = source.drag_source(1, || board.clone());
+    let again = source.drag_source(1, || {
+        panic!("a second pasteboard read during the same drag")
+    });
+    assert_eq!(from, again);
     let is_taken = is_there && source.dropped(table, &board, to, NSTableViewDropOperation::On);
     board.clearContents();
     is_taken
@@ -733,18 +821,95 @@ pub fn context_menu(view: &NSView, row: usize) -> Option<Retained<NSMenu>> {
     table.source()?.context_menu(table, row)
 }
 
-/// Makes the views of all lines now. macOS 15 makes them when the table is
-/// drawn, and until then a control in a line cannot get the focus.
+/// Make the visible rows before restoring focus. macOS 15 otherwise waits
+/// until drawing. Asking for offscreen rows here defeats table virtualization.
 pub fn make_lines(root: &NSView) {
     for view in root.subviews() {
         let Some(table) = view.downcast_ref::<List>() else {
             make_lines(&view);
             continue;
         };
-        for row in 0..table.numberOfRows() {
-            table.viewAtColumn_row_makeIfNecessary(0, row, true);
+        let visible = table.rowsInRect(table.visibleRect());
+        for row in visible.location..visible.location + visible.length {
+            table.viewAtColumn_row_makeIfNecessary(0, row.cast_signed(), true);
         }
         table.layoutSubtreeIfNeeded();
+    }
+}
+
+/// If a single move accounts for the whole change, the rows (and their
+/// controls) can stay alive. Compare the full entries to catch edited rows.
+pub(super) fn one_move<T: Eq>(old: &[T], new: &[T]) -> Option<(usize, usize)> {
+    if old.len() != new.len() {
+        return None;
+    }
+    let different = |(a, b): (&T, &T)| a != b;
+    let first = old.iter().zip(new).position(different)?;
+    let last = old.iter().zip(new).rposition(different)?;
+    if first == last {
+        return None;
+    }
+    if old[first] == new[last] && old[first + 1..=last] == new[first..last] {
+        Some((first, last))
+    } else if old[last] == new[first] && old[first..last] == new[first + 1..=last] {
+        Some((last, first))
+    } else {
+        None
+    }
+}
+
+/// Move existing views without queuing an animation behind each key press.
+/// Only the first and last rows and their former occupants can change which
+/// arrows are available.
+fn move_row(table: &List, items: &Items, from: usize, to: usize, enabled: bool) {
+    NSAnimationContext::beginGrouping();
+    NSAnimationContext::currentContext().setDuration(0.0);
+    table.moveRowAtIndex_toIndex(from.cast_signed(), to.cast_signed());
+    NSAnimationContext::endGrouping();
+    if items
+        .reorder
+        .as_ref()
+        .is_some_and(|order| order.row_buttons)
+    {
+        let last = items.items.len() - 1;
+        let edge = |index: usize, direction: &str, can_move: bool| {
+            let line = table.viewAtColumn_row_makeIfNecessary(0, index.cast_signed(), false)?;
+            let key = format!("move-{direction}:{}", items.items[index].key);
+            let arrow = find(&line, &key)?;
+            arrow
+                .downcast_ref::<NSButton>()?
+                .setEnabled(enabled && can_move);
+            Some(())
+        };
+        if from == 0 || to == 0 {
+            edge(0, "up", false);
+            edge(if from == 0 { to } else { 1 }, "up", true);
+        }
+        if from == last || to == last {
+            edge(last, "down", false);
+            edge(if from == last { to } else { last - 1 }, "down", true);
+        }
+    }
+}
+
+/// The page can clip part of the list on a short display. AppKit's
+/// scrollRowToVisible only considers the table's own scroll view.
+fn reveal_move(table: &List, row: NSInteger) {
+    let Some(scroll) = table.enclosingScrollView() else {
+        return;
+    };
+    let visible = table.visibleRect();
+    let line = table.rectOfRow(row);
+    let above = line.origin.y - visible.origin.y;
+    let below = above + line.size.height - visible.size.height;
+    if above < 0.0 || below > 0.0 {
+        let mut top = scroll.contentView().bounds().origin;
+        top.y += if above < 0.0 { above } else { below };
+        table.scrollPoint(top);
+        // At the first or last row the inner list may have no room left.
+        // Only then does the page itself need to move.
+        let target = table.convertRect_toView(line, Some(&scroll));
+        scroll.scrollRectToVisible(target);
     }
 }
 
@@ -758,16 +923,31 @@ pub fn set(view: &NSView, items: &Items, enabled: bool, late: &mut Late) {
     let was_enabled = lines.enabled.replace(enabled);
     let old = lines.items.replace(items.clone());
     table.setEnabled(enabled);
-    if was_enabled == enabled && shape(&old.items) == shape(&items.items) {
+    let change = (was_enabled == enabled && items.reorder.is_some())
+        .then(|| one_move(&old.items, &items.items))
+        .flatten();
+    let top = table
+        .enclosingScrollView()
+        .map(|scroll| scroll.contentView().bounds().origin);
+    let unchanged = was_enabled == enabled && old.items == items.items;
+    if let Some((from, to)) = change {
+        move_row(table, items, from, to, enabled);
+    } else if unchanged && old.selected != items.selected {
+        // AppKit already changed the selection. Don't touch any editors.
+    } else if was_enabled == enabled && shape(&old.items) == shape(&items.items) {
+        let heights = NSMutableIndexSet::new();
         for (row, item) in items.items.iter().enumerate() {
+            if old.items[row] != *item {
+                heights.addIndex(row);
+            }
             let line = table.viewAtColumn_row_makeIfNecessary(0, row.cast_signed(), false);
             if let Some(line) = line {
                 set_line(&line, item, enabled, late);
             }
         }
-        table.noteHeightOfRowsWithIndexesChanged(&NSIndexSet::indexSetWithIndexesInRange(
-            objc2_foundation::NSRange::new(0, items.items.len()),
-        ));
+        if heights.count() > 0 {
+            table.noteHeightOfRowsWithIndexesChanged(&heights);
+        }
     } else {
         table.reloadData();
     }
@@ -781,6 +961,25 @@ pub fn set(view: &NSView, items: &Items, enabled: bool, late: &mut Late) {
         table.selectRowIndexes_byExtendingSelection(&selected, false);
     }
     source.enable_buttons(table);
+    if let Some((from, to)) = change {
+        // AppKit can expose the old selection as a side effect of moving
+        // rows. Keep the viewport, then reveal only a moved selection that
+        // crossed its edge.
+        table.layoutSubtreeIfNeeded();
+        if let Some(top) = top {
+            table.scrollPoint(top);
+        }
+        let row = table.selectedRow();
+        if table.numberOfSelectedRows() == 1
+            && (from.min(to).cast_signed()..=from.max(to).cast_signed()).contains(&row)
+        {
+            reveal_move(table, row);
+        }
+        return;
+    }
+    if unchanged {
+        return;
+    }
     if old
         .items
         .iter()

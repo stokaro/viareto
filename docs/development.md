@@ -85,7 +85,7 @@ The Captures job also registers a temporary copy on its disposable Mac. It switc
 
 The launch and CLI tests that [register a temporary application](../shared/macos/registered.rs) need a path that Launch Services lists. Keep either Cargo's build directory or a writable checkout outside the system temporary directory. If Cargo's scratch directory is temporary, the tests use a fresh directory under the checkout's `target` and remove it afterward. If both locations are temporary, choose a build directory outside them. The CLI opening test still needs a disposable screen.
 
-`cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker and of the icons in the menu, `--test shell -- time` measures the picker.
+`cargo test -p viareto-platform-macos --all-features` draws the menu, the picker and the settings with AppKit and sends them events, with nothing on the screen. `--test shell -- pictures FOLDER` writes pictures of the picker and of the icons in the menu, `--test shell -- time` measures AppKit startup through the first menu, preparation of a six-entry picker, its first display and 30 displays in total. It uses sample data and excludes system browser discovery and input latency.
 
 `cargo test -p viareto --all-features --test windows` runs the application with these windows and a system in memory. `--test windows -- pictures "$PWD/screenshots"` photographs the welcome window and every page of the settings. For that moment the real window is behind the picture of the desktop, where nobody sees it, and it does not take the keyboard. It is not the active window, so the accent color is missing. With `VIARETO_TEST_CONTRAST` set, the pictures show what somebody gets who has asked the system for more contrast.
 
@@ -93,7 +93,9 @@ The [Mac script pictures](../screenshots/script-editor) use the real editor and 
 
 `cargo test --release -p viareto-script --test speed -- --ignored --nocapture` measures how much time a short script adds to the way of a link.
 
-Some things need a real screen and a real keyboard: the menu opens in front of everything, and a shortcut for all apps takes its keys from every program. With `VIARETO_TEST_SCREEN` set, `--test shell` presses such keys and opens the menu. CI does that on its macOS machines. Do not set it on a computer that somebody uses. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
+On macOS, `cargo test --locked -p viareto-platform-macos --features probe --test shell -- time-order` measures 20 updates of 32 browser rows and the corresponding destination menu offscreen. The measurement covers the native update on the main thread. It excludes settings storage and the wait between moves. Compare the same build profile and machine load.
+
+With `VIARETO_TEST_SCREEN` set, `--test shell` presses real keys, dismisses the menu with clicks on and off the status item and drags a browser one row up and back down. CI uses a dedicated Mac for these checks. Leave it unset on any computer someone is using. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
 
 ### Trying free mode in tests
 

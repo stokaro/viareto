@@ -267,6 +267,7 @@ impl Delegate {
                 ..Front::default()
             };
             drop(front);
+            menu::dismiss();
             if let Some(id) = id {
                 report(Signal::CameForward(id.to_string()));
             }

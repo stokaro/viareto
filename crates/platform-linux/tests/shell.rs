@@ -243,6 +243,7 @@ mod linux {
                 empty: "Nothing here".into(),
                 remove: Some("Remove".into()),
                 reorder: Some(Reorder {
+                    row_buttons: false,
                     up: "Move Up".into(),
                     down: "Move Down".into(),
                 }),

@@ -76,7 +76,10 @@ const MAP: &[(&str, Shown)] = &[
     ("browsers.discover", At(&[(Settings, &["shown"])])),
     (
         "browsers.shown-list",
-        At(&[(Settings, &["shown", "shown/firefox/on"])]),
+        At(&[(
+            Settings,
+            &["shown", "shown/firefox/on", "shown/chrome:work"],
+        )]),
     ),
     (
         "browsers.profiles",
@@ -417,6 +420,15 @@ fn the_picker_names_the_links_and_the_held_keys() {
     assert!(samples::waiting().note.is_some());
     assert!(picker.held.len() >= 2);
     assert!(picker.actions.len() >= 2);
+    for problem in [None, Some("Invalid address")] {
+        let picker = samples::editing_with_buttons(problem);
+        let screen = Screen::new(Picker, Content::Picker(picker)).unwrap();
+        let parts = screen.frame().parts();
+        for (key, enabled) in [("apply-link", problem.is_none()), ("cancel-edit", true)] {
+            let part = parts.iter().find(|part| part.key.as_str() == key).unwrap();
+            assert_eq!(part.enabled, enabled);
+        }
+    }
 }
 
 /// The shell gets the words of the search and of the warning sign.

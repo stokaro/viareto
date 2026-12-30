@@ -799,6 +799,7 @@ impl Window {
                 selected: self.selected(SHOWN),
                 empty: say!("shown-none"),
                 reorder: Some(Reorder {
+                    row_buttons: platform == Platform::Macos,
                     up: say!("move-up"),
                     down: say!("move-down"),
                 }),
@@ -1106,7 +1107,14 @@ impl Window {
                 let before = before.as_ref().and_then(id);
                 edit_rules(move |rules| move_before(rules, &rule, before.as_deref()))
             }
-            Change::Moved { item, before } => moved(item, before.as_ref(), settings, seen),
+            Change::Moved { item, before } => {
+                // A drag or an arrow in a row can start without a selection.
+                // Keep subsequent keyboard moves on that browser.
+                if key.as_str() == SHOWN {
+                    self.select(SHOWN, vec![item.clone()]);
+                }
+                moved(item, before.as_ref(), settings, seen)
+            }
             Change::Removed(keys) if key.as_str() == rules::LIST => {
                 self.select(rules::LIST, Vec::new());
                 let gone = keys.clone();

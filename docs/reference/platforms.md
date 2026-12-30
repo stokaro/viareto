@@ -184,6 +184,7 @@ A link can come from a click, from a command that somebody typed, or from a prog
 
 - The system brings the default browser to the front for every link, also for one that a program opens, and in most cases does so before the event with the link, by up to 0.1 seconds. The app that was in front gets the keyboard back when Viareto calls `activateWithOptions` on it. Of 72 letters, 71 or 72 reached TextEdit or the program in the terminal. Observed on macOS 15.8.3 and 26.7.3.
 - In the [arm64](https://github.com/stokaro/viareto/actions/runs/52643786247/job/162912070528) and [Intel under Rosetta](https://github.com/stokaro/viareto/actions/runs/52643786247/job/162912070544) tests on macOS 15.8.3, a visible nonactivating panel received Escape once and closed. In a separate test, presenting the picker hid Settings. Bringing Settings back gave it the keyboard and sent a single focus loss event to the picker. These tests cover two AppKit windows within the same process. Timing can vary when a different app sends a link.
+- An [AppKit tracking area](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/TrackingAreaObjects/TrackingAreaObjects.html) with `activeAlways` receives pointer events even when another app is active. The picker tracks movement and exits inside its own window. It needs no global event monitor.
 - The command `open` that somebody types has ended in most cases when the event arrives on macOS 15, and is still there in most cases on macOS 26. So its process cannot say who started it.
 - The time of the last access of a terminal, `/dev/ttysNNN`, is when a program last read a key from it. A typed command starts within two milliseconds after that. An agent has started long before the user types into it. `proc_listpids` with `PROC_TTY_ONLY` has the processes of a terminal, and `e_tpgid` in `proc_bsdinfo` the job that has the keyboard there.
 - `login`, which stands between Terminal and the shell, belongs to root. `proc_pidinfo` says nothing about it with `PROC_PIDTBSDINFO`, but has its parent with `PROC_PIDT_SHORTBSDINFO`. Observed on macOS 27.3.
@@ -407,6 +408,15 @@ On 28 December 2026 I checked the Russian names in the system resources of macOS
   | X11, Thunderbird | | yes | yes | nothing | yes |
 
   The trial on macOS ran on 15.8.3 and 26.7.3, on Windows on 11 24H2 and Server 2025, and on X11 with Openbox on Debian 13. Openbox moves a window with Alt and a click, so no app there got the click. With Plasma 5 on X11, the link opened in the alternative browser with Shift from Okular, Evince, Thunderbird and Slack. Alt let Okular, Evince and Thunderbird open the link there, and with Super no app opened it.
+
+## Mac picker background
+
+The picker uses [NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview) from macOS 26. The whole stack of controls is its content view so the buttons and labels stay above the glass. The standard style leaves the tint to the system. See also [the AppKit design session](https://developer.apple.com/videos/play/wwdc2025/310/). On older systems a rounded HUD uses [behind-window blending](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow). A bitmap of the controls shows the layout and the corners. Only the compositor shows what is under the panel.
+
+## Mac lists and menu tracking
+
+- Moving one row of a view-based table can use the existing views. [AppKit's table update contract](https://developer.apple.com/documentation/appkit/nstableview/beginupdates()) covers selection and single moves. The AppKit test on macOS 27.3 checks the row object and the scroll offset before and after a drop.
+- Apple [advises against changing items as a menu opens](https://developer.apple.com/documentation/appkit/nsmenudelegate/menuwillopen%28_%3A%29). Viareto keeps the current menu intact through tracking and applies the latest pending update after the close callback. [Canceling tracking](https://developer.apple.com/documentation/appkit/nsmenu/canceltrackingwithoutanimation()) dismisses it without a command.
 
 ## Shortcuts for every app
 

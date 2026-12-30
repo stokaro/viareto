@@ -109,6 +109,7 @@ type ScriptFn = Box<dyn Fn(ScriptInput<'_>) -> ScriptOutput>;
 /// A whole system in memory.
 pub struct FakeSystem {
     pub browsers: RefCell<Vec<Browser>>,
+    pub browser_reads: Cell<usize>,
     pub apps: RefCell<Vec<App>>,
     /// Which app takes links with a scheme of its own.
     pub schemes: RefCell<Vec<(String, AppId)>>,
@@ -187,6 +188,7 @@ impl Default for FakeSystem {
     fn default() -> FakeSystem {
         FakeSystem {
             browsers: RefCell::default(),
+            browser_reads: Cell::default(),
             apps: RefCell::default(),
             schemes: RefCell::default(),
             broken: RefCell::default(),
@@ -289,6 +291,7 @@ impl FakeSystem {
 
 impl Catalog for FakeSystem {
     fn browsers(&self) -> Result<Vec<Browser>, PortError> {
+        self.browser_reads.set(self.browser_reads.get() + 1);
         Ok(self.browsers.borrow().clone())
     }
 

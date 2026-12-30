@@ -1327,17 +1327,16 @@ fn a_rule_that_exists_is_named_instead_of_added() {
 }
 
 #[test]
-fn copying_takes_the_link_and_closes_the_picker() {
+fn copying_leaves_one_link_ready_to_join_the_next() {
     let mut bench = Bench::asking();
     let copied = |bench: &Bench| bench.system.clipboard.borrow().clone();
     bench.click(&["https://a.example/"]);
     bench.choose("share");
     assert!(bench.picker.is_some());
     bench.choose("copy");
-    assert!(bench.picker.is_none());
+    assert!(bench.picker.is_some());
     assert_eq!(copied(&bench).as_deref(), Some("https://a.example/"));
-    // Several links have to be opened or discarded.
-    bench.click(&["https://a.example/", "https://b.example/"]);
+    bench.click(&["https://b.example/"]);
     bench.choose("copy");
     let both = "https://a.example/\nhttps://b.example/";
     assert_eq!(copied(&bench).as_deref(), Some(both));
@@ -1879,6 +1878,10 @@ fn the_list_of_browsers_is_ordered_hidden_and_lettered() {
         },
     );
     assert_eq!(names(&bench)[..2], ["Safari", "Firefox"]);
+    let Control::Items(shown) = &bench.row("shown").control else {
+        unreachable!("the browser list");
+    };
+    assert_eq!(shown.selected, [Key::from("shown/browser:safari")]);
     // The line keeps the keyboard, so a screen reader hears it from here.
     let place = format!("Safari, 1 of {}", before.len());
     assert_eq!(bench.said, [(Surface::Settings, place)]);

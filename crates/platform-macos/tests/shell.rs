@@ -2,7 +2,8 @@
 //! screen. Run it with `--all-features`.
 //!
 //! `shell -- pictures FOLDER` writes pictures of the picker and the menu, and
-//! `shell -- time` measures how long the picker takes.
+//! `shell -- time` measures how long the picker takes. `shell -- time-order`
+//! measures a browser move with a long list and a menu that follows it.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -21,12 +22,12 @@ mod mac {
 
     use viareto_platform_macos::MacShell;
     use viareto_platform_macos::probe::{
-        Handed, Probe, holds_modifiers, may_press, press_for_real,
+        Handed, Probe, click_status, drag_for_real, holds_modifiers, may_press, press_for_real,
     };
     use viareto_ui_model::{
-        Action, Button, ButtonRole, Change, Content, Control, Dialog, Entry, Event, Form, Items,
-        KeyName, Listened, Modifier, Origin, Picker, Piece, Row, Screen, Section, Sender, Sheet,
-        Shell as _, Shortcut, Signal, Surface, Taken, TextField, Time, samples,
+        Action, Button, ButtonRole, Change, Command, Content, Control, Dialog, Entry, Event, Form,
+        Items, KeyName, Listened, Modifier, Origin, Picker, Piece, Row, Screen, Section, Sender,
+        Sheet, Shell as _, Shortcut, Signal, Surface, Taken, TextField, Time, samples,
     };
 
     const RETURN: u16 = 36;
@@ -98,6 +99,26 @@ mod mac {
 
     fn pressed(key: &str, held: &[Modifier]) -> Vec<(String, Vec<Modifier>)> {
         vec![(key.to_owned(), held.to_vec())]
+    }
+
+    fn the_menu_does_not_wait_for_the_picker(bench: &mut Bench) {
+        bench.show(Surface::TrayMenu, samples::content(Surface::TrayMenu));
+        assert!(!bench.probe.menu().is_empty());
+        assert!(!bench.probe.has_panel());
+        // A link may arrive before the first browser scan finishes.
+        // AppKit can build the empty panel while the application routes it.
+        assert!(
+            bench
+                .probe
+                .hand_over("NSUserActivityTypeBrowsingWeb", Some("https://a.example/"))
+        );
+        bench.wait();
+        assert!(bench.probe.has_panel());
+        assert!(!bench.probe.is_open());
+        bench.picker(|_| {});
+        assert!(bench.probe.is_open());
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+        MacShell.hide(Surface::TrayMenu);
     }
 
     fn the_keyboard_chooses(bench: &mut Bench) {
@@ -203,6 +224,103 @@ mod mac {
         bench.probe.point_at("Chrome, profile Work");
         assert_eq!(marked(bench), "Chrome, profile Work");
         assert_eq!(bench.focus(), "filter");
+    }
+
+    fn a_quiet_picker_follows_only_the_pointer(bench: &mut Bench) {
+        let hint = "Click here to use the keys";
+        for layout in [
+            viareto_ui_model::Layout::Row,
+            viareto_ui_model::Layout::List,
+        ] {
+            bench.picker(|picker| {
+                picker.quiet = Some(hint.into());
+                picker.layout = layout;
+            });
+            let holder = bench.probe.holder(Surface::Picker);
+            assert_eq!(bench.probe.marked(), None);
+            for name in ["Firefox", "Chrome, profile Work"] {
+                bench.probe.point_at(name);
+                assert_eq!(bench.probe.marked().as_deref(), Some(name));
+                assert!(!bench.probe.picker_has_keyboard());
+                assert_eq!(bench.probe.holder(Surface::Picker), holder);
+                assert_eq!(bench.probe.line().0, hint);
+            }
+            bench.probe.leave_picker();
+            assert_eq!(bench.probe.marked(), None);
+            bench.probe.point_at("Chrome, profile Work");
+            bench.probe.point_at("copy");
+            assert_eq!(bench.probe.marked(), None);
+            assert!(bench.used().is_empty());
+            // Hovering over a profile did not select it for the keyboard.
+            bench.probe.point_at("Chrome, profile Work");
+            bench.redraw(|picker| picker.quiet = None);
+            assert_eq!(bench.probe.marked().as_deref(), Some("Firefox"));
+            assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+        }
+    }
+
+    fn pointing_at_an_action_does_not_press_it(bench: &mut Bench) {
+        let actions = ["edit-link", "code", "copy", "share"];
+        for quiet in [true, false] {
+            bench.picker(|picker| picker.quiet = quiet.then(|| "Click for keys".into()));
+            let holder = bench.probe.holder(Surface::Picker);
+            let marked = bench.probe.marked();
+            for name in actions {
+                bench.probe.point_at(name);
+                for other in actions {
+                    assert_eq!(
+                        bench.probe.highlighted_action(other),
+                        other == name,
+                        "{other}"
+                    );
+                }
+                assert_eq!(bench.probe.marked(), marked);
+                assert_eq!(bench.probe.holder(Surface::Picker), holder);
+                assert!(!bench.probe.picker_has_keyboard());
+            }
+            bench.probe.leave_picker();
+            assert!(!bench.probe.highlighted_action("share"));
+            bench.probe.point_at("copy");
+            bench.probe.point_at("Firefox");
+            assert!(!bench.probe.highlighted_action("copy"));
+            bench.redraw(|picker| picker.actions[0].button.enabled = false);
+            bench.probe.point_at("edit-link");
+            assert!(!bench.probe.highlighted_action("edit-link"));
+            assert!(bench.used().is_empty());
+            bench.probe.point_at("copy");
+            assert!(bench.probe.click_action("copy"));
+            assert_eq!(bench.used(), pressed("copy", &[]));
+            bench.probe.leave_picker();
+            assert!(!bench.probe.highlighted_action("copy"));
+        }
+
+        bench.picker(|picker| *picker = samples::waiting());
+        bench.probe.point_at("each");
+        assert!(bench.probe.highlighted_action("each"));
+        bench.probe.point_at("discard");
+        assert!(!bench.probe.highlighted_action("each"));
+        assert!(bench.probe.highlighted_action("discard"));
+        assert!(bench.used().is_empty());
+        bench.redraw(|picker| {
+            picker.waiting.as_mut().unwrap().buttons[1].enabled = false;
+        });
+        assert!(!bench.probe.highlighted_action("discard"));
+    }
+
+    fn a_background_link_puts_settings_away(bench: &mut Bench) {
+        bench.show(SETTINGS, samples::content(SETTINGS));
+        bench.probe.show_offscreen(SETTINGS);
+        assert!(bench.probe.window_visible(SETTINGS));
+        bench.picker(|picker| picker.quiet = Some("Click for keys".into()));
+        assert!(bench.probe.is_open());
+        assert!(!bench.probe.picker_has_keyboard());
+        assert!(!bench.probe.window_visible(SETTINGS));
+        // Settings is still available, with the same controls.
+        bench.probe.show_offscreen(SETTINGS);
+        assert!(bench.probe.window_visible(SETTINGS));
+        MacShell.hide(Surface::Picker);
+        MacShell.hide(SETTINGS);
+        bench.wait();
     }
 
     fn a_double_click_on_a_link_chooses_nothing(bench: &mut Bench) {
@@ -311,10 +429,17 @@ mod mac {
         let l = bench.key(37, "l", &[Modifier::Command]);
         assert_eq!(l, pressed("edit-link", &[]));
         let (_, before) = bench.probe.layout();
-        let editing = samples::editing(None);
+        let editing = samples::editing_with_buttons(None);
         bench.redraw(|picker| *picker = editing);
         // It has the keyboard, behind the text.
         assert_eq!(bench.focus(), "link");
+        assert!(!bench.probe.click_action("edit-link"));
+        for key in ["apply-link", "cancel-edit"] {
+            bench.probe.point_at(key);
+            assert!(bench.probe.highlighted_action(key));
+            assert!(bench.probe.click_action(key));
+            assert_eq!(bench.used(), pressed(key, &[]));
+        }
         assert_eq!(
             bench.probe.link().as_deref(),
             Some("Not encrypted http://links.example/page?id=2")
@@ -350,15 +475,24 @@ mod mac {
         bench.key(UP, "\u{f700}", &[]);
 
         // Nothing can be chosen for a text that is no link.
-        let refused = samples::editing(Some("Begin with https://"));
+        let refused = samples::editing_with_buttons(Some("Begin with https://"));
         bench.redraw(|picker| *picker = refused);
         assert_eq!(bench.focus(), "link");
         assert_eq!(bench.probe.line().0, "Begin with https://");
         assert_eq!(bench.probe.marked(), None);
         assert!(!bench.probe.click("Firefox") || bench.used().is_empty());
 
+        bench.probe.point_at("apply-link");
+        assert!(!bench.probe.highlighted_action("apply-link"));
+        assert!(bench.probe.click_action("apply-link"));
+        assert!(bench.used().is_empty());
+        assert!(bench.probe.click_action("cancel-edit"));
+        assert_eq!(bench.used(), pressed("cancel-edit", &[]));
         // Escape brings the link back, and the entries get the keyboard.
-        assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("edit-link", &[]));
+        assert_eq!(
+            bench.key(ESCAPE, "\u{1b}", &[]),
+            pressed("cancel-edit", &[])
+        );
         bench.picker(|_| {});
         assert_eq!(bench.focus(), "Firefox");
         assert_eq!(bench.probe.link(), None);
@@ -472,9 +606,102 @@ mod mac {
         assert_eq!(bench.used()[0].0, "firefox/private");
     }
 
+    fn check_row(cells: &[[f64; 4]], width: f64) {
+        let left = cells[0][0];
+        let [x, _, w, _] = *cells.last().unwrap();
+        let offset = (left + x + w - width) / 2.0;
+        assert!(
+            offset.abs() <= 1.0,
+            "row offset {offset} in {width}: {cells:?}"
+        );
+        let mut gaps = cells
+            .windows(2)
+            .map(|pair| pair[1][0] - (pair[0][0] + pair[0][2]));
+        let first = gaps.next().unwrap();
+        assert!(
+            gaps.all(|gap| (gap - first).abs() <= 1.0),
+            "uneven gaps: {cells:?}"
+        );
+    }
+
+    fn two_browsers_stay_centered_when_the_next_address_is_wider(bench: &mut Bench) {
+        let [first, next] = [
+            "https://docs.example/plan",
+            "https://docs.example/guide/getting-started-with-the-application",
+        ]
+        .map(|address| {
+            bench.picker(|picker| {
+                picker.always = None;
+                picker.link = Some(address.into());
+            });
+            let (cells, [width, _]) = bench.probe.layout();
+            assert_eq!(cells.len(), 2);
+            check_row(&cells, width);
+            let (stretched, panel, inset) = bench.probe.stretched_row();
+            check_row(&stretched, panel);
+            // An inset on the reused buttons can survive the move of the
+            // row itself and shift them a second time on the first frame.
+            assert!(inset.abs() <= 1.0, "extra inset {inset}");
+            width
+        });
+        assert!(next > first, "{first} then {next}");
+    }
+
+    fn the_prepared_buttons_serve_the_first_and_later_links(bench: &mut Bench) {
+        let Content::Picker(mut picker) = samples::content(Surface::Picker) else {
+            unreachable!();
+        };
+        // At startup the destination is known, but there is no site yet.
+        picker.entries[0].menu.clear();
+        MacShell.hide(Surface::Picker);
+        MacShell.prepare(&picker);
+        bench.wait();
+        let prepared = bench.probe.picker_buttons("Firefox", "copy").unwrap();
+        assert!(!bench.probe.is_open());
+
+        bench.picker(|_| {});
+        assert_eq!(
+            bench.probe.picker_buttons("Firefox", "copy").unwrap(),
+            prepared
+        );
+        assert!(
+            bench
+                .probe
+                .context_menu("Firefox")
+                .last()
+                .unwrap()
+                .contains("links.example")
+        );
+        bench.picker(|picker| {
+            picker.link = Some("https://second.example/".into());
+            let Entry::Command(rule) = picker.entries[0].menu.last_mut().unwrap() else {
+                unreachable!();
+            };
+            rule.label = "Always Open second.example Here".into();
+        });
+        assert_eq!(
+            bench.probe.picker_buttons("Firefox", "copy").unwrap(),
+            prepared
+        );
+        assert_eq!(bench.probe.line().0, "second.example");
+        assert!(
+            bench
+                .probe
+                .choose_in_context("Firefox", "Always Open second.example Here")
+        );
+        assert_eq!(bench.used()[0].0, "firefox/rule");
+
+        bench.picker(|picker| picker.entries[0].menu.clear());
+        assert!(bench.probe.context_menu("Firefox").is_empty());
+        bench.picker(|picker| picker.entries[0].label = "Firefox Nightly".into());
+        assert!(!bench.probe.click("Firefox"));
+        assert!(bench.probe.click("Firefox Nightly"));
+        assert_eq!(bench.used()[0].0, "firefox");
+    }
+
     fn the_picker_closes_and_an_update_keeps_the_focus(bench: &mut Bench) {
         bench.picker(|_| {});
-        assert!(bench.probe.has_mask());
+        assert!(bench.probe.has_switcher_background());
         bench.key(RIGHT, "\u{f703}", &[]);
         let mut screen = bench.screen.take().unwrap();
         let mut content = screen.frame().content.clone();
@@ -485,6 +712,7 @@ mod mac {
         bench.screen = Some(screen);
         bench.wait();
         assert_eq!(bench.probe.line().0, "3 links");
+        assert!(bench.probe.has_switcher_background());
         assert_eq!(bench.key(RETURN, "\r", &[]), pressed("chrome:work", &[]));
 
         MacShell.hide(Surface::Picker);
@@ -618,6 +846,12 @@ mod mac {
         };
         // The link has a line of its own, and nothing is marked.
         assert_eq!(bench.probe.link().as_deref(), sample.link_text());
+        let offset = bench.probe.link_offset();
+        assert!(offset.abs() <= 1.0, "{offset}");
+        bench.redraw(|picker| picker.sign = samples::editing_with_buttons(None).sign);
+        assert!(bench.probe.link_offset() > 1.0);
+        bench.redraw(|picker| picker.sign = None);
+        assert!(bench.probe.link_offset().abs() <= 1.0);
         assert_eq!(bench.probe.marked(), None);
         bench.redraw(|picker| picker.quiet = None);
         assert_eq!(Some(&*bench.probe.line().0), sample.link_text());
@@ -688,7 +922,14 @@ mod mac {
     }
 
     fn a_further_link_moves_no_entry(bench: &mut Bench) {
-        bench.waiting(|picker| many(picker, 2));
+        bench.waiting(|picker| {
+            six(picker);
+            picker.entries.truncate(5);
+            many(picker, 2);
+        });
+        let (cells, width, inset) = bench.probe.stretched_row();
+        check_row(&cells, width);
+        assert!(inset > 1.0, "waiting list did not stretch the row");
         let (entries, [_, before]) = bench.probe.layout();
         bench.redraw(|picker| {
             many(picker, 3);
@@ -726,6 +967,59 @@ mod mac {
         });
         assert_eq!(bench.probe.scrolled()[0], down);
         assert_eq!(bench.focus(), "https://links.example/29");
+    }
+
+    fn an_open_menu_keeps_its_items_until_the_user_clicks_away(bench: &mut Bench) {
+        let surface = Surface::TrayMenu;
+        bench.show(surface, samples::content(surface));
+        let shown = bench.probe.menu();
+        bench.probe.track_menu(true);
+        // Browser discovery can finish while the user is in the menu.
+        for title in ["One change", "The last change"] {
+            let Content::Tray(mut tray) = samples::content(surface) else {
+                unreachable!()
+            };
+            tray.entries = vec![Entry::Heading(title.into())];
+            bench.show(surface, Content::Tray(tray));
+            assert_eq!(
+                bench.probe.menu(),
+                shown,
+                "the menu changed under the pointer"
+            );
+        }
+        bench.probe.track_menu(false);
+        bench.wait();
+        assert_eq!(bench.probe.menu(), ["The last change"]);
+        assert!(bench.used().is_empty());
+
+        // The close callback can precede dispatch of the command. An
+        // unrelated refresh must not swallow a click on Settings.
+        bench.show(surface, samples::content(surface));
+        bench.probe.track_menu(true);
+        let Content::Tray(mut tray) = samples::content(surface) else {
+            unreachable!()
+        };
+        tray.entries.push(Entry::Heading("Updated".into()));
+        bench.show(surface, Content::Tray(tray));
+        bench.probe.track_menu(false);
+        assert!(bench.probe.choose("Settings…"));
+        assert_eq!(bench.used(), pressed("settings", &[]));
+        bench.wait();
+
+        // Never reinterpret the same key as a changed command.
+        bench.probe.track_menu(true);
+        let Content::Tray(mut tray) = samples::content(surface) else {
+            unreachable!()
+        };
+        tray.entries = vec![Entry::Command(Command::new(
+            "settings",
+            "Different command",
+        ))];
+        bench.show(surface, Content::Tray(tray));
+        assert!(bench.probe.choose("Settings…"));
+        assert!(bench.used().is_empty());
+        bench.probe.track_menu(false);
+        bench.wait();
     }
 
     fn the_menu_is_the_one_of_the_system(bench: &mut Bench) {
@@ -1055,6 +1349,199 @@ mod mac {
         assert_eq!(bench.changes(), change("unwrap", timed));
     }
 
+    fn many_browsers(form: &mut Form) {
+        let list = items(form, "shown");
+        let sample = list.items[0].clone();
+        list.items = (0..32)
+            .map(|index| {
+                let mut browser = sample.clone();
+                browser.key = viareto_ui_model::Key::new(format!("shown/{index}"));
+                browser.label = format!("Browser {index}");
+                browser.rows[0].key = browser.key.part("on");
+                browser.rows[1].key = browser.key.part("letter");
+                browser
+            })
+            .collect();
+        list.selected = vec![list.items[0].key.clone()];
+    }
+
+    fn browser_arrows_line_up_with_launch_arguments(bench: &mut Bench) {
+        bench.settings("browsers", |form| {
+            many_browsers(form);
+            let list = items(form, "shown");
+            list.items.truncate(3);
+            list.items[1].label = "Firefox (private window)".into();
+            list.items[1].detail = Some("--start-maximized".into());
+            list.selected = vec![list.items[1].key.clone()];
+        });
+        // A short screen can leave the table below the fold. AppKit only
+        // creates the cells in view, including after a row moves.
+        bench.probe.squeeze(SETTINGS, 384.0);
+        bench.wait();
+        let check = |bench: &Bench, order: [usize; 3]| {
+            bench.probe.scroll(SETTINGS, 10_000.0);
+            bench.wait();
+            assert_eq!(bench.probe.in_view(SETTINGS, "shown", None), [0, 3, 3]);
+            let rows = order
+                .into_iter()
+                .enumerate()
+                .map(|(row, id)| {
+                    let key = format!("shown/{id}");
+                    let keys = [
+                        format!("{key}/letter"),
+                        format!("move-up:{key}"),
+                        format!("move-down:{key}"),
+                    ];
+                    let keys = keys.each_ref().map(String::as_str);
+                    let start = Instant::now();
+                    loop {
+                        if let Some(columns) =
+                            bench.probe.line_columns(SETTINGS, "shown", row, &keys)
+                        {
+                            break columns;
+                        }
+                        assert!(
+                            start.elapsed() < Duration::from_secs(1),
+                            "missing {keys:?} in row {row}"
+                        );
+                        bench.wait();
+                    }
+                })
+                .collect::<Vec<_>>();
+            for row in &rows[1..] {
+                for (left, other) in rows[0].iter().zip(row) {
+                    assert!((left - other).abs() < 1.0, "{order:?}: {rows:?}");
+                }
+            }
+        };
+        check(bench, [0, 1, 2]);
+        bench.update(|form| items(form, "shown").items.swap(1, 2), None);
+        check(bench, [0, 2, 1]);
+    }
+
+    fn moving_a_browser_keeps_the_list_in_place(bench: &mut Bench) {
+        bench.settings("browsers", many_browsers);
+        bench.probe.squeeze(SETTINGS, 348.0);
+        bench.wait();
+        let page_top = bench.probe.scroll(SETTINGS, 290.0);
+        assert!(page_top > 0.0);
+        let [first, end, count] = bench.probe.in_view(SETTINGS, "shown", Some(21));
+        assert!(
+            first > 0 && end < count && first + 3 < end,
+            "page {page_top}, rows {first}..{end} of {count}"
+        );
+        let middle = first.midpoint(end);
+        let key = format!("shown/{middle}");
+        let before = bench
+            .probe
+            .line_view(SETTINGS, "shown", middle)
+            .expect("a row");
+        let top = bench.probe.list_top(SETTINGS, "shown");
+        // A drop in the middle must not scroll to the old selection at the top.
+        assert!(bench.probe.drag(
+            SETTINGS,
+            "shown",
+            middle.cast_signed(),
+            middle.cast_signed() + 1
+        ));
+        assert_eq!(
+            bench.changes(),
+            change(
+                "shown",
+                Change::Moved {
+                    item: key.as_str().into(),
+                    before: Some(viareto_ui_model::Key::new(format!("shown/{}", middle + 2))),
+                }
+            )
+        );
+        bench.update(
+            |form| items(form, "shown").items.swap(middle, middle + 1),
+            None,
+        );
+        let after = bench.probe.list_top(SETTINGS, "shown");
+        assert!(
+            (top - after).abs() < 1.0,
+            "list jumped from {top} to {after}"
+        );
+        assert_eq!(
+            Some(before),
+            bench.probe.line_view(SETTINGS, "shown", middle + 1)
+        );
+        assert!(bench.changes().is_empty());
+
+        // The same arrow now belongs to the new position. No click on
+        // the name or check box is needed first.
+        assert!(bench.probe.press(SETTINGS, &format!("move-up:{key}")));
+        let neighbor = viareto_ui_model::Key::new(format!("shown/{}", middle + 1));
+        assert_eq!(
+            bench.changes(),
+            change(
+                "shown",
+                Change::Moved {
+                    item: key.as_str().into(),
+                    before: Some(neighbor),
+                }
+            )
+        );
+        bench.update(
+            |form| {
+                let list = items(form, "shown");
+                list.items.swap(middle, middle + 1);
+                list.selected = vec![key.as_str().into()];
+            },
+            None,
+        );
+        assert!((bench.probe.list_top(SETTINGS, "shown") - top).abs() < 1.0);
+        assert!((bench.probe.scroll(SETTINGS, 0.0) - page_top).abs() < 1.0);
+
+        // Option+Down reveals the moved line as it crosses the bottom edge.
+        let [_, end, _] = bench.probe.in_view(SETTINGS, "shown", None);
+        for at in middle..end {
+            bench
+                .probe
+                .key_in_list(SETTINGS, "shown", DOWN, &[Modifier::Alt]);
+            assert!(matches!(bench.changes().as_slice(),
+                [(_, Change::Moved { item, .. })] if item.as_str() == key
+            ));
+            bench.update(|form| items(form, "shown").items.swap(at, at + 1), None);
+        }
+        let [start, after, _] = bench.probe.in_view(SETTINGS, "shown", None);
+        assert!(
+            start > first && start <= middle && after > end,
+            "expected to reveal row {end} after {first}..{end}, got {start}..{after}"
+        );
+        assert!((bench.probe.scroll(SETTINGS, 0.0) - page_top).abs() < 1.0);
+    }
+
+    // Times the native update alone. The wait between frames is outside the measurement.
+    fn time_order(bench: &mut Bench) {
+        bench.settings("browsers", many_browsers);
+        let [first, end, _] = bench.probe.in_view(SETTINGS, "shown", Some(21));
+        let middle = first.midpoint(end);
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            let screen = bench.screen.as_mut().expect("settings");
+            let Content::Form(mut form) = screen.frame().content.clone() else {
+                unreachable!()
+            };
+            items(&mut form, "shown").items.swap(middle, middle + 1);
+            let Control::Choice { options, .. } = &mut row(&mut form, "primary").control else {
+                unreachable!()
+            };
+            options.swap(1, 2);
+            let frame = screen.update(Content::Form(form), None).expect("a change");
+            let start = Instant::now();
+            bench.probe.draw_now(frame);
+            times.push(start.elapsed());
+            bench.wait();
+        }
+        times.sort();
+        println!(
+            "20 moves in 32 browser rows, median {:?}, slowest {:?}",
+            times[10], times[19]
+        );
+    }
+
     fn a_list_is_ordered_by_mouse_and_keyboard(bench: &mut Bench) {
         const UP: u16 = 126;
         const DOWN: u16 = 125;
@@ -1081,10 +1568,18 @@ mod mac {
         assert!(bench.probe.select_line(SETTINGS, "shown", 0));
         let selected = Change::Selected(vec!["shown/firefox".into()]);
         assert_eq!(bench.changes(), change("shown", selected));
-        // A click moves the selected row without toggling its check box.
-        assert!(bench.probe.press(SETTINGS, "move-up:shown"));
+        // Each arrow belongs to its row even with another row selected.
+        assert!(!bench.probe.press(SETTINGS, "move-up:shown"));
+        assert!(bench.probe.press(SETTINGS, "move-up:shown/chrome:work"));
+        assert_eq!(
+            bench.changes(),
+            moved("shown/chrome:work", Some("shown/firefox"))
+        );
+        assert!(bench.probe.press(SETTINGS, "move-down:shown/chrome:work"));
         assert_eq!(bench.changes(), []);
-        assert!(bench.probe.press(SETTINGS, "move-down:shown"));
+        assert!(bench.probe.press(SETTINGS, "move-up:shown/firefox"));
+        assert_eq!(bench.changes(), []);
+        assert!(bench.probe.press(SETTINGS, "move-down:shown/firefox"));
         assert_eq!(bench.changes(), moved("shown/firefox", None));
         let alt = [Modifier::Alt];
         bench.probe.key_in_list(SETTINGS, "shown", DOWN, &alt);
@@ -1507,6 +2002,78 @@ mod mac {
         std::thread::sleep(Duration::from_millis(600));
     }
 
+    fn short_drags_reorder_visible_browsers(bench: &mut Bench) {
+        bench.settings("browsers", many_browsers);
+        bench.probe.work(Duration::from_millis(400));
+        // On a short display the page itself clips most of the table.
+        let page_top = bench.probe.scroll(SETTINGS, 290.0);
+        let [first, end, _] = bench.probe.in_view(SETTINGS, "shown", Some(21));
+        assert!(first > 0 && end >= first + 4, "visible rows {first}..{end}");
+        let middle = first.midpoint(end);
+        let top = bench.probe.list_top(SETTINGS, "shown");
+        let key = |number| viareto_ui_model::Key::new(format!("shown/{number}"));
+        let upper = middle - 1;
+        bench.changes();
+        for (from, to, before) in [(middle, upper, upper), (upper, middle, middle + 1)] {
+            let points = bench.probe.drag_points(SETTINGS, "shown", [from, to]);
+            while_it_works(bench, move || drag_for_real(points));
+            let mut changes = bench.changes();
+            changes.retain(|(_, change)| !matches!(change, Change::Selected(_)));
+            assert_eq!(
+                changes,
+                change(
+                    "shown",
+                    Change::Moved {
+                        item: key(middle),
+                        before: Some(key(before)),
+                    }
+                ),
+                "drag {from} to {to} at {points:?}"
+            );
+            bench.update(
+                |form| {
+                    let list = items(form, "shown");
+                    list.items.swap(from, to);
+                    list.selected = vec![key(middle)];
+                },
+                None,
+            );
+            assert!((top - bench.probe.list_top(SETTINGS, "shown")).abs() < 1.0);
+            assert!((page_top - bench.probe.scroll(SETTINGS, 0.0)).abs() < 1.0);
+        }
+        MacShell.hide(SETTINGS);
+        bench.wait();
+    }
+
+    fn clicks_close_the_status_menu_without_a_command(bench: &mut Bench) {
+        let surface = Surface::TrayMenu;
+        MacShell.listen(&[]);
+        MacShell.hide(surface);
+        let Content::Tray(mut tray) = samples::content(surface) else {
+            unreachable!()
+        };
+        tray.visible = true;
+        bench.show(surface, Content::Tray(tray.clone()));
+        // Give the menu bar host time to position the new item.
+        bench.probe.work(Duration::from_millis(500));
+        let [icon, outside] = bench.probe.status_points();
+        for (index, target) in [outside, icon].into_iter().enumerate() {
+            tray.entries.push(Entry::Heading(format!("Update {index}")));
+            let frame = Screen::new(surface, Content::Tray(tray.clone()))
+                .unwrap()
+                .frame()
+                .clone();
+            while_it_works(bench, move || {
+                click_status(icon, true);
+                // Simulate the refresh triggered by opening the menu.
+                MacShell.show(&frame);
+                click_status(target, false);
+            });
+            assert!(bench.probe.menu().contains(&format!("Update {index}")));
+            assert!(bench.used().is_empty());
+        }
+    }
+
     /// Needs a computer that nobody uses: it presses real keys, and the menu
     /// is on the screen.
     fn real_keys_open_and_close_the_menu(bench: &mut Bench) {
@@ -1612,6 +2179,23 @@ mod mac {
     // panel tried to take it back during the first two seconds.
     fn a_visible_picker_yields_the_keyboard(bench: &mut Bench) {
         let settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();
+        MacShell.show(settings.frame());
+        bench.wait();
+        assert!(bench.probe.window_visible(SETTINGS));
+        bench.picker(|picker| picker.quiet = Some("Click for keys".into()));
+        assert!(!bench.probe.window_visible(SETTINGS));
+        assert!(!bench.probe.picker_has_keyboard());
+        bench.probe.point_at("Chrome, profile Work");
+        assert_eq!(
+            bench.probe.marked().as_deref(),
+            Some("Chrome, profile Work")
+        );
+        bench.probe.point_at("copy");
+        assert!(bench.probe.highlighted_action("copy"));
+        assert_eq!(bench.probe.marked(), None);
+        assert!(!bench.probe.picker_has_keyboard());
+        assert!(bench.used().is_empty());
+        MacShell.hide(Surface::Picker);
         MacShell.show(settings.frame());
         bench.wait();
         assert!(bench.probe.window_visible(SETTINGS));
@@ -1730,11 +2314,20 @@ mod mac {
                 println!("{}", file.display());
             }
         }
-        for part in ["", "quiet-", "names-", "found-", "edit-", "no-link-"] {
+        for part in [
+            "",
+            "quiet-",
+            "quiet-hover-",
+            "quiet-copy-",
+            "names-",
+            "found-",
+            "edit-",
+            "no-link-",
+        ] {
             bench.picker(|picker| match part {
                 "edit-" | "no-link-" => {
                     let problem = (part == "no-link-").then_some("Begin with https://");
-                    *picker = samples::editing(problem);
+                    *picker = samples::editing_with_buttons(problem);
                     six(picker);
                 }
                 "names-" | "found-" => {
@@ -1755,6 +2348,11 @@ mod mac {
                     }
                 }
             });
+            match part {
+                "quiet-hover-" => bench.probe.point_at("Preview"),
+                "quiet-copy-" => bench.probe.point_at("copy"),
+                _ => {}
+            }
             for (look, dark) in [("light", false), ("dark", true)] {
                 let file = folder.join(format!("picker/macos-{part}{look}.png"));
                 bench
@@ -1777,11 +2375,23 @@ mod mac {
         }
     }
 
-    fn time(bench: &mut Bench) {
-        if let Content::Picker(picker) = samples::content(Surface::Picker) {
+    fn time(bench: &mut Bench, started: Instant) {
+        let surface = Surface::TrayMenu;
+        let menu = Screen::new(surface, samples::content(surface)).unwrap();
+        MacShell.show(menu.frame());
+        while bench.probe.menu().is_empty() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            bench.probe.wait(Duration::from_millis(1));
+        }
+        println!("shell and first menu: {:?}", started.elapsed());
+        if let Content::Picker(mut picker) = samples::content(Surface::Picker) {
+            six(&mut picker);
             let start = Instant::now();
             MacShell.prepare(&picker);
-            bench.wait();
+            while bench.probe.picker_buttons("Calendar", "copy").is_none() {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                bench.probe.wait(Duration::from_millis(1));
+            }
             println!("got ready in: {:?}", start.elapsed());
         }
         let mut times: Vec<Duration> = (0..30)
@@ -1794,6 +2404,7 @@ mod mac {
                 let start = Instant::now();
                 MacShell.show(screen.frame());
                 while !bench.probe.is_open() {
+                    assert!(start.elapsed() < Duration::from_secs(10));
                     bench.probe.wait(Duration::from_millis(1));
                 }
                 let time = start.elapsed();
@@ -1817,6 +2428,7 @@ mod mac {
             }
             seen.borrow_mut().push(signal);
         };
+        let started = Instant::now();
         let Some(probe) = Probe::start(hear) else {
             println!("skipped: there is no window session");
             return;
@@ -1833,14 +2445,16 @@ mod mac {
                 pictures(&mut bench, folder);
                 return picture_of_code(&mut bench, folder);
             }
-            Some("time") => return time(&mut bench),
+            Some("time") => return time(&mut bench, started),
+            Some("time-order") => return time_order(&mut bench),
             _ => {}
         }
         for (name, test) in [
             (
-                "the_keyboard_chooses",
-                the_keyboard_chooses as fn(&mut Bench),
+                "the_menu_does_not_wait_for_the_picker",
+                the_menu_does_not_wait_for_the_picker as fn(&mut Bench),
             ),
+            ("the_keyboard_chooses", the_keyboard_chooses),
             (
                 "cancel_and_focus_loss_are_different",
                 cancel_and_focus_loss_are_different,
@@ -1849,6 +2463,14 @@ mod mac {
             (
                 "the_entries_stand_side_by_side",
                 the_entries_stand_side_by_side,
+            ),
+            (
+                "two_browsers_stay_centered_when_the_next_address_is_wider",
+                two_browsers_stay_centered_when_the_next_address_is_wider,
+            ),
+            (
+                "the_prepared_buttons_serve_the_first_and_later_links",
+                the_prepared_buttons_serve_the_first_and_later_links,
             ),
             (
                 "the_mouse_and_the_context_menu_choose",
@@ -1860,6 +2482,18 @@ mod mac {
             ),
             ("waiting_links_are_a_list", waiting_links_are_a_list),
             ("a_quiet_picker_says_so", a_quiet_picker_says_so),
+            (
+                "a_background_link_puts_settings_away",
+                a_background_link_puts_settings_away,
+            ),
+            (
+                "a_quiet_picker_follows_only_the_pointer",
+                a_quiet_picker_follows_only_the_pointer,
+            ),
+            (
+                "pointing_at_an_action_does_not_press_it",
+                pointing_at_an_action_does_not_press_it,
+            ),
             ("the_pointer_marks_an_entry", the_pointer_marks_an_entry),
             (
                 "a_double_click_on_a_link_chooses_nothing",
@@ -1896,6 +2530,10 @@ mod mac {
                 a_picker_gets_ready_out_of_sight,
             ),
             (
+                "an_open_menu_keeps_its_items_until_the_user_clicks_away",
+                an_open_menu_keeps_its_items_until_the_user_clicks_away,
+            ),
+            (
                 "the_menu_is_the_one_of_the_system",
                 the_menu_is_the_one_of_the_system,
             ),
@@ -1930,6 +2568,14 @@ mod mac {
                 a_field_keeps_what_the_user_types,
             ),
             (
+                "browser_arrows_line_up_with_launch_arguments",
+                browser_arrows_line_up_with_launch_arguments,
+            ),
+            (
+                "moving_a_browser_keeps_the_list_in_place",
+                moving_a_browser_keeps_the_list_in_place,
+            ),
+            (
                 "a_list_is_ordered_by_mouse_and_keyboard",
                 a_list_is_ordered_by_mouse_and_keyboard,
             ),
@@ -1954,15 +2600,29 @@ mod mac {
             println!("test {name} ... ok");
         }
         if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
-            println!("skipped: the tests with real keys, which need a computer that nobody uses");
+            println!("skipped: the mouse and keyboard tests need a dedicated desktop");
             return;
         }
         assert!(may_press(), "the system lets this program press keys");
+        // Close offscreen fixtures before switching to a real desktop.
+        // Otherwise a click in the menu can also resign an old picker.
+        for surface in Surface::ALL {
+            MacShell.hide(surface);
+        }
+        bench.wait();
         bench.probe.appear();
         for (name, test) in [
             (
+                "clicks_close_the_status_menu_without_a_command",
+                clicks_close_the_status_menu_without_a_command as fn(&mut Bench),
+            ),
+            (
+                "short_drags_reorder_visible_browsers",
+                short_drags_reorder_visible_browsers,
+            ),
+            (
                 "real_keys_open_and_close_the_menu",
-                real_keys_open_and_close_the_menu as fn(&mut Bench),
+                real_keys_open_and_close_the_menu,
             ),
             (
                 "another_page_takes_the_keyboard",

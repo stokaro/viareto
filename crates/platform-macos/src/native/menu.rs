@@ -13,7 +13,8 @@ use objc2_app_kit::{
 use objc2_core_foundation::{CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes};
 use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
 use viareto_ui_model::{
-    Alert, Command, Content, Dialog, Entry, Frame, KeyName, Modifier, Signal, Surface, Tone,
+    Action, Alert, Command, Content, Dialog, Entry, Frame, Key, KeyName, Modifier, Serial, Signal,
+    Surface, Tone,
 };
 
 use super::events::Delegate;
@@ -27,8 +28,43 @@ pub struct Tray {
     /// `None` when the user hides the icon.
     item: Option<Retained<NSStatusItem>>,
     pub menu: Retained<NSMenu>,
+    /// AppKit is tracking this menu. Its items must stay in place until the
+    /// click, including a click away from the menu, has finished.
+    tracking: bool,
+    next: Option<Frame>,
     /// The alert that is open.
     alert: Option<Retained<NSAlert>>,
+}
+
+impl Tray {
+    /// AppKit can dispatch the choice just after menuDidClose. A pending
+    /// refresh may describe a different recent link or a disabled command.
+    /// Only carry a click forward if the very same command is still usable.
+    pub(super) fn serial_for(&self, action: &Action) -> Option<Serial> {
+        let Some(next) = &self.next else {
+            return Some(self.frame.serial);
+        };
+        let Action::Used(key, _) = action else {
+            return None;
+        };
+        let command = enabled_command(&self.frame, key)?;
+        (enabled_command(next, key)? == command).then_some(next.serial)
+    }
+}
+
+fn enabled_command<'a>(frame: &'a Frame, key: &Key) -> Option<&'a Command> {
+    fn find<'a>(entries: &'a [Entry], key: &Key) -> Option<&'a Command> {
+        entries.iter().find_map(|entry| match entry {
+            Entry::Command(command) if command.enabled && &command.key == key => Some(command),
+            Entry::Submenu(menu) if menu.enabled => find(&menu.entries, key),
+            _ => None,
+        })
+    }
+
+    match &frame.content {
+        Content::Tray(tray) if frame.dialog.is_none() => find(&tray.entries, key),
+        _ => None,
+    }
 }
 
 /// What an entry of a menu belongs to is in its `tag`, above the modifiers:
@@ -36,6 +72,18 @@ pub struct Tray {
 const SURFACE: u32 = 32;
 
 pub fn show(frame: Frame, mtm: MainThreadMarker) {
+    // Browser discovery and queued links can finish in AppKit's nested
+    // tracking loop. Never tear down the menu it is still tracking.
+    let Some(frame) = with(|state| {
+        if let Some(tray) = state.tray.as_mut().filter(|tray| tray.tracking) {
+            tray.next = Some(frame);
+            None
+        } else {
+            Some(frame)
+        }
+    }) else {
+        return;
+    };
     let Content::Tray(tray) = &frame.content else {
         return;
     };
@@ -106,6 +154,8 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
             frame,
             item,
             menu,
+            tracking: false,
+            next: None,
             alert,
         });
     });
@@ -115,10 +165,21 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
 }
 
+#[cfg(feature = "probe")]
+pub fn status_button(mtm: MainThreadMarker) -> Option<Retained<objc2_app_kit::NSStatusBarButton>> {
+    let item = with(|state| state.tray.as_ref()?.item.clone())?;
+    item.button(mtm)
+}
+
+#[cfg(feature = "probe")]
+pub fn tracking() -> bool {
+    with(|state| state.tray.as_ref().is_some_and(|tray| tray.tracking))
+}
+
 /// Opens the menu as a click on its icon does, or at the pointer when the user
 /// hides the icon.
 pub fn open(mtm: MainThreadMarker) {
-    if is_hidden() {
+    if dismiss() || is_hidden() {
         return;
     }
     let tray = with(|state| {
@@ -135,12 +196,34 @@ pub fn open(mtm: MainThreadMarker) {
     }
 }
 
+/// End tracking before another app or the picker takes over. The system
+/// handles ordinary outside clicks and a second click on the status item.
+pub fn dismiss() -> bool {
+    let menu = with(|state| {
+        let tray = state.tray.as_ref()?;
+        tray.tracking.then(|| tray.menu.clone())
+    });
+    if let Some(menu) = menu {
+        menu.cancelTrackingWithoutAnimation();
+        return true;
+    }
+    false
+}
+
 /// How often an open menu looks for a shortcut.
 const LOOK: f64 = 0.05;
 
 /// The menu is about to open. Until it closes, macOS keeps the shortcuts that
 /// are pressed, so they are taken from there.
 pub fn opened(mtm: MainThreadMarker) {
+    with(|state| {
+        if let Some(tray) = &mut state.tray {
+            tray.tracking = true;
+        }
+    });
+    if !hot_keys::listening() {
+        return;
+    }
     let look = RcBlock::new(move |_: *mut CFRunLoopTimer| take_shortcuts(mtm));
     // SAFETY: the block takes what the timer passes and does not use it. The
     // timer belongs to this thread, and so does the block.
@@ -156,10 +239,30 @@ pub fn opened(mtm: MainThreadMarker) {
 }
 
 pub fn closed(mtm: MainThreadMarker) {
-    // One that was pressed a moment ago must not open the menu again.
-    take_shortcuts(mtm);
+    let pending = with(|state| {
+        let Some(tray) = &mut state.tray else {
+            return false;
+        };
+        tray.tracking = false;
+        tray.next.is_some()
+    });
     if let Some(timer) = with(|state| state.menu_looks.take()) {
         timer.invalidate();
+        // One that was pressed a moment ago must not open the menu again.
+        take_shortcuts(mtm);
+    }
+    if pending {
+        // Leave the delegate callback first. If a newer frame arrived in
+        // between, or the menu reopened, it takes precedence.
+        on_main(|mtm| {
+            let frame = with(|state| {
+                let tray = state.tray.as_mut().filter(|tray| !tray.tracking)?;
+                tray.next.take()
+            });
+            if let Some(frame) = frame {
+                show(frame, mtm);
+            }
+        });
     }
 }
 
@@ -168,10 +271,7 @@ fn take_shortcuts(mtm: MainThreadMarker) {
     if keys.is_empty() {
         return;
     }
-    let menu = with(|state| state.tray.as_ref().map(|tray| tray.menu.clone()));
-    if let Some(menu) = menu {
-        menu.cancelTracking();
-    }
+    dismiss();
     for key in keys {
         report(Signal::Shortcut {
             key,
@@ -181,6 +281,7 @@ fn take_shortcuts(mtm: MainThreadMarker) {
 }
 
 pub fn hide(_: MainThreadMarker) {
+    dismiss();
     let item = with(|state| state.tray.take()).and_then(|tray| tray.item);
     if let Some(item) = item {
         NSStatusBar::systemStatusBar().removeStatusItem(&item);

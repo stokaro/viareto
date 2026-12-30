@@ -1056,6 +1056,7 @@ fn the_picker_asks_once_for_several_links() {
     let question = report.question.unwrap();
     assert_eq!(question.decisions.len(), 2);
     assert_eq!(question.choices.len(), 5);
+    assert_eq!(bench.system.browser_reads.get(), 1);
 
     let options = OpenOptions {
         new_window: true,
@@ -1063,9 +1064,41 @@ fn the_picker_asks_once_for_several_links() {
     };
     let report = bench
         .with(|router| router.answer(question, &Target::profile("chrome", "Default"), options));
+    // The chosen browser might have changed while the picker was open.
+    assert_eq!(bench.system.browser_reads.get(), 2);
     assert_eq!(bench.system.opened(), [opened("Chrome (Home)", &links)]);
     assert!(bench.system.launched.borrow()[0].options.new_window);
     assert_eq!(report.opened.len(), 2);
+}
+
+#[test]
+fn a_delayed_question_uses_the_browsers_present_when_it_opens() {
+    let mut bench = Bench::new();
+    bench.settings.primary = Some(Target::Prompt);
+    let decision = bench.decide("https://a.example/");
+    bench.system.browsers.borrow_mut().remove(1);
+    let report = bench.with(|router| router.open(vec![decision]));
+    let choices = report.question.unwrap().choices;
+    assert!(!choices.is_empty());
+    assert!(
+        choices
+            .iter()
+            .all(|choice| choice.place.app_id().as_str() != "chrome")
+    );
+    assert_eq!(bench.system.browser_reads.get(), 2);
+}
+
+#[test]
+fn a_launch_before_a_question_refreshes_the_browser_list() {
+    let mut bench = Bench::new();
+    bench.rule("Ask", "ask.example", Target::Prompt);
+    let report = bench.route(&click(&["https://a.example/", "https://ask.example/"]));
+    assert_eq!(
+        bench.system.opened(),
+        [opened("Firefox", &["https://a.example/"])]
+    );
+    assert_eq!(report.question.unwrap().decisions.len(), 1);
+    assert_eq!(bench.system.browser_reads.get(), 2);
 }
 
 #[test]

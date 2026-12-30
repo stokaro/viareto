@@ -319,6 +319,17 @@ extern "C" fn pressed(_: *mut c_void, event: *mut c_void, _: *mut c_void) -> i32
     }
 }
 
+/// Whether menu tracking has a registered shortcut to look for.
+pub fn listening() -> bool {
+    with(|state| {
+        state
+            .hot_keys
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.result, Ok(Some(_))))
+    })
+}
+
 /// The shortcuts that were pressed and wait. While a menu is open, macOS
 /// keeps the presses until it closes.
 pub fn waiting(_: MainThreadMarker) -> Vec<Key> {

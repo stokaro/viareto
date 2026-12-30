@@ -122,7 +122,10 @@ impl List {
         open_in: Option<String>,
     ) {
         let mut links = self.links.iter_mut();
-        if let Some(same) = links.find(|other| other.decision.link == decision.link) {
+        // A later click on the original address must not inherit an edit.
+        if let Some(same) = links.find(|other| {
+            other.decision.link == decision.link && other.decision.wanted() == decision.wanted()
+        }) {
             if open_in.is_none() {
                 same.times += times;
                 same.open_in = None;
@@ -144,6 +147,14 @@ impl List {
             put_away: false,
             open_in,
         });
+    }
+
+    /// Apply a validated edit only to the question the user is answering.
+    /// The original address still determines rules and the restart record.
+    pub fn apply_edit(&mut self, id: u64, address: Link) {
+        if let Some(link) = self.links.iter_mut().find(|link| link.id == id) {
+            link.decision.edit(address);
+        }
     }
 
     pub fn check(&mut self, id: u64, checked: bool) {
@@ -371,6 +382,27 @@ mod tests {
     fn links(question: &Question) -> Vec<&str> {
         let decisions = question.decisions.iter();
         decisions.map(|decision| decision.link.as_str()).collect()
+    }
+
+    #[test]
+    fn another_click_on_the_original_link_does_not_inherit_an_edit() {
+        let original = "https://one.example/";
+        let changed = "https://two.example/";
+        let mut list = List::default();
+        list.add(question(&[original]), at(1));
+        let id = list.links()[0].id;
+        list.apply_edit(id, Link::parse(changed).unwrap());
+        list.put_all_away();
+        list.add(question(&[original]), at(2));
+        list.add(question(&[original]), at(3));
+        assert_eq!(list.len(), 2);
+        let earlier = &list.links()[0];
+        assert_eq!(earlier.decision.wanted().as_str(), changed);
+        assert!(earlier.put_away);
+        assert_eq!(earlier.decision.link.as_str(), original);
+        let later = list.asked().next().unwrap();
+        assert_eq!(later.times, 2);
+        assert_eq!(later.decision.wanted().as_str(), original);
     }
 
     #[test]

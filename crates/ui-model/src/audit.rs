@@ -213,12 +213,17 @@ impl Audit {
         }
         if let Some(edit) = &picker.edit {
             self.label(&edit.label, "the field with the link");
-            let mut actions = picker.actions.iter();
-            if !actions.any(|action| action.button.key == edit.cancel) {
-                self.found(Problem::NotThere {
-                    at: edit.key.clone(),
-                    key: edit.cancel.clone(),
-                });
+            for key in edit.apply.iter().chain([&edit.cancel]) {
+                if !picker
+                    .actions
+                    .iter()
+                    .any(|action| &action.button.key == key)
+                {
+                    self.found(Problem::NotThere {
+                        at: edit.key.clone(),
+                        key: key.clone(),
+                    });
+                }
             }
         }
         for action in &picker.actions {

@@ -67,6 +67,9 @@ pub struct Edit {
     pub text: String,
     /// Why the text cannot be opened. No entry can be chosen then.
     pub problem: Option<String>,
+    /// When present, show this action and Cancel next to the field. Apply
+    /// keeps a valid address in the picker without opening a browser.
+    pub apply: Option<Key>,
     /// The action that takes the field away and brings the link back.
     pub cancel: Key,
 }

@@ -142,6 +142,10 @@ impl Links {
         self.height.setConstant(height);
     }
 
+    pub fn buttons(&self) -> &[Retained<NSButton>] {
+        &self.buttons
+    }
+
     /// The control at a spot, scrolled into view.
     pub fn control(&self, spot: Spot) -> Option<&Retained<NSButton>> {
         match spot {
@@ -169,10 +173,6 @@ impl Links {
         lines
             .map(|line| line.detail.stringValue().to_string())
             .collect()
-    }
-
-    pub fn buttons(&self) -> &[Retained<NSButton>] {
-        &self.buttons
     }
 
     /// How far the list is scrolled, how much shows, and how long it is.

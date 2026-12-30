@@ -646,8 +646,29 @@ pub fn editing(problem: Option<&str>) -> Picker {
             None => link.into(),
         },
         problem: problem.map(str::to_owned),
+        apply: None,
         cancel: "edit-link".into(),
     });
+    picker
+}
+
+/// The Mac field with an explicit way to apply or cancel an edit.
+pub fn editing_with_buttons(problem: Option<&str>) -> Picker {
+    let mut picker = editing(problem);
+    let edit = picker.edit.as_mut().expect("the sample has a field");
+    let apply = Button::new("apply-link", "Apply Changes").enabled(problem.is_none());
+    let cancel = Button::new("cancel-edit", "Cancel Changes").shortcut(command('l'));
+    picker
+        .actions
+        .retain(|action| action.button.key != edit.cancel);
+    edit.apply = Some(apply.key.clone());
+    edit.cancel = cancel.key.clone();
+    let buttons = [apply, cancel].map(|button| PickerAction {
+        button,
+        before: true,
+        share: None,
+    });
+    picker.actions.splice(..0, buttons);
     picker
 }
 
@@ -977,6 +998,7 @@ fn running_browser(key: &str) -> [Row; 3] {
         empty: "Every shown browser counts, until you add one.".into(),
         remove: Some("Remove".into()),
         reorder: Some(Reorder {
+            row_buttons: false,
             up: "Move Up".into(),
             down: "Move Down".into(),
         }),
@@ -1075,6 +1097,7 @@ fn browsers() -> Page {
                     empty: "No browser was found.".into(),
                     remove: None,
                     reorder: Some(Reorder {
+                        row_buttons: true,
                         up: "Move Up".into(),
                         down: "Move Down".into(),
                     }),
@@ -1258,6 +1281,7 @@ fn rules() -> Page {
                 empty: "Links open in the primary browser. Add a rule for links that belong elsewhere.".into(),
                 remove: Some("Delete".into()),
                 reorder: Some(Reorder {
+                    row_buttons: false,
                     up: "Move Up".into(),
                     down: "Move Down".into(),
                 }),
@@ -1301,6 +1325,7 @@ fn modes() -> Page {
         empty: "With modes, each has browsers of its own.".into(),
         remove: Some("Delete".into()),
         reorder: Some(Reorder {
+            row_buttons: false,
             up: "Move Up".into(),
             down: "Move Down".into(),
         }),

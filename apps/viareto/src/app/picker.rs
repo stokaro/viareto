@@ -33,6 +33,8 @@ const SHARE: &str = "share";
 pub const CODE: &str = "code";
 /// Shows the field with the link, and takes it away again.
 pub const EDIT: &str = "edit-link";
+pub const APPLY: &str = "apply-link";
+pub const CANCEL_EDIT: &str = "cancel-edit";
 /// The field with the link.
 pub const LINK: &str = "link";
 const NEW_WINDOW: &str = "new-window";
@@ -242,7 +244,7 @@ pub fn origin(link: &Kept, calendar: &dyn Calendar) -> String {
         words.push(day);
     }
     words.push(calendar.time(link.came, false));
-    if link.decision.link.url().scheme() == "http" {
+    if link.decision.wanted().url().scheme() == "http" {
         words.push(say!("link-http-phrase"));
     }
     if link.times > 1 {
@@ -275,7 +277,7 @@ fn waiting(list: &List, calendar: &dyn Calendar, platform: Platform) -> Option<W
     let lines = list.asked().map(|link| WaitingLink {
         check: Check {
             key: key.part(&link.id.to_string()),
-            label: link.decision.link.to_string(),
+            label: link.decision.wanted().to_string(),
             on: Some(link.checked),
         },
         detail: origin(link, calendar),
@@ -413,7 +415,7 @@ pub fn describe(
     let count = question.decisions.len();
     // Only a link that is alone can be changed or stand in a code.
     let single = match question.decisions.as_slice() {
-        [one] if waiting.is_none() => Some(&one.link),
+        [one] if waiting.is_none() => Some(one.wanted()),
         _ => None,
     };
     let text = progress.edit.as_deref().filter(|_| single.is_some());
@@ -427,7 +429,7 @@ pub fn describe(
         Some(link) => vec![link.to_string()],
         None => {
             let all = question.decisions.iter();
-            all.map(|decision| decision.link.to_string()).collect()
+            all.map(|decision| decision.wanted().to_string()).collect()
         }
     };
     // Something else has the focus than usual, so the window says why.
@@ -470,16 +472,26 @@ pub fn describe(
         share: None,
     };
     let mut actions = Vec::new();
+    let inline = platform == Platform::Macos && text.is_some();
     if waiting.is_none() {
-        let words = match text {
-            Some(_) => say!("picker-undo"),
-            None => say!("picker-edit"),
-        };
-        let edit = icon(EDIT, words, Symbol::Edit).shortcut(with_main('l'));
-        actions.push(PickerAction {
-            before: true,
-            ..action(edit.enabled(true))
-        });
+        if inline {
+            let apply = Button::new(APPLY, say!("picker-apply")).enabled(is_fine);
+            let cancel = Button::new(CANCEL_EDIT, say!("picker-undo")).shortcut(with_main('l'));
+            actions.extend([apply, cancel].map(|button| PickerAction {
+                before: true,
+                ..action(button)
+            }));
+        } else {
+            let words = match text {
+                Some(_) => say!("picker-undo"),
+                None => say!("picker-edit"),
+            };
+            let edit = icon(EDIT, words, Symbol::Edit).shortcut(with_main('l'));
+            actions.push(PickerAction {
+                before: true,
+                ..action(edit.enabled(true))
+            });
+        }
         let is_long = link.is_some_and(|link| !code::fits(link));
         let words = match is_long {
             true => say!("picker-code-long"),
@@ -518,7 +530,8 @@ pub fn describe(
             label: say!("column-link"),
             text: text.to_owned(),
             problem: problem.cloned(),
-            cancel: EDIT.into(),
+            apply: inline.then(|| APPLY.into()),
+            cancel: if inline { CANCEL_EDIT } else { EDIT }.into(),
         }),
         waiting,
         note: note.map(|text| (Tone::Secondary, text)),

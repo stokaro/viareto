@@ -49,6 +49,7 @@ mod window;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Instant;
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
@@ -73,6 +74,8 @@ struct State {
     delegate: Option<Retained<Delegate>>,
     tray: Option<menu::Tray>,
     picker: Option<picker::Panel>,
+    /// A share can arrive before AppKit has built the picker.
+    share_host: Option<(i32, Instant)>,
     /// The open windows with a form or a list.
     windows: Vec<window::Window>,
     hot_keys: hot_keys::HotKeys,
@@ -148,14 +151,20 @@ pub fn on_main(work: impl FnOnce(MainThreadMarker) + Send + 'static) {
 fn report(signal: Signal) {
     let report = with(|state| state.report.clone());
     if let Some(report) = report {
+        let arriving = matches!(signal, Signal::Arrived(_) | Signal::Selected(_));
         report(signal);
+        // If a link started the app, let AppKit build the empty panel
+        // while the routing thread looks for browsers.
+        if arriving && with(|state| state.picker.is_none()) {
+            on_main(picker::warm);
+        }
     }
 }
 
 /// The number of the frame that the user sees.
-fn serial(surface: Surface) -> Option<Serial> {
+fn serial(surface: Surface, action: &Action) -> Option<Serial> {
     with(|state| match surface {
-        Surface::TrayMenu => state.tray.as_ref().map(|tray| tray.frame.serial),
+        Surface::TrayMenu => state.tray.as_ref()?.serial_for(action),
         Surface::Picker => state
             .picker
             .as_ref()?
@@ -171,7 +180,7 @@ fn serial(surface: Surface) -> Option<Serial> {
 }
 
 fn act(surface: Surface, action: Action) {
-    if let Some(serial) = serial(surface) {
+    if let Some(serial) = serial(surface, &action) {
         report(Signal::Used(Event {
             surface,
             serial,
@@ -270,8 +279,6 @@ fn start(report: impl Fn(Signal) + 'static, mtm: MainThreadMarker) -> Retained<N
     with(|state| {
         state.report = Some(Rc::new(report));
         state.delegate = Some(delegate);
-        // The panel is made now, so that the first link does not wait for it.
-        state.picker = Some(picker::Panel::new(mtm));
     });
     notices::listen(mtm);
     app

@@ -18,13 +18,14 @@ use objc2_app_kit::{
     NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType, NSImage,
     NSImageView, NSMenu, NSMenuItem, NSOpenPanel, NSPasteboard, NSPasteboardItem,
     NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel,
-    NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView,
-    NSVisualEffectView, NSWindow, NSWindowDelegate as _,
+    NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView,
+    NSUserInterfaceItemIdentification as _, NSView, NSVisualEffectView, NSWindow,
+    NSWindowDelegate as _,
 };
-use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
-    CGImage, CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey, CGWindowListOption,
+    CGEventType, CGMouseButton, CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey,
+    CGWindowListOption,
 };
 use objc2_foundation::{
     NSArray, NSData, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange,
@@ -128,6 +129,11 @@ impl Probe {
         )
     }
 
+    /// Whether the shell has built the picker, even if it is hidden.
+    pub fn has_panel(&self) -> bool {
+        with(|state| state.picker.is_some())
+    }
+
     /// Whether the picker is open.
     pub fn is_open(&self) -> bool {
         with(|state| {
@@ -138,16 +144,43 @@ impl Probe {
         })
     }
 
-    /// Whether the shape of the picker is a mask. Only then does the shadow of
-    /// the window follow its round corners.
-    pub fn has_mask(&self) -> bool {
-        with(|state| {
-            let panel = state.picker.as_ref()?;
-            let back = panel.window.contentView()?;
-            let back = back.downcast::<NSVisualEffectView>().ok()?;
-            back.maskImage()
-        })
-        .is_some()
+    /// Inspect the native background, including the container that actually
+    /// hosts the buttons. Bitmap snapshots alone omit compositor effects.
+    pub fn has_switcher_background(&self) -> bool {
+        use objc2_app_kit::{
+            NSGlassEffectView, NSGlassEffectViewStyle, NSVisualEffectBlendingMode,
+            NSVisualEffectMaterial, NSVisualEffectState,
+        };
+        let Some(window) = with(|state| Some(state.picker.as_ref()?.window.clone())) else {
+            return false;
+        };
+        let Some(back) = window.contentView() else {
+            return false;
+        };
+        if window.isOpaque() || !window.hasShadow() {
+            return false;
+        }
+        if objc2::available!(macos = 26.0) {
+            back.downcast_ref::<NSGlassEffectView>()
+                .is_some_and(|glass| {
+                    glass.style() == NSGlassEffectViewStyle::Regular
+                        && (glass.cornerRadius() - 18.0).abs() < 0.1
+                        && glass.contentView().is_some_and(|content| {
+                            content.bounds().size == back.bounds().size
+                                && !content.subviews().is_empty()
+                        })
+                })
+        } else {
+            back.downcast_ref::<NSVisualEffectView>()
+                .is_some_and(|view| {
+                    view.material() == NSVisualEffectMaterial::HUDWindow
+                        && view.blendingMode() == NSVisualEffectBlendingMode::BehindWindow
+                        && view.state() == NSVisualEffectState::Active
+                        && view
+                            .maskImage()
+                            .is_some_and(|mask| (mask.size().width - 21.0).abs() < 0.1)
+                })
+        }
     }
 
     /// Presses a key in the picker. `code` is the place of the key, `typed`
@@ -194,6 +227,18 @@ impl Probe {
         if let Some(event) = key_event(&window, kind, code, typed, held, repeats) {
             window.sendEvent(&event);
         }
+    }
+
+    /// Keep the native controls alive to compare them across two presentations.
+    pub fn picker_buttons(
+        &self,
+        name: &str,
+        action: &str,
+    ) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        with(|state| {
+            let panel = state.picker.as_ref()?;
+            Some((panel.choices().named(name)?, panel.action(action)?))
+        })
     }
 
     /// Clicks the entry with this name in the picker.
@@ -291,6 +336,35 @@ impl Probe {
         })
     }
 
+    /// The buttons, window width and left inset when the stack offers
+    /// the row spare width or the waiting list requires that width.
+    pub fn stretched_row(&self) -> (Vec<[f64; 4]>, f64, f64) {
+        let (row, list) = with(|state| {
+            let panel = state.picker.as_ref()?;
+            let row = panel.choices().view.arrangedSubviews().firstObject()?;
+            Some((row, panel.links().map(|links| links.view.clone())))
+        })
+        .expect("a row of browsers");
+        let root = row.window().unwrap().contentView().unwrap();
+        let fill = if let Some(list) = list {
+            row.widthAnchor()
+                .constraintEqualToAnchor(&list.widthAnchor())
+        } else {
+            let width = row
+                .widthAnchor()
+                .constraintEqualToAnchor(&root.widthAnchor());
+            width.setPriority(objc2_app_kit::NSLayoutPriorityDefaultLow);
+            width
+        };
+        fill.setActive(true);
+        root.layoutSubtreeIfNeeded();
+        let (cells, [width, _]) = self.layout();
+        let inset = cells[0][0] - row.convertRect_toView(row.bounds(), None).origin.x;
+        fill.setActive(false);
+        root.layoutSubtreeIfNeeded();
+        (cells, width, inset)
+    }
+
     /// The line below the entries, and how many buttons are beside it.
     pub fn line(&self) -> (String, usize) {
         with(|state| {
@@ -305,6 +379,11 @@ impl Probe {
     /// The link below the entries, when that line says something else.
     pub fn link(&self) -> Option<String> {
         with(|state| state.picker.as_ref()?.link())
+    }
+
+    /// Offset of the address from the middle when the stack fills the row.
+    pub fn link_offset(&self) -> f64 {
+        with(|state| state.picker.as_ref().unwrap().link_offset())
     }
 
     /// Clicks a button beside the line of the picker.
@@ -323,7 +402,7 @@ impl Probe {
         with(|state| state.picker.as_ref()?.shown_code())
     }
 
-    /// The label of the entry that the picker marks as the one for Return.
+    /// The label of the entry with the visible mark.
     pub fn marked(&self) -> Option<String> {
         with(|state| state.picker.as_ref()?.choices().marked())
     }
@@ -356,17 +435,15 @@ impl Probe {
         }
     }
 
-    /// Moves the pointer to the middle of an entry, as far as the picker
-    /// knows.
+    /// Moves the pointer to the middle of an entry or a link action, as
+    /// far as the picker knows.
     pub fn point_at(&self, name: &str) {
         let found = with(|state| {
             let panel = state.picker.as_ref()?;
-            let button = panel.choices().named(name)?;
+            let button = panel.choices().named(name).or_else(|| panel.action(name))?;
             Some((panel.window.clone(), button))
         });
-        let Some((window, button)) = found else {
-            return;
-        };
+        let (window, button) = found.expect("the picker has this control");
         let area = button.convertRect_toView(button.bounds(), None);
         let place = NSPoint::new(
             area.origin.x + area.size.width / 2.0,
@@ -388,6 +465,29 @@ impl Probe {
         }
     }
 
+    /// A fast movement can leave the panel without crossing its margin.
+    pub fn leave_picker(&self) {
+        let window = with(|state| state.picker.as_ref().unwrap().window.clone());
+        // SAFETY: this test supplies no user data with the tracking event.
+        let event = unsafe {
+            NSEvent::enterExitEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_trackingNumber_userData(
+                NSEventType::MouseExited, NSPoint::new(-1.0, -1.0),
+                NSEventModifierFlags::empty(), 0.0, window.windowNumber(), None, 0, 0, null_mut(),
+            )
+        };
+        window.mouseExited(&event.expect("a pointer exit"));
+    }
+
+    pub fn highlighted_action(&self, key: &str) -> bool {
+        let button =
+            with(|state| state.picker.as_ref()?.action(key)).expect("the picker has this action");
+        button.isHighlighted() || button.symbolConfiguration().is_some()
+    }
+
+    pub fn picker_has_keyboard(&self) -> bool {
+        with(|state| state.picker.as_ref().unwrap().window.isKeyWindow())
+    }
+
     /// Whether a click that is this far from where the pointer was when the
     /// picker opened would be the second one of a double click.
     pub fn is_second_click(&self, distance: f64) -> bool {
@@ -402,6 +502,35 @@ impl Probe {
     pub fn line_offset(&self) -> f64 {
         with(|state| state.picker.as_ref().map(super::picker::Panel::line_offset))
             .unwrap_or(f64::NAN)
+    }
+
+    /// The center of our status item and a point clear of its menu on a
+    /// dedicated single-display test desktop. Quartz uses a top-left origin.
+    pub fn status_points(&self) -> [[f64; 2]; 2] {
+        assert!(!super::is_hidden());
+        let button = menu::status_button(self.mtm).expect("a visible status item");
+        let window = button.window().expect("a menu bar window");
+        let size = button.bounds().size;
+        let center = NSPoint::new(size.width / 2.0, size.height / 2.0);
+        let point = window.convertPointToScreen(button.convertPoint_toView(center, None));
+        let display = NSScreen::screens(self.mtm)
+            .firstObject()
+            .expect("a display");
+        let size = display.frame().size;
+        assert!(point.x > size.width / 2.0 && point.x < size.width);
+        [
+            [point.x, size.height - point.y],
+            [size.width / 8.0, size.height / 2.0],
+        ]
+    }
+
+    /// Drives the two ends of AppKit's tracking loop without a real menu bar.
+    pub fn track_menu(&self, open: bool) {
+        if open {
+            menu::opened(self.mtm);
+        } else {
+            menu::closed(self.mtm);
+        }
     }
 
     /// The menu of the menu bar item as text, one line per entry.
@@ -438,6 +567,15 @@ impl Probe {
     pub fn window_visible(&self, surface: Surface) -> bool {
         self.window(surface)
             .is_some_and(|window| window.isVisible())
+    }
+
+    /// Let AppKit order a real window behind an offscreen picker without
+    /// taking the keyboard from the person running the tests.
+    pub fn show_offscreen(&self, surface: Surface) {
+        assert!(super::is_hidden());
+        let window = self.window(surface).expect("a window of the shell");
+        window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0));
+        window.orderFrontRegardless();
     }
 
     fn window(&self, surface: Surface) -> Option<Retained<NSWindow>> {
@@ -786,6 +924,80 @@ impl Probe {
         event.is_some_and(|event| window.performKeyEquivalent(&event))
     }
 
+    /// Draws on the main thread now, for timing the work rather than queuing it.
+    pub fn draw_now(&self, frame: &viareto_ui_model::Frame) {
+        super::show(frame.clone(), self.mtm);
+    }
+
+    /// The keys of a pop-up button's choices in display order, without headings.
+    pub fn options(&self, surface: Surface, key: &str) -> Vec<String> {
+        let view = self.view(surface, key).expect("a control");
+        let popup = view.downcast_ref::<NSPopUpButton>().expect("a pop-up");
+        popup
+            .itemArray()
+            .iter()
+            .filter_map(|entry| entry.identifier().map(|key| key.to_string()))
+            .collect()
+    }
+
+    /// Retains the view to tell whether a later update replaced the control.
+    pub fn control(
+        &self,
+        surface: Surface,
+        key: &str,
+    ) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        self.view(surface, key)
+    }
+
+    /// One row in a view-based table, including its child controls.
+    pub fn line_view(
+        &self,
+        surface: Surface,
+        key: &str,
+        row: usize,
+    ) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        let table = self.table(surface, key)?;
+        table.layoutSubtreeIfNeeded();
+        table.viewAtColumn_row_makeIfNecessary(0, row.cast_signed(), true)
+    }
+
+    /// Left edges of controls in one visible row. AppKit can detach a
+    /// moved row from the window hierarchy until its next display pass.
+    pub fn line_columns(
+        &self,
+        surface: Surface,
+        key: &str,
+        row: usize,
+        keys: &[&str],
+    ) -> Option<Vec<f64>> {
+        let table = self.table(surface, key)?;
+        let line = table.viewAtColumn_row_makeIfNecessary(0, row.cast_signed(), true)?;
+        table.layoutSubtreeIfNeeded();
+        line.layoutSubtreeIfNeeded();
+        keys.iter()
+            .map(|key| {
+                let view = controls::find(&line, key)?;
+                Some(
+                    view.convertRect_toView(view.bounds(), Some(&table))
+                        .origin
+                        .x,
+                )
+            })
+            .collect()
+    }
+
+    /// The position of the viewport in the list, in points.
+    pub fn list_top(&self, surface: Surface, key: &str) -> f64 {
+        let table = self.table(surface, key).expect("a list");
+        table
+            .enclosingScrollView()
+            .expect("a scrolling list")
+            .contentView()
+            .bounds()
+            .origin
+            .y
+    }
+
     /// Selects a line of a list.
     pub fn select_line(&self, surface: Surface, key: &str, row: usize) -> bool {
         let view = self.view(surface, key);
@@ -872,6 +1084,29 @@ impl Probe {
 
     fn table(&self, surface: Surface, key: &str) -> Option<Retained<NSTableView>> {
         self.view(surface, key)?.downcast().ok()
+    }
+
+    /// Points in the text column of two visible rows, in screen coordinates.
+    /// Only the dedicated desktop tests use the real pointer.
+    pub fn drag_points(&self, surface: Surface, key: &str, rows: [usize; 2]) -> [[f64; 2]; 2] {
+        assert!(!super::is_hidden());
+        let table = self.table(surface, key).expect("a table");
+        let window = table.window().expect("a settings window");
+        let display = NSScreen::screens(self.mtm)
+            .firstObject()
+            .expect("a display");
+        let height = display.frame().size.height;
+        let visible = table.visibleRect();
+        rows.map(|row| {
+            let line = table.rectOfRow(row.cast_signed());
+            let point = NSPoint::new(line.min().x + 80.0, line.mid().y);
+            assert!(
+                point.y >= visible.min().y && point.y < visible.max().y,
+                "row {row} at {point:?} outside {visible:?}"
+            );
+            let screen = window.convertPointToScreen(table.convertPoint_toView(point, None));
+            [screen.x, height - screen.y]
+        })
     }
 
     /// Drags a line onto another line of the same list.
@@ -1133,11 +1368,7 @@ impl Probe {
         // Leave this window in place while AppKit finishes the same drawing.
         let picture = visible_frame(|delay| {
             self.wait(delay);
-            let image = image_of(&window)?;
-            Some(NSBitmapImageRep::initWithCGImage(
-                NSBitmapImageRep::alloc(),
-                &image,
-            ))
+            image_of(&window)
         });
         window.orderOut(None);
         window.setLevel(level);
@@ -1238,10 +1469,23 @@ impl Probe {
         let window = window.ok_or_else(missing)?;
         window.setAppearance(look(dark).as_deref());
         self.wait(Duration::from_millis(50));
-        let view: Retained<NSView> = window.contentView().ok_or_else(missing)?;
-        let written = write(&view, file);
+        let picture = window
+            .contentView()
+            .and_then(|view| bitmap(&view))
+            .filter(|frame| has_detail(frame))
+            .or_else(|| {
+                // On macOS 26, caching the glass can return just a white
+                // silhouette. Ask WindowServer for this one window instead.
+                visible_frame(|delay| {
+                    self.wait(delay);
+                    image_of(&window).filter(|frame| has_detail(frame))
+                })
+            });
         window.setAppearance(None);
-        written
+        let picture = picture.ok_or_else(|| {
+            std::io::Error::other(format!("{}: no content inside the panel", file.display()))
+        })?;
+        save(&picture, file)
     }
 }
 
@@ -1340,12 +1584,40 @@ fn read(view: &NSView, lines: &mut Vec<String>) {
 
 fn write(view: &NSView, file: &Path) -> std::io::Result<()> {
     let missing = || std::io::Error::other("the view cannot be drawn");
-    let bounds = view.bounds();
-    let picture = view
-        .bitmapImageRepForCachingDisplayInRect(bounds)
-        .ok_or_else(missing)?;
-    view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
+    let picture = bitmap(view).ok_or_else(missing)?;
     save(&picture, file)
+}
+
+fn bitmap(view: &NSView) -> Option<Retained<NSBitmapImageRep>> {
+    let bounds = view.bounds();
+    let picture = view.bitmapImageRepForCachingDisplayInRect(bounds)?;
+    view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
+    Some(picture)
+}
+
+/// A picker or QR code has contrasting pixels well inside its rounded
+/// outline. A solid fill with antialiased corners is still a blank picture.
+fn has_detail(frame: &NSBitmapImageRep) -> bool {
+    let (width, height) = (frame.pixelsWide(), frame.pixelsHigh());
+    let gray = objc2_app_kit::NSColorSpace::genericGrayColorSpace();
+    let (mut low, mut high) = (1.0_f64, 0.0_f64);
+    // A long filtered list may have just two results at the top.
+    for y in 1..=19 {
+        for x in 3..=17 {
+            if let Some(color) = frame
+                .colorAtX_y(width * x / 20, height * y / 20)
+                .filter(|pixel| pixel.alphaComponent() > 0.5)
+                .and_then(|pixel| pixel.colorUsingColorSpace(&gray))
+            {
+                low = low.min(color.whiteComponent());
+                high = high.max(color.whiteComponent());
+                if high - low > 0.1 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn visible_frame(
@@ -1375,18 +1647,30 @@ fn has_window(picture: &NSBitmapImageRep) -> bool {
     deprecated,
     reason = "ScreenCaptureKit is a whole framework for one picture in a test"
 )]
-fn image_of(window: &NSWindow) -> Option<CFRetained<CGImage>> {
-    objc2_core_graphics::CGWindowListCreateImage(
+fn image_of(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> {
+    let image = objc2_core_graphics::CGWindowListCreateImage(
         // The null rectangle stands for the frame of the window.
         NSRect::new(NSPoint::new(f64::INFINITY, f64::INFINITY), NSSize::ZERO),
         CGWindowListOption::OptionIncludingWindow,
         window.windowNumber() as u32,
         CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::BestResolution,
-    )
+    )?;
+    Some(NSBitmapImageRep::initWithCGImage(
+        NSBitmapImageRep::alloc(),
+        &image,
+    ))
 }
 
 fn save(picture: &NSBitmapImageRep, file: &Path) -> std::io::Result<()> {
     let missing = || std::io::Error::other("the picture cannot be written");
+    // Publish in a common color space without embedding the test display's
+    // hardware-specific profile in the PNG.
+    let picture = picture
+        .bitmapImageRepByConvertingToColorSpace_renderingIntent(
+            &objc2_app_kit::NSColorSpace::sRGBColorSpace(),
+            objc2_app_kit::NSColorRenderingIntent::Default,
+        )
+        .ok_or_else(missing)?;
     // SAFETY: no properties are passed.
     let data = unsafe {
         picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
@@ -1440,6 +1724,63 @@ fn choose(menu: &NSMenu, title: &str) -> bool {
 /// Whether this program may press keys for the user.
 pub fn may_press() -> bool {
     objc2_core_graphics::CGPreflightPostEventAccess()
+}
+
+/// Post a sequence of pointer events from one source on a dedicated display.
+fn mouse() -> impl Fn(CGEventType, [f64; 2]) {
+    assert!(std::env::var_os("VIARETO_TEST_SCREEN").is_some());
+    let source = CGEventSource::new(CGEventSourceStateID::Private);
+    move |kind, point| {
+        let event = CGEvent::new_mouse_event(
+            source.as_deref(),
+            kind,
+            NSPoint::new(point[0], point[1]),
+            CGMouseButton::Left,
+        )
+        .expect("a mouse event");
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// Drive a short vertical drag on the same disposable desktop as the
+/// keyboard tests. Give AppKit intermediate events to start its drag session.
+pub fn drag_for_real([start, end]: [[f64; 2]; 2]) {
+    let send = mouse();
+    send(CGEventType::MouseMoved, start);
+    send(CGEventType::LeftMouseDown, start);
+    for step in 1..=12 {
+        let y = start[1] + (end[1] - start[1]) * f64::from(step) / 12.0;
+        send(CGEventType::LeftMouseDragged, [start[0], y]);
+    }
+    send(CGEventType::LeftMouseUp, end);
+}
+
+/// Runs only on the dedicated display used for real keyboard tests. Wait
+/// for AppKit's delegate at both ends, including inside the tracking loop.
+pub fn click_status(point: [f64; 2], opens: bool) {
+    use std::sync::mpsc;
+
+    let send = mouse();
+    send(CGEventType::MouseMoved, point);
+    send(CGEventType::LeftMouseDown, point);
+    send(CGEventType::LeftMouseUp, point);
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until {
+        let (send, receive) = mpsc::channel();
+        super::on_main(move |_| {
+            let _ = send.send(menu::tracking());
+        });
+        if receive.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(opens) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A failed check must also release the nested menu loop.
+    super::on_main(|_| {
+        menu::dismiss();
+    });
+    panic!("expected menu tracking {opens} after click at {point:?}");
 }
 
 /// Presses a key of the real keyboard while others are held, keeps it down while
