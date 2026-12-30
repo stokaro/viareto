@@ -307,6 +307,11 @@ impl Probe {
         with(|state| state.picker.as_ref()?.link())
     }
 
+    /// Offset of the address from the middle when the stack fills the row.
+    pub fn link_offset(&self) -> f64 {
+        with(|state| state.picker.as_ref().unwrap().link_offset())
+    }
+
     /// Clicks a button beside the line of the picker.
     pub fn click_action(&self, key: &str) -> bool {
         let button = with(|state| state.picker.as_ref()?.action(key));

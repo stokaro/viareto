@@ -151,7 +151,7 @@ Each shell puts the list of links beside the browsers using its own controls. ma
 
 A script, an agent or an app that wakes up can open a link while the user is typing. A digit in their text must not choose a browser. The picker opens above the other windows and leaves the keyboard where it is. At first it marks no browser and says “Click here to use the keys”.
 
-On macOS, moving the pointer over a browser or profile highlights it even while another app has the keyboard. In that case the highlight disappears when the pointer leaves the entry. The choice for Return stays the same. The link buttons and the buttons below waiting links also respond to the pointer with or without the keyboard. Moving the pointer alone never runs a button’s action.
+On macOS, a link on its own stays centered above the buttons. Moving the pointer over a browser or profile highlights it even while another app has the keyboard. In that case the highlight disappears when the pointer leaves the entry. The choice for Return stays the same. The link buttons and the buttons below waiting links also respond to the pointer with or without the keyboard. Moving the pointer alone never runs a button’s action.
 
 - A click on a browser opens the link at once.
 - A click beside the browsers gives the picker the keyboard. So do "Show 1 Waiting Link…" in the menu and a further link that the user has clicked. On a desktop without a place for the icon, starting Viareto once more does the same.

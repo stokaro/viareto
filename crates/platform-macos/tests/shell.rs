@@ -715,6 +715,12 @@ mod mac {
         };
         // The link has a line of its own, and nothing is marked.
         assert_eq!(bench.probe.link().as_deref(), sample.link_text());
+        let offset = bench.probe.link_offset();
+        assert!(offset.abs() <= 1.0, "{offset}");
+        bench.redraw(|picker| picker.sign = samples::editing(None).sign);
+        assert!(bench.probe.link_offset() > 1.0);
+        bench.redraw(|picker| picker.sign = None);
+        assert!(bench.probe.link_offset().abs() <= 1.0);
         assert_eq!(bench.probe.marked(), None);
         bench.redraw(|picker| picker.quiet = None);
         assert_eq!(Some(&*bench.probe.line().0), sample.link_text());

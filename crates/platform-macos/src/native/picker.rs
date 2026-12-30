@@ -756,6 +756,11 @@ impl Panel {
         self.link.read()
     }
 
+    pub fn link_offset(&self) -> f64 {
+        self.link
+            .offset_when_wide(self.window.frame().size.width - 2.0 * MARGIN)
+    }
+
     pub fn action(&self, key: &str) -> Option<Retained<NSButton>> {
         let mut actions = self.buttons();
         let is = |button: &&Retained<NSButton>| {

@@ -9,7 +9,7 @@ use objc2::runtime::{Bool, ProtocolObject};
 use objc2_app_kit::{
     NSAccessibility as _, NSBezierPath, NSColor, NSImage, NSImageView, NSLayoutAttribute,
     NSLayoutConstraintOrientation, NSLineBreakMode, NSPopover, NSPopoverBehavior, NSStackView,
-    NSTextAlignment, NSTextField, NSTextInputClient as _, NSTextView,
+    NSStackViewGravity, NSTextAlignment, NSTextField, NSTextInputClient as _, NSTextView,
     NSUserInterfaceItemIdentification as _, NSView, NSViewController,
 };
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize};
@@ -48,8 +48,10 @@ impl LinkLine {
             cell.setWraps(false);
         }
         let parts: [&NSView; 4] = [&sign, &word, &link, &field];
+        // The row sometimes takes the full width of the panel. Keep the
+        // address and its warning together in the middle either way.
         for part in parts {
-            view.addArrangedSubview(part);
+            view.addView_inGravity(part, NSStackViewGravity::Center);
         }
         word.setContentCompressionResistancePriority_forOrientation(
             751.0,
@@ -128,6 +130,22 @@ impl LinkLine {
             editor.setSelectedRange(NSRange::new(end, 0));
             editor.scrollRangeToVisible(NSRange::new(end, 0));
         }
+    }
+
+    #[cfg(feature = "probe")]
+    pub fn offset_when_wide(&self, width: f64) -> f64 {
+        // AppKit sometimes stretches this stack on a later presentation.
+        let fill = self.view.widthAnchor().constraintEqualToConstant(width);
+        let root = self.view.window().unwrap().contentView().unwrap();
+        fill.setActive(true);
+        root.layoutSubtreeIfNeeded();
+        let area = self
+            .link
+            .convertRect_toView(self.link.bounds(), Some(&self.view));
+        let offset = area.origin.x + (area.size.width - self.view.bounds().size.width) / 2.0;
+        fill.setActive(false);
+        root.layoutSubtreeIfNeeded();
+        offset
     }
 
     #[cfg(feature = "probe")]
