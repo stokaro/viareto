@@ -1,5 +1,5 @@
 //! A list that the user edits: a table with a view per line. The order
-//! changes by drag, from the keyboard and from the context menu.
+//! changes by drag, with the arrow buttons, from the keyboard and from the context menu.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -7,11 +7,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility as _, NSBorderType, NSButton, NSControlTextEditingDelegate, NSDragOperation,
-    NSDraggingInfo, NSEvent, NSImageView, NSLayoutConstraintOrientation,
-    NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired,
-    NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardWriting,
-    NSResponder, NSScrollView, NSStackViewGravity, NSTableColumn, NSTableView,
+    NSAccessibility as _, NSBorderType, NSButton, NSCellImagePosition,
+    NSControlTextEditingDelegate, NSDragOperation, NSDraggingInfo, NSEvent, NSImage, NSImageView,
+    NSLayoutConstraintOrientation, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow,
+    NSLayoutPriorityRequired, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem,
+    NSPasteboardWriting, NSResponder, NSScrollView, NSStackViewGravity, NSTableColumn, NSTableView,
     NSTableViewDataSource, NSTableViewDelegate, NSTableViewDropOperation, NSTextField,
     NSUserInterfaceItemIdentification as _, NSView,
 };
@@ -92,6 +92,7 @@ pub struct Lines {
     key: Key,
     items: RefCell<Items>,
     enabled: Cell<bool>,
+    arrows: OnceCell<[Retained<NSButton>; 2]>,
     remove: OnceCell<Retained<NSButton>>,
     /// The text while the list is empty.
     empty: OnceCell<Retained<NSTextField>>,
@@ -131,12 +132,11 @@ define_class!(
             row: NSInteger,
             operation: NSTableViewDropOperation,
         ) -> NSDragOperation {
-            if self.dragged(&info.draggingPasteboard()).is_none() {
+            let Some((_, slot)) = self.insertion(&info.draggingPasteboard(), row, operation) else {
                 return NSDragOperation::None;
-            }
-            // Between two lines, also where the pointer is on one.
+            };
             if operation == NSTableViewDropOperation::On {
-                table.setDropRow_dropOperation(row, NSTableViewDropOperation::Above);
+                table.setDropRow_dropOperation(slot, NSTableViewDropOperation::Above);
             }
             NSDragOperation::Move
         }
@@ -147,9 +147,9 @@ define_class!(
             table: &NSTableView,
             info: &ProtocolObject<dyn NSDraggingInfo>,
             row: NSInteger,
-            _: NSTableViewDropOperation,
+            operation: NSTableViewDropOperation,
         ) -> bool {
-            self.dropped(table, &info.draggingPasteboard(), row)
+            self.dropped(table, &info.draggingPasteboard(), row, operation)
         }
     }
 
@@ -172,7 +172,7 @@ define_class!(
                 return;
             };
             let keys = self.selection(table);
-            self.allow_removal(!keys.is_empty());
+            self.enable_buttons(table);
             self.report(table, Change::Selected(keys));
         }
     }
@@ -182,6 +182,21 @@ define_class!(
         fn open(&self, table: &NSTableView) {
             if let Some(item) = usize::try_from(table.clickedRow()).ok().and_then(|row| self.key(row)) {
                 self.report(table, Change::Opened(item));
+            }
+        }
+
+        #[unsafe(method(moveLine:))]
+        fn move_line(&self, sender: &NSButton) {
+            let Some([up, down]) = self.ivars().arrows.get() else { return };
+            let Some(table) = self.table(sender) else { return };
+            let Ok(row) = usize::try_from(table.selectedRow()) else { return };
+            if !sender.isEnabled() || table.numberOfSelectedRows() != 1 {
+                return;
+            }
+            if std::ptr::eq(sender, &**up) {
+                self.step(&table, row, Step::Up);
+            } else if std::ptr::eq(sender, &**down) {
+                self.step(&table, row, Step::Down);
             }
         }
 
@@ -280,9 +295,18 @@ impl Source {
         find(&root, self.ivars().key.as_str())?.downcast().ok()
     }
 
-    fn allow_removal(&self, is_possible: bool) {
-        if let Some(button) = self.ivars().remove.get() {
-            button.setEnabled(is_possible && self.ivars().enabled.get());
+    fn enable_buttons(&self, table: &NSTableView) {
+        let lines = self.ivars();
+        let enabled = lines.enabled.get();
+        let count = table.numberOfSelectedRows();
+        if let Some(button) = lines.remove.get() {
+            button.setEnabled(enabled && count > 0);
+        }
+        if let Some([up, down]) = lines.arrows.get() {
+            let row = table.selectedRow();
+            let can_move = enabled && count == 1 && row >= 0;
+            up.setEnabled(can_move && row > 0);
+            down.setEnabled(can_move && row + 1 < table.numberOfRows());
         }
     }
 
@@ -362,21 +386,45 @@ impl Source {
             .then_some(item)
     }
 
-    /// The line on the pasteboard, if it is one of this list.
-    fn dragged(&self, board: &NSPasteboard) -> Option<Key> {
+    /// A drop between rows already gives an insertion point. On a row,
+    /// take its place. Moving down needs the gap after it because removing
+    /// the dragged row shifts the destination up by one.
+    fn insertion(
+        &self,
+        board: &NSPasteboard,
+        row: NSInteger,
+        operation: NSTableViewDropOperation,
+    ) -> Option<(Key, NSInteger)> {
         let line = board.stringForType(&text(LIFTED))?.to_string();
-        let (row, list) = line.split_once(' ')?;
-        if list != self.ivars().key.as_str() {
+        let (from, list) = line.split_once(' ')?;
+        let lines = self.ivars();
+        if list != lines.key.as_str()
+            || !lines.enabled.get()
+            || lines.items.borrow().reorder.is_none()
+        {
             return None;
         }
-        self.key(row.parse().ok()?)
+        let from: usize = from.parse().ok()?;
+        let item = self.key(from)?;
+        let slot = if operation == NSTableViewDropOperation::On && row > from.cast_signed() {
+            row.checked_add(1)?
+        } else {
+            row
+        };
+        Some((item, slot))
     }
 
-    fn dropped(&self, table: &NSTableView, board: &NSPasteboard, row: NSInteger) -> bool {
-        let Some(item) = self.dragged(board) else {
+    fn dropped(
+        &self,
+        table: &NSTableView,
+        board: &NSPasteboard,
+        row: NSInteger,
+        operation: NSTableViewDropOperation,
+    ) -> bool {
+        let Some((item, slot)) = self.insertion(board, row, operation) else {
             return false;
         };
-        let before = usize::try_from(row).ok().and_then(|row| self.key(row));
+        let before = usize::try_from(slot).ok().and_then(|row| self.key(row));
         self.report(table, Change::Moved { item, before });
         true
     }
@@ -536,6 +584,7 @@ pub fn view(key: &Key, name: &str, items: &Items, mtm: MainThreadMarker) -> Reta
             ..items.clone()
         }),
         enabled: Cell::new(true),
+        arrows: OnceCell::new(),
         remove: OnceCell::new(),
         empty: OnceCell::new(),
     });
@@ -556,6 +605,9 @@ pub fn view(key: &Key, name: &str, items: &Items, mtm: MainThreadMarker) -> Reta
     table.setAccessibilityLabel(Some(&text(name)));
     if items.reorder.is_some() {
         table.registerForDraggedTypes(&NSArray::from_retained_slice(&[text(LIFTED)]));
+        table.setVerticalMotionCanBeginDrag(true);
+        table.setDraggingSourceOperationMask_forLocal(NSDragOperation::Move, true);
+        table.setDraggingSourceOperationMask_forLocal(NSDragOperation::None, false);
     }
 
     let scroll = NSScrollView::new(mtm);
@@ -581,6 +633,38 @@ pub fn view(key: &Key, name: &str, items: &Items, mtm: MainThreadMarker) -> Reta
 
     let whole = column(&[&scroll], 8.0, mtm);
     let bar = row(&[], 8.0, mtm);
+    if let Some(reorder) = &items.reorder {
+        let arrow = |direction: &str, title: &str| {
+            let label = text(title);
+            // SAFETY: the table retains the source and moveLine: takes
+            // the NSButton that sent the action.
+            let button = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &label,
+                    Some(&source),
+                    Some(sel!(moveLine:)),
+                    mtm,
+                )
+            };
+            let symbol = text(&format!("chevron.{direction}"));
+            if let Some(image) =
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(&symbol, Some(&label))
+            {
+                button.setImage(Some(&image));
+                button.setImagePosition(NSCellImagePosition::ImageOnly);
+            }
+            button.setToolTip(Some(&label));
+            button.setAccessibilityLabel(Some(&label));
+            button.setIdentifier(Some(&text(&format!("move-{direction}:{key}"))));
+            button.setEnabled(false);
+            button
+        };
+        let up = arrow("up", &reorder.up);
+        let down = arrow("down", &reorder.down);
+        bar.addArrangedSubview(&up);
+        bar.addArrangedSubview(&down);
+        let _ = source.ivars().arrows.set([up, down]);
+    }
     for description in &items.buttons {
         bar.addArrangedSubview(&button(description, mtm));
     }
@@ -620,6 +704,15 @@ pub fn drag(view: &NSView, from: isize, to: isize) -> bool {
     let Some((table, source)) = table.and_then(|table| Some((table, table.source()?))) else {
         return false;
     };
+    // Ask AppKit before testing our pasteboard callbacks. A local drop
+    // must agree with the operation advertised by the source.
+    if table.respondsToSelector(sel!(draggingSourceOperationMaskForLocal:)) {
+        // SAFETY: the NSTableView drag source protocol takes a BOOL and
+        // returns NSDragOperation.
+        let mask: NSDragOperation =
+            unsafe { msg_send![table, draggingSourceOperationMaskForLocal: true] };
+        assert_eq!(mask, NSDragOperation::Move);
+    }
     let Some(item) = source.lifted(from) else {
         return false;
     };
@@ -628,7 +721,7 @@ pub fn drag(view: &NSView, from: isize, to: isize) -> bool {
     let is_there = board.writeObjects(&NSArray::from_retained_slice(&[
         ProtocolObject::from_retained(item),
     ]));
-    let is_taken = is_there && source.dropped(table, &board, to);
+    let is_taken = is_there && source.dropped(table, &board, to, NSTableViewDropOperation::On);
     board.clearContents();
     is_taken
 }
@@ -687,7 +780,17 @@ pub fn set(view: &NSView, items: &Items, enabled: bool, late: &mut Late) {
     if !table.selectedRowIndexes().isEqualToIndexSet(&selected) {
         table.selectRowIndexes_byExtendingSelection(&selected, false);
     }
-    source.allow_removal(!items.selected.is_empty());
+    source.enable_buttons(table);
+    if old
+        .items
+        .iter()
+        .map(|item| &item.key)
+        .ne(items.items.iter().map(|item| &item.key))
+        && table.numberOfSelectedRows() == 1
+        && old.selected == items.selected
+    {
+        table.scrollRowToVisible(table.selectedRow());
+    }
     if let Some(empty) = lines.empty.get() {
         empty.setHidden(!items.items.is_empty());
     }

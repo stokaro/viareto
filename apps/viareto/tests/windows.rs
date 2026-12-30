@@ -44,8 +44,10 @@ mod edition;
 #[path = "../src/work.rs"]
 mod work;
 
-/// After the native layout pass, bring the actual notes below the list into
-/// view, just as a search result would.
+#[cfg(not(target_os = "macos"))]
+const PROFILE_NOTICES: [&str; 2] = ["profiles-refused", "no-profiles"];
+
+/// After the native layout pass, reveal both notices below the list.
 #[cfg(not(target_os = "macos"))]
 fn show_profiles(frame: &viareto_ui_model::Frame) -> viareto_ui_model::Frame {
     use viareto_ui_model::{Content, Reveal, Screen};
@@ -55,7 +57,7 @@ fn show_profiles(frame: &viareto_ui_model::Frame) -> viareto_ui_model::Frame {
         panic!("the Browsers page")
     };
     form.reveal = Some(Reveal {
-        rows: vec!["profiles-refused".into(), "no-profiles".into()],
+        rows: PROFILE_NOTICES.into_iter().map(Into::into).collect(),
         turn: 1,
     });
     screen.update(content, None).unwrap().clone()
@@ -628,6 +630,22 @@ mod mac {
             .map(|entry| entry.target.label())
             .collect();
         assert_eq!(labels[2], "safari", "{labels:?}");
+
+        // The arrows follow Safari, including at the first row. No second
+        // selection is necessary after the application redraws the list.
+        for (button, at) in [
+            ("move-up:shown", 1),
+            ("move-up:shown", 0),
+            ("move-up:shown", 0),
+            ("move-down:shown", 1),
+        ] {
+            bench.press(button);
+            let settings = bench.app.settings();
+            assert_eq!(settings.browsers[at].target.label(), "safari");
+        }
+        assert!(bench.probe.drag(SETTINGS, "shown", 1, 2));
+        bench.go();
+        assert_eq!(bench.app.settings().browsers[2].target.label(), "safari");
     }
 
     fn a_sheet_adds_a_service_and_an_alert_deletes_everything(bench: &mut Bench) {

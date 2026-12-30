@@ -434,6 +434,12 @@ impl Probe {
 
     // The windows with a form or a list.
 
+    /// A window can keep its controls while it is off the screen.
+    pub fn window_visible(&self, surface: Surface) -> bool {
+        self.window(surface)
+            .is_some_and(|window| window.isVisible())
+    }
+
     fn window(&self, surface: Surface) -> Option<Retained<NSWindow>> {
         with(|state| {
             let mut windows = state.windows.iter();
@@ -868,7 +874,7 @@ impl Probe {
         self.view(surface, key)?.downcast().ok()
     }
 
-    /// Drags a line of a list before another one.
+    /// Drags a line onto another line of the same list.
     pub fn drag(&self, surface: Surface, key: &str, from: isize, to: isize) -> bool {
         self.view(surface, key)
             .is_some_and(|view| list::drag(&view, from, to))
@@ -1164,6 +1170,24 @@ impl Probe {
     pub fn menu_icon(&self, title: &str) -> Option<[f64; 2]> {
         let size = self.menu_image(title)?.size();
         Some([size.width, size.height])
+    }
+
+    /// On macOS 27, having an image alone does not make it appear.
+    pub fn menu_shows_icon(&self, title: &str) -> bool {
+        let Some(menu) = self.tray_menu() else {
+            return false;
+        };
+        menu.itemArray().iter().any(|item| {
+            if item.title().to_string() != title || item.image().is_none() {
+                return false;
+            }
+            if objc2::available!(macos = 27.0) {
+                // SAFETY: NSMenuItem.preferredImageVisibility returns an NSInteger.
+                let mode: isize = unsafe { msg_send![&*item, preferredImageVisibility] };
+                return mode == 1;
+            }
+            true
+        })
     }
 
     /// Draws the picture of a menu entry into a PNG file. The menu itself can

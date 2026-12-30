@@ -58,6 +58,13 @@ fn pictures(probe: &Probe, folder: &Path, system: &str, look: &str) {
         if name.starts_with("profiles-") {
             Native.show(&super::show_profiles(&frame));
             probe.wait(Duration::from_millis(450));
+            #[cfg(target_os = "linux")]
+            for key in super::PROFILE_NOTICES {
+                assert!(
+                    probe.row_in_view(frame.surface, key),
+                    "{name} cannot see {key}"
+                );
+            }
         }
         #[cfg(target_os = "linux")]
         {

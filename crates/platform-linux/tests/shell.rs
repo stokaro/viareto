@@ -395,8 +395,20 @@ mod linux {
 
     /// Many rows, and the answer to what the user did in some of them.
     fn answered(turn: usize, rows: &[&str]) -> Form {
-        let fields = (0..30).map(|at| text(&format!("field-{at}"), "text"));
-        let mut form = form(fields.collect());
+        let mut fields: Vec<_> = (0..30)
+            .map(|at| text(&format!("field-{at}"), "text"))
+            .collect();
+        fields.push(Row::new(
+            "notice",
+            "Browser profile access",
+            Control::Note {
+                spoken: Some("Warning".into()),
+                tone: Tone::Warning,
+                text: "Profile access is off for Firefox.".into(),
+                buttons: Vec::new(),
+            },
+        ));
+        let mut form = form(fields);
         form.reveal = (turn > 0).then(|| Reveal {
             rows: rows.iter().map(|row| Key::new(*row)).collect(),
             turn,
@@ -439,6 +451,15 @@ mod linux {
         bench.until("the first rows", || {
             sees(bench, "field-2") && !sees(bench, "field-29")
         });
+
+        // A notice can be the only requested row, even without any buttons.
+        assert!(!bench.probe.row_in_view(SETTINGS, "notice"));
+        bench.update(answered(4, &["notice"]), None);
+        bench.until("the entire notice", || {
+            bench.probe.row_in_view(SETTINGS, "notice")
+        });
+        let focused = bench.probe.focused(SETTINGS);
+        assert_eq!(focused.map(|(key, _)| key).as_deref(), Some("field-1"));
     }
 
     fn a_window_is_as_high_as_its_rows(bench: &mut Bench) {

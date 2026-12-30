@@ -117,6 +117,12 @@ pub(crate) fn profile_page(platform: Platform, tag: &str) -> Frame {
         });
         bench.press(Surface::TrayMenu, "settings", &[]);
         bench.set("browsers", Change::Pressed(Vec::new()));
+        if platform == Platform::Macos {
+            bench.set(
+                "shown",
+                Change::Selected(vec!["shown/browser:chrome".into()]),
+            );
+        }
         bench.options.unwrap()
     })
 }

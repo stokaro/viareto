@@ -306,6 +306,26 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
 }
 
+/// macOS activates the URL handler, which can raise its old Settings
+/// window along with a new link. Keep that window and its editing state
+/// for the next explicit Settings command. Leave an open sheet alone.
+pub(super) fn put_settings_away() {
+    let settings = with(|state| {
+        let window = state
+            .windows
+            .iter()
+            .find(|window| window.frame.surface == Surface::Settings)?;
+        window.frame.dialog.is_none().then(|| window.window.clone())
+    });
+    if let Some(window) = settings
+        && window.isVisible()
+        && !window.isMiniaturized()
+        && window.attachedSheet().is_none()
+    {
+        window.orderOut(None);
+    }
+}
+
 pub fn hide(surface: Surface, mtm: MainThreadMarker) {
     recorder::stop(mtm);
     if let Some(mut window) = take(surface) {

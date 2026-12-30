@@ -845,6 +845,9 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         show_code(code, mtm);
         return;
     }
+    if !is_quiet && before.is_none() {
+        super::window::put_settings_away();
+    }
     window.orderFrontRegardless();
     if !is_quiet {
         window.makeKeyWindow();

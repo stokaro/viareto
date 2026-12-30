@@ -749,6 +749,10 @@ mod mac {
         // The names of all places start at one line.
         for place in ["Firefox", "Chrome, Work", "Ask Every Time"] {
             assert_eq!(bench.probe.menu_icon(place), Some([24.0, 24.0]), "{place}");
+            assert!(
+                bench.probe.menu_shows_icon(place),
+                "hidden icon for {place}"
+            );
         }
         assert!(bench.probe.choose("Chrome, Work"));
         assert_eq!(bench.used(), pressed("primary/chrome:work", &[]));
@@ -1070,9 +1074,18 @@ mod mac {
             moved("shown/chrome:work", Some("shown/firefox"))
         );
 
+        // A drop on the next row must move down. Inserting just above
+        // it would leave the order unchanged.
+        assert!(bench.probe.drag(SETTINGS, "shown", 0, 1));
+        assert_eq!(bench.changes(), moved("shown/firefox", None));
         assert!(bench.probe.select_line(SETTINGS, "shown", 0));
         let selected = Change::Selected(vec!["shown/firefox".into()]);
         assert_eq!(bench.changes(), change("shown", selected));
+        // A click moves the selected row without toggling its check box.
+        assert!(bench.probe.press(SETTINGS, "move-up:shown"));
+        assert_eq!(bench.changes(), []);
+        assert!(bench.probe.press(SETTINGS, "move-down:shown"));
+        assert_eq!(bench.changes(), moved("shown/firefox", None));
         let alt = [Modifier::Alt];
         bench.probe.key_in_list(SETTINGS, "shown", DOWN, &alt);
         assert_eq!(bench.changes(), moved("shown/firefox", None));
@@ -1595,6 +1608,27 @@ mod mac {
         assert!(!bench.probe.is_open());
     }
 
+    // Have AppKit transfer the keyboard between two real windows. The old
+    // panel tried to take it back during the first two seconds.
+    fn a_visible_picker_yields_the_keyboard(bench: &mut Bench) {
+        let settings = Screen::new(SETTINGS, samples::content(SETTINGS)).unwrap();
+        MacShell.show(settings.frame());
+        bench.wait();
+        assert!(bench.probe.window_visible(SETTINGS));
+        bench.picker(|_| {});
+        assert!(!bench.probe.window_visible(SETTINGS));
+        assert!(bench.probe.is_open());
+        MacShell.show(settings.frame());
+        bench.probe.work(Duration::from_millis(300));
+        assert_eq!(bench.used(), pressed("focus-lost", &[]));
+        assert!(bench.probe.window_visible(SETTINGS));
+        MacShell.hide(Surface::Picker);
+        MacShell.hide(SETTINGS);
+        bench.wait();
+        assert!(!bench.probe.is_open());
+        assert!(bench.used().is_empty());
+    }
+
     fn real_keys_are_recorded(bench: &mut Bench) {
         bench.settings("shortcuts", |_| {});
         bench.probe.work(Duration::from_secs(1));
@@ -1938,6 +1972,10 @@ mod mac {
             (
                 "escape_reaches_the_visible_panel",
                 escape_reaches_the_visible_panel,
+            ),
+            (
+                "a_visible_picker_yields_the_keyboard",
+                a_visible_picker_yields_the_keyboard,
             ),
         ] {
             test(&mut bench);

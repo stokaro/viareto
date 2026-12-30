@@ -898,6 +898,8 @@ impl Field {
                     ..
                 },
             ) => {
+                // A form can reveal a notice even when it has no buttons.
+                name(line, &row.key);
                 line.set_subtitle(&row.note().unwrap_or_default());
                 let symbol = match tone {
                     Tone::Success => Symbol::Success,
