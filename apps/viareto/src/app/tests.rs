@@ -1327,17 +1327,16 @@ fn a_rule_that_exists_is_named_instead_of_added() {
 }
 
 #[test]
-fn copying_takes_the_link_and_closes_the_picker() {
+fn copying_leaves_one_link_ready_to_join_the_next() {
     let mut bench = Bench::asking();
     let copied = |bench: &Bench| bench.system.clipboard.borrow().clone();
     bench.click(&["https://a.example/"]);
     bench.choose("share");
     assert!(bench.picker.is_some());
     bench.choose("copy");
-    assert!(bench.picker.is_none());
+    assert!(bench.picker.is_some());
     assert_eq!(copied(&bench).as_deref(), Some("https://a.example/"));
-    // Several links have to be opened or discarded.
-    bench.click(&["https://a.example/", "https://b.example/"]);
+    bench.click(&["https://b.example/"]);
     bench.choose("copy");
     let both = "https://a.example/\nhttps://b.example/";
     assert_eq!(copied(&bench).as_deref(), Some(both));
