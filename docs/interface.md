@@ -74,6 +74,10 @@ Below the entries stand the link, the buttons for it, and the check box for [a r
 
 Return and Space use the current keyboard choice. The arrow keys, Tab and Control+Tab move the mark. Escape closes the window and opens nothing. A key that is held down chooses once. On macOS, Escape and the system cancel command do the same thing. When a link brings up the Mac picker, Viareto hides Settings even if the keyboard stays in another app. Reopening Viareto while the picker is on screen keeps the question in front. The Settings command still restores the same page. A sheet in progress stays open. If another window takes the keyboard, the panel steps aside. Even a single unanswered link stays in the menu under “Show 1 Waiting Link…”. The panel leaves the keyboard alone when a [background link](#a-link-that-nobody-clicked) arrives. An incoming [Share sheet](share-menu.md) can return the keyboard to its own app as it closes. Only in that case, with no click and the sender still in front, the panel tries once to regain the keyboard within two seconds of the share.
 
+On macOS, the picker leaves eight points around its contents and four between sections. In a row, adjacent buttons meet at the edge of their click areas. A medium icon keeps its 64 points, and the name below it still has 74 points of space. The buttons for the link keep their system size.
+
+The browsers and the list of waiting links determine the width of the Mac picker. A longer address or site name leaves the buttons in place. The picker shortens the middle of the address on screen. Hover over it to see the full address. Editing, copying, sharing and opening use the full link.
+
 ### Where it opens
 
 On macOS, a fresh picker starts with no highlighted browser. The pointer sits in the empty margin at the rounded corner, six points inside each edge. The panel extends right and down if there is room. At a display edge it flips horizontally or vertically and stays in the usable area. A click at rest chooses nothing, even when a large panel fills the available space.

@@ -62,6 +62,7 @@ The pointer starts in the empty margin at a rounded corner. No browser is highli
 | Picker | Light | Dark |
 | --- | --- | --- |
 | Mac at rest | [Light](picker/macos-light.png) | [Dark](picker/macos-dark.png) |
+| Mac with a long address | [Light](picker/macos-long-light.png) | [Dark](picker/macos-long-dark.png) |
 | Mac over a profile | [Light](picker/macos-hover-light.png) | [Dark](picker/macos-hover-dark.png) |
 | Mac after the pointer leaves | [Light](picker/macos-exit-light.png) | [Dark](picker/macos-exit-dark.png) |
 | Windows | [Light](picker/windows-light.png) | [Dark](picker/windows-dark.png) |
@@ -69,7 +70,7 @@ The pointer starts in the empty margin at a rounded corner. No browser is highli
 | Plasma with GTK | [Light](picker/linux-kde-light.png) | [Dark](picker/linux-kde-dark.png) |
 | Plasma with Qt | [Light](picker/linux-kde-qt-row-light.png) | [Dark](picker/linux-kde-qt-row-dark.png) |
 
-The Mac pictures use AppKit on macOS 27.3 at 2× with sample data. The [Windows and Linux captures](https://github.com/stokaro/viareto/actions/runs/52815745671) show the unchanged initial selection on those desktops at 1×.
+The Mac pictures use AppKit on macOS 27.3 at 2× with sample data. With six medium icons the [picker](picker/macos-light.png) now measures 472 × 168 points, down from [522 × 194](https://github.com/stokaro/viareto/blob/3684a4fc88e0c784a1fdab3ebb621baabf2d91cf/screenshots/picker/macos-light.png). The icons, names and link buttons keep their size. The [Windows and Linux captures](https://github.com/stokaro/viareto/actions/runs/52815745671) show the unchanged initial selection on those desktops at 1×.
 
 ### A link arrives while another app has the keyboard
 
@@ -85,7 +86,7 @@ The Mac picker starts with no highlight. Moving over a profile highlights just t
 | Plasma with GTK | [Light](picker/linux-kde-quiet-light.png) | [Dark](picker/linux-kde-quiet-dark.png) |
 | Plasma with Qt | [Light](picker/linux-kde-qt-quiet-light.png) | [Dark](picker/linux-kde-qt-quiet-dark.png) |
 
-The Mac picker examples here and in the store folder use AppKit on macOS 27.3 at 2× and test data from [this revision](https://github.com/stokaro/viareto/commit/5be2a05548e8aaeed36c3bc48399963eb9f7a52f). The [earlier capture run](https://github.com/stokaro/viareto/actions/runs/52731315588) shows the same states with wider corners on macOS 26.7.3 at 1×. The other desktops show the initial state at 1×. The sample uses the icons available on each test system.
+The Mac picker examples here and in the store folder use AppKit on macOS 27.3 at 2×. The [earlier capture run](https://github.com/stokaro/viareto/actions/runs/52731315588) shows the previous spacing and wider corners on macOS 26.7.3 at 1×. The other desktops show the initial state at 1×. The sample uses the icons available on each test system.
 
 ### Editing the address on Mac
 

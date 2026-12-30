@@ -1684,11 +1684,12 @@ fn has_detail(frame: &NSBitmapImageRep) -> bool {
     let (width, height) = (frame.pixelsWide(), frame.pixelsHigh());
     let gray = objc2_app_kit::NSColorSpace::genericGrayColorSpace();
     let (mut low, mut high) = (1.0_f64, 0.0_f64);
-    // A long filtered list may have just two results at the top.
-    for y in 1..=19 {
+    // A long filtered list may have only two results. A step of five
+    // percent can land immediately above and below the highlighted row.
+    for y in 2..=38 {
         for x in 3..=17 {
             if let Some(color) = frame
-                .colorAtX_y(width * x / 20, height * y / 20)
+                .colorAtX_y(width * x / 20, height * y / 40)
                 .filter(|pixel| pixel.alphaComponent() > 0.5)
                 .and_then(|pixel| pixel.colorUsingColorSpace(&gray))
             {

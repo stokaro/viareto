@@ -8,8 +8,8 @@ pub type Point = (f64, f64);
 
 /// The distance between the pointer and a window beside it.
 const GAP: f64 = 12.0;
-/// Half the smaller (vertical) margin of the Mac panel. At the rounded
-/// corner this puts the pointer just inside the glass, clear of the buttons.
+/// The pointer rests just inside the rounded glass corner of the Mac panel,
+/// clear of the buttons.
 const CORNER_INSET: f64 = 6.0;
 /// The pointer of a hand at rest moves this far.
 const REST: f64 = 2.0;
