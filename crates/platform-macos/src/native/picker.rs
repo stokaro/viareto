@@ -2,7 +2,7 @@
 //! active app, so that the app before it stays active when it closes.
 //!
 //! AppKit has no such control. It is composed of a borderless `NSPanel` with
-//! the material of a popover, an `NSButton` per entry, and an `NSBox` around
+//! a system glass background, an `NSButton` per entry, and an `NSBox` around
 //! each button that marks the one that Return opens. The keys are read by the
 //! panel, because a button takes the focus from the keyboard only when the
 //! user switched that on for the whole system. A key that belongs to nothing
@@ -22,14 +22,15 @@ use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
-    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSImageSymbolConfiguration,
-    NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel,
-    NSPopover, NSResponder, NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
-    NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
-    NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
-    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior,
-    NSWindowStyleMask, NSWorkspace,
+    NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
+    NSGlassEffectViewStyle, NSImageSymbolConfiguration, NSLayoutAttribute, NSLayoutConstraint,
+    NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder, NSScreen,
+    NSSearchField, NSSharingService, NSSharingServicePicker, NSSharingServicePickerDelegate,
+    NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField, NSTextInputClient, NSTextView,
+    NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
@@ -1106,6 +1107,30 @@ pub fn pin(inside: &NSView, around: &NSView) {
     }
 }
 
+/// The whole picker floats on one system material. AppKit adapts the
+/// background to the desktop, appearance and accessibility settings.
+fn backdrop(content: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    const RADIUS: f64 = 44.0;
+    if objc2::available!(macos = 26.0) {
+        let glass = NSGlassEffectView::new(mtm);
+        glass.setStyle(NSGlassEffectViewStyle::Regular);
+        glass.setCornerRadius(RADIUS);
+        glass.setContentView(Some(content));
+        pin(content, &glass);
+        glass.into_super()
+    } else {
+        let hud = NSVisualEffectView::new(mtm);
+        hud.setMaterial(NSVisualEffectMaterial::HUDWindow);
+        hud.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        hud.setState(NSVisualEffectState::Active);
+        // The window shadow follows a mask, unlike a rounded layer.
+        hud.setMaskImage(Some(&images::round(RADIUS)));
+        hud.addSubview(content);
+        pin(content, &hud);
+        hud.into_super()
+    }
+}
+
 /// The stack for everything in the panel, and its least width.
 fn whole(
     window: &KeyPanel,
@@ -1118,14 +1143,7 @@ fn whole(
         .constraintGreaterThanOrEqualToConstant(0.0);
     width.setActive(true);
 
-    let back = NSVisualEffectView::new(mtm);
-    back.setMaterial(NSVisualEffectMaterial::Popover);
-    back.setState(NSVisualEffectState::Active);
-    // The shadow of the window takes this shape too. It stays a rectangle
-    // when only a layer is round.
-    back.setMaskImage(Some(&images::round(14.0)));
-    back.addSubview(&view);
-    pin(&view, &back);
+    let back = backdrop(&view, mtm);
     // SAFETY: the owner is the window of the view and lives as long.
     let moves = unsafe {
         NSTrackingArea::initWithRect_options_owner_userInfo(

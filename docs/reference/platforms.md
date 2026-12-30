@@ -409,6 +409,10 @@ On 28 December 2026 I checked the Russian names in the system resources of macOS
 
   The trial on macOS ran on 15.8.3 and 26.7.3, on Windows on 11 24H2 and Server 2025, and on X11 with Openbox on Debian 13. Openbox moves a window with Alt and a click, so no app there got the click. With Plasma 5 on X11, the link opened in the alternative browser with Shift from Okular, Evince, Thunderbird and Slack. Alt let Okular, Evince and Thunderbird open the link there, and with Super no app opened it.
 
+## Mac picker background
+
+The picker uses [NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview) from macOS 26. The whole stack of controls is its content view so the buttons and labels stay above the glass. The standard style leaves the tint to the system. See also [the AppKit design session](https://developer.apple.com/videos/play/wwdc2025/310/). On older systems a rounded HUD uses [behind-window blending](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow). A bitmap of the controls shows the layout and the corners. Only the compositor shows what is under the panel.
+
 ## Mac lists and menu tracking
 
 - Moving one row of a view-based table can use the existing views. [AppKit's table update contract](https://developer.apple.com/documentation/appkit/nstableview/beginupdates()) covers selection and single moves. The AppKit test on macOS 27.3 checks the row object and the scroll offset before and after a drop.

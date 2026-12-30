@@ -572,7 +572,7 @@ mod mac {
 
     fn the_picker_closes_and_an_update_keeps_the_focus(bench: &mut Bench) {
         bench.picker(|_| {});
-        assert!(bench.probe.has_mask());
+        assert!(bench.probe.has_switcher_background());
         bench.key(RIGHT, "\u{f703}", &[]);
         let mut screen = bench.screen.take().unwrap();
         let mut content = screen.frame().content.clone();
@@ -583,6 +583,7 @@ mod mac {
         bench.screen = Some(screen);
         bench.wait();
         assert_eq!(bench.probe.line().0, "3 links");
+        assert!(bench.probe.has_switcher_background());
         assert_eq!(bench.key(RETURN, "\r", &[]), pressed("chrome:work", &[]));
 
         MacShell.hide(Surface::Picker);
@@ -1230,7 +1231,7 @@ mod mac {
 
     fn moving_a_browser_keeps_the_list_in_place(bench: &mut Bench) {
         bench.settings("browsers", many_browsers);
-        bench.probe.squeeze(SETTINGS, 410.0);
+        bench.probe.squeeze(SETTINGS, 348.0);
         bench.wait();
         let page_top = bench.probe.scroll(SETTINGS, 290.0);
         assert!(page_top > 0.0);
@@ -1317,7 +1318,7 @@ mod mac {
         let [start, after, _] = bench.probe.in_view(SETTINGS, "shown", None);
         assert!(
             start > first && start <= middle && after > end,
-            "rows {start}..{after}"
+            "expected to reveal row {end} after {first}..{end}, got {start}..{after}"
         );
         assert!((bench.probe.scroll(SETTINGS, 0.0) - page_top).abs() < 1.0);
     }

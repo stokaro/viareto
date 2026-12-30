@@ -139,16 +139,41 @@ impl Probe {
         })
     }
 
-    /// Whether the shape of the picker is a mask. Only then does the shadow of
-    /// the window follow its round corners.
-    pub fn has_mask(&self) -> bool {
-        with(|state| {
-            let panel = state.picker.as_ref()?;
-            let back = panel.window.contentView()?;
-            let back = back.downcast::<NSVisualEffectView>().ok()?;
-            back.maskImage()
-        })
-        .is_some()
+    /// Inspect the native background, including the container that actually
+    /// hosts the buttons. Bitmap snapshots alone omit compositor effects.
+    pub fn has_switcher_background(&self) -> bool {
+        use objc2_app_kit::{
+            NSGlassEffectView, NSGlassEffectViewStyle, NSVisualEffectBlendingMode,
+            NSVisualEffectMaterial, NSVisualEffectState,
+        };
+        let Some(window) = with(|state| Some(state.picker.as_ref()?.window.clone())) else {
+            return false;
+        };
+        let Some(back) = window.contentView() else {
+            return false;
+        };
+        if window.isOpaque() || !window.hasShadow() {
+            return false;
+        }
+        if objc2::available!(macos = 26.0) {
+            back.downcast_ref::<NSGlassEffectView>()
+                .is_some_and(|glass| {
+                    glass.style() == NSGlassEffectViewStyle::Regular
+                        && glass.cornerRadius() >= 40.0
+                        && glass.contentView().is_some_and(|content| {
+                            content.bounds().size == back.bounds().size
+                                && !content.subviews().is_empty()
+                        })
+                })
+        } else {
+            back.downcast_ref::<NSVisualEffectView>()
+                .is_some_and(|view| {
+                    view.material() == NSVisualEffectMaterial::HUDWindow
+                        && view.blendingMode() == NSVisualEffectBlendingMode::BehindWindow
+                        && view.state() == NSVisualEffectState::Active
+                        && view.maskImage().is_some()
+                })
+        }
     }
 
     /// Presses a key in the picker. `code` is the place of the key, `typed`

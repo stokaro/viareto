@@ -886,6 +886,27 @@ fn move_row(table: &List, items: &Items, from: usize, to: usize, enabled: bool) 
     }
 }
 
+/// The page can clip part of the list on a short display. AppKit's
+/// scrollRowToVisible only considers the table's own scroll view.
+fn reveal_move(table: &List, row: NSInteger) {
+    let Some(scroll) = table.enclosingScrollView() else {
+        return;
+    };
+    let visible = table.visibleRect();
+    let line = table.rectOfRow(row);
+    let above = line.origin.y - visible.origin.y;
+    let below = above + line.size.height - visible.size.height;
+    if above < 0.0 || below > 0.0 {
+        let mut top = scroll.contentView().bounds().origin;
+        top.y += if above < 0.0 { above } else { below };
+        table.scrollPoint(top);
+        // At the first or last row the inner list may have no room left.
+        // Only then does the page itself need to move.
+        let target = table.convertRect_toView(line, Some(&scroll));
+        scroll.scrollRectToVisible(target);
+    }
+}
+
 /// Brings the list to the state of the description.
 pub fn set(view: &NSView, items: &Items, enabled: bool, late: &mut Late) {
     let Some(table) = view.downcast_ref::<List>() else {
@@ -946,7 +967,7 @@ pub fn set(view: &NSView, items: &Items, enabled: bool, late: &mut Late) {
         if table.numberOfSelectedRows() == 1
             && (from.min(to).cast_signed()..=from.max(to).cast_signed()).contains(&row)
         {
-            table.scrollRowToVisible(row);
+            reveal_move(table, row);
         }
         return;
     }
