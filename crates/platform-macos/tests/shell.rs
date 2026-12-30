@@ -1831,6 +1831,8 @@ mod mac {
     fn short_drags_reorder_visible_browsers(bench: &mut Bench) {
         bench.settings("browsers", many_browsers);
         bench.probe.work(Duration::from_millis(400));
+        // On a short display the page itself clips most of the table.
+        let page_top = bench.probe.scroll(SETTINGS, 290.0);
         let [first, end, _] = bench.probe.in_view(SETTINGS, "shown", Some(21));
         assert!(first > 0 && end >= first + 4, "visible rows {first}..{end}");
         let middle = first.midpoint(end);
@@ -1863,6 +1865,7 @@ mod mac {
                 None,
             );
             assert!((top - bench.probe.list_top(SETTINGS, "shown")).abs() < 1.0);
+            assert!((page_top - bench.probe.scroll(SETTINGS, 0.0)).abs() < 1.0);
         }
         MacShell.hide(SETTINGS);
         bench.wait();
