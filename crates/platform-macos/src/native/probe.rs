@@ -317,6 +317,28 @@ impl Probe {
         })
     }
 
+    /// Measure the row when AppKit stretches it to the waiting list's width.
+    pub fn wide_row_offset(&self) -> f64 {
+        let (row, list) = with(|state| {
+            let panel = state.picker.as_ref()?;
+            let row = panel.choices().view.arrangedSubviews().firstObject()?;
+            Some((row, panel.links()?.view.clone()))
+        })
+        .expect("a row of browsers above the waiting links");
+        let root = row.window().unwrap().contentView().unwrap();
+        let fill = row
+            .widthAnchor()
+            .constraintEqualToAnchor(&list.widthAnchor());
+        fill.setActive(true);
+        root.layoutSubtreeIfNeeded();
+        let (cells, [width, _]) = self.layout();
+        let left = cells.first().unwrap()[0];
+        let [x, _, w, _] = *cells.last().unwrap();
+        fill.setActive(false);
+        root.layoutSubtreeIfNeeded();
+        (left + x + w - width) / 2.0
+    }
+
     /// The line below the entries, and how many buttons are beside it.
     pub fn line(&self) -> (String, usize) {
         with(|state| {

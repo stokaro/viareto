@@ -809,7 +809,13 @@ mod mac {
     }
 
     fn a_further_link_moves_no_entry(bench: &mut Bench) {
-        bench.waiting(|picker| many(picker, 2));
+        bench.waiting(|picker| {
+            six(picker);
+            picker.entries.truncate(5);
+            many(picker, 2);
+        });
+        let offset = bench.probe.wide_row_offset();
+        assert!(offset.abs() <= 1.0, "browser row offset {offset}");
         let (entries, [_, before]) = bench.probe.layout();
         bench.redraw(|picker| {
             many(picker, 3);
