@@ -159,7 +159,7 @@ impl Probe {
             back.downcast_ref::<NSGlassEffectView>()
                 .is_some_and(|glass| {
                     glass.style() == NSGlassEffectViewStyle::Regular
-                        && glass.cornerRadius() >= 40.0
+                        && (glass.cornerRadius() - 18.0).abs() < 0.1
                         && glass.contentView().is_some_and(|content| {
                             content.bounds().size == back.bounds().size
                                 && !content.subviews().is_empty()
@@ -171,7 +171,9 @@ impl Probe {
                     view.material() == NSVisualEffectMaterial::HUDWindow
                         && view.blendingMode() == NSVisualEffectBlendingMode::BehindWindow
                         && view.state() == NSVisualEffectState::Active
-                        && view.maskImage().is_some()
+                        && view
+                            .maskImage()
+                            .is_some_and(|mask| (mask.size().width - 21.0).abs() < 0.1)
                 })
         }
     }

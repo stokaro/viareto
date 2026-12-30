@@ -1137,11 +1137,11 @@ pub fn pin(inside: &NSView, around: &NSView) {
 /// The whole picker floats on one system material. AppKit adapts the
 /// background to the desktop, appearance and accessibility settings.
 fn backdrop(content: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
-    const RADIUS: f64 = 44.0;
+    // Match the corners of a regular titled window in each appearance.
     if objc2::available!(macos = 26.0) {
         let glass = NSGlassEffectView::new(mtm);
         glass.setStyle(NSGlassEffectViewStyle::Regular);
-        glass.setCornerRadius(RADIUS);
+        glass.setCornerRadius(18.0);
         glass.setContentView(Some(content));
         pin(content, &glass);
         glass.into_super()
@@ -1151,7 +1151,7 @@ fn backdrop(content: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
         hud.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
         hud.setState(NSVisualEffectState::Active);
         // The window shadow follows a mask, unlike a rounded layer.
-        hud.setMaskImage(Some(&images::round(RADIUS)));
+        hud.setMaskImage(Some(&images::round(10.0)));
         hud.addSubview(content);
         pin(content, &hud);
         hud.into_super()

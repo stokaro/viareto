@@ -1469,6 +1469,14 @@ mod mac {
             assert!(!bench.probe.click_action(button));
             assert!(bench.probe.marked().is_some());
         }
+        assert!(bench.probe.click_action("copy"));
+        bench.go();
+        assert_eq!(
+            bench.system.clipboard.borrow().as_deref(),
+            Some("https://one.example/page1")
+        );
+        assert!(bench.probe.is_open());
+        assert!(bench.system.opened().is_empty());
         assert!(bench.probe.click("Firefox"));
         bench.go();
         assert_eq!(

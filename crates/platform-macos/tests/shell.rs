@@ -1260,13 +1260,20 @@ mod mac {
             list.items[1].detail = Some("--start-maximized".into());
             list.selected = vec![list.items[1].key.clone()];
         });
-        let check = |bench: &Bench| {
+        // A short screen can leave the table below the fold. AppKit only
+        // creates the cells in view, including after a row moves.
+        bench.probe.squeeze(SETTINGS, 384.0);
+        bench.wait();
+        let check = |bench: &mut Bench| {
+            bench.probe.scroll(SETTINGS, 10_000.0);
+            bench.wait();
+            assert_eq!(bench.probe.in_view(SETTINGS, "shown", None), [0, 3, 3]);
             for (start, end) in [("", "/letter"), ("move-up:", ""), ("move-down:", "")] {
                 let keys = [0, 1, 2].map(|i| format!("{start}shown/{i}{end}"));
                 let (areas, _) = bench
                     .probe
                     .areas(SETTINGS, &keys.each_ref().map(String::as_str));
-                assert_eq!(areas.len(), 3);
+                assert_eq!(areas.len(), 3, "{keys:?}: {areas:?}");
                 for area in &areas[1..] {
                     assert!((areas[0][0] - area[0]).abs() < 1.0, "{keys:?}: {areas:?}");
                 }

@@ -501,14 +501,7 @@ impl<S: Store> App<S> {
                 self.take_answered(serial);
                 self.go_on();
             }
-            Some(Wish::Copy(text)) => {
-                self.start(Job::Copy(text));
-                // Several links stay until they are opened or discarded.
-                if self.waiting.asked().count() == 1 {
-                    self.take_answered(serial);
-                    self.go_on();
-                }
-            }
+            Some(Wish::Copy(text)) => self.start(Job::Copy(text)),
             Some(Wish::Nothing) | None => {}
         }
     }

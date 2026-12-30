@@ -464,6 +464,32 @@ fn a_text_that_is_no_link_opens_nothing_and_says_why() {
 }
 
 #[test]
+fn copying_leaves_the_same_link_ready_to_open_or_cancel() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    let serial = bench.picker.as_ref().unwrap().serial;
+    for _ in 0..2 {
+        bench.choose("copy");
+        assert_eq!(
+            bench.system.clipboard.borrow_mut().take().as_deref(),
+            Some(A)
+        );
+        assert_eq!(bench.picker.as_ref().unwrap().serial, serial);
+        assert!(bench.opened().is_empty());
+    }
+    bench.choose("browser:firefox");
+    assert_eq!(bench.opened(), [to("Firefox", &[A])]);
+    assert!(bench.picker.is_none());
+
+    bench.click(&[B]);
+    bench.choose("copy");
+    assert_eq!(bench.system.clipboard.borrow().as_deref(), Some(B));
+    bench.act(Surface::Picker, Action::Dismissed);
+    assert!(bench.picker.is_none());
+    assert_eq!(bench.opened(), [to("Firefox", &[A])]);
+}
+
+#[test]
 fn the_changed_link_is_the_one_to_copy_and_to_share() {
     let mut bench = Bench::asking();
     bench.click(&[A]);
@@ -479,6 +505,9 @@ fn the_changed_link_is_the_one_to_copy_and_to_share() {
     bench.edit_link(B);
     bench.choose("copy");
     assert_eq!(bench.system.clipboard.borrow().as_deref(), Some(B));
+    assert_eq!(bench.picker().edit.as_ref().unwrap().text, B);
+    bench.choose("browser:firefox");
+    assert_eq!(bench.opened(), [to("Firefox", &[B])]);
 }
 
 #[test]
