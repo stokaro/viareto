@@ -18,6 +18,8 @@ Before the rules the link is unwrapped, expanded and cleaned, so a rule for `exa
 - **Expanding** is the only step that uses the network, and only for the shortening services that Viareto knows and those in `links.expand_hosts`. One server gets 2 seconds to answer, and one link causes at most five requests. It ends earlier when a server repeats or when the next address is a sign-in page. After that the link goes on as far as it got.
 - **Cleaning** removes tracking parameters from the query. A fragment, the part after `#`, goes only when it consists of campaign parameters alone, as in `#utm_source=x&utm_medium=y`. Every other fragment stays, also a text highlight (`#:~:text=`), because it names a place in the page.
 
+When a request goes straight to the picker, Viareto can show the browsers it just found for the decision. It checks again after a launch, for a delayed question and when the user chooses a destination. Each new request looks for browsers again.
+
 ### Free mode in the desktop tests
 
 While the 14-day trial is active, the [test desktop](interface.md#free-mode-in-the-desktop-tests) applies the user's rules just as it does after a purchase. It checks the deadline before handling an incoming link or a picker response, including after sleep. At expiration it keeps the waiting links, the choices that are still available and the underlying rules. A purchase confirmed at the deadline keeps access uninterrupted, including any assignments made in the window for individual links.

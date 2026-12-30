@@ -129,6 +129,11 @@ impl Probe {
         )
     }
 
+    /// Whether the shell has built the picker, even if it is hidden.
+    pub fn has_panel(&self) -> bool {
+        with(|state| state.picker.is_some())
+    }
+
     /// Whether the picker is open.
     pub fn is_open(&self) -> bool {
         with(|state| {
@@ -222,6 +227,18 @@ impl Probe {
         if let Some(event) = key_event(&window, kind, code, typed, held, repeats) {
             window.sendEvent(&event);
         }
+    }
+
+    /// Keep the native controls alive to compare them across two presentations.
+    pub fn picker_buttons(
+        &self,
+        name: &str,
+        action: &str,
+    ) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        with(|state| {
+            let panel = state.picker.as_ref()?;
+            Some((panel.choices().named(name)?, panel.action(action)?))
+        })
     }
 
     /// Clicks the entry with this name in the picker.
@@ -935,6 +952,31 @@ impl Probe {
         let table = self.table(surface, key)?;
         table.layoutSubtreeIfNeeded();
         table.viewAtColumn_row_makeIfNecessary(0, row.cast_signed(), true)
+    }
+
+    /// Left edges of controls in one visible row. AppKit can detach a
+    /// moved row from the window hierarchy until its next display pass.
+    pub fn line_columns(
+        &self,
+        surface: Surface,
+        key: &str,
+        row: usize,
+        keys: &[&str],
+    ) -> Option<Vec<f64>> {
+        let table = self.table(surface, key)?;
+        let line = table.viewAtColumn_row_makeIfNecessary(0, row.cast_signed(), true)?;
+        table.layoutSubtreeIfNeeded();
+        line.layoutSubtreeIfNeeded();
+        keys.iter()
+            .map(|key| {
+                let view = controls::find(&line, key)?;
+                Some(
+                    view.convertRect_toView(view.bounds(), Some(&table))
+                        .origin
+                        .x,
+                )
+            })
+            .collect()
     }
 
     /// The position of the viewport in the list, in points.

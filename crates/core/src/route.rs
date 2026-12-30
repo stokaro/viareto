@@ -489,6 +489,12 @@ struct Choosing {
 impl Router<'_> {
     /// Runs every stage but the last for each link of a request.
     pub fn decide(&self, request: &Request) -> Vec<Decision> {
+        self.plan(request).0
+    }
+
+    /// Keep the browser list for a picker that follows immediately. A later
+    /// answer still checks that the chosen browser and profile are there.
+    fn plan(&self, request: &Request) -> (Vec<Decision>, Vec<Browser>) {
         // The first of all, because another window can come to the front.
         let title = self.title(request);
         // An empty list is handled below like a machine without a browser.
@@ -499,7 +505,7 @@ impl Router<'_> {
             title,
             browsers: browsers.unwrap_or_default(),
         };
-        request
+        let decisions = request
             .links
             .iter()
             .enumerate()
@@ -524,7 +530,8 @@ impl Router<'_> {
                 }
                 self.decide_one(&arrival, index, link, trail)
             })
-            .collect()
+            .collect();
+        (decisions, arrival.browsers)
     }
 
     /// Reads the title of the window that the links come from, if a rule looks
@@ -546,7 +553,8 @@ impl Router<'_> {
 
     /// Decides and opens.
     pub fn route(&self, request: &Request) -> Report {
-        self.open(self.decide(request))
+        let (decisions, browsers) = self.plan(request);
+        self.open_with(decisions, browsers)
     }
 
     fn trail(&self, request: RequestId, index: usize) -> Trail<'_> {
@@ -1364,6 +1372,10 @@ impl Router<'_> {
     /// Opens decided links. Links for the same place open in one launch.
     /// Links for the picker come back as one question.
     pub fn open(&self, decisions: Vec<Decision>) -> Report {
+        self.open_with(decisions, Vec::new())
+    }
+
+    fn open_with(&self, decisions: Vec<Decision>, browsers: Vec<Browser>) -> Report {
         let mut report = Report::default();
         let mut groups: Vec<Vec<Decision>> = Vec::new();
         let mut asked = Vec::new();
@@ -1390,13 +1402,20 @@ impl Router<'_> {
                 None => groups.push(vec![decision]),
             }
         }
+        // A launch or automation can take time and change the list.
+        let reuse_browsers = groups.is_empty() && !browsers.is_empty();
         // The other links do not wait for an automation.
         groups.sort_by_key(|group| matches!(group[0].destination, Destination::Automation { .. }));
         for group in groups {
             self.open_group(group, &mut report);
         }
         if !asked.is_empty() {
-            let choices = self.picker_choices();
+            let browsers = if reuse_browsers {
+                browsers
+            } else {
+                self.ports.catalog.browsers().unwrap_or_default()
+            };
+            let choices = self.picker_choices(&browsers);
             report.question = Some(Question {
                 decisions: asked,
                 choices,
@@ -1515,9 +1534,8 @@ impl Router<'_> {
     }
 
     /// What the picker lists, after the option for running browsers.
-    fn picker_choices(&self) -> Vec<Choice> {
-        let browsers = self.ports.catalog.browsers().unwrap_or_default();
-        let mut choices = choice::shown(self.settings, &browsers);
+    fn picker_choices(&self, browsers: &[Browser]) -> Vec<Choice> {
+        let mut choices = choice::shown(self.settings, browsers);
         if self.settings.picker.running_only {
             let ids: Vec<AppId> = browsers.iter().map(|browser| browser.id.clone()).collect();
             if let Availability::Available(running) = self.ports.session.running(&ids)

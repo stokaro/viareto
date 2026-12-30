@@ -16,7 +16,7 @@ use objc2_app_kit::{
     NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSSize};
-use viareto_ui_model::{Layout, Picker, PickerEntry, Point, Size, Surface};
+use viareto_ui_model::{Badge, Icon, Layout, Picker, PickerEntry, Point, Size, Surface};
 
 use super::picker::{KeyPanel, contains, fix_width, pin, small, stack};
 use super::{form, images, menu, text, with};
@@ -57,7 +57,6 @@ define_class!(
 );
 
 struct Cell {
-    #[cfg(feature = "probe")]
     entry: PickerEntry,
     /// Marks the entry for Return.
     around: Retained<NSBox>,
@@ -78,6 +77,7 @@ pub struct Choices {
     pub view: Retained<NSStackView>,
     list: Option<List>,
     cells: Vec<Cell>,
+    look: Option<(Size, bool, Layout)>,
     in_row: usize,
     /// The height of an entry of the list.
     line: f64,
@@ -100,6 +100,7 @@ impl Choices {
             view,
             list: None,
             cells: Vec::new(),
+            look: None,
             in_row: 1,
             line: 0.0,
             least,
@@ -131,12 +132,36 @@ impl Choices {
             Layout::List => 1,
         };
         let in_row = fitting.clamp(1, picker.entries.len().max(1));
-        // VoiceOver reads a new one with the focus again, and on macOS 15 does
-        // not say then that a further link waits.
-        let look = |picker: &Picker| (picker.icon_size, picker.show_names, picker.layout);
-        let stays =
-            old.is_some_and(|old| old.entries == picker.entries && look(old) == look(picker));
-        if !stays || self.in_row != in_row {
+        // A new link can reuse the row prepared at startup or for the
+        // previous link. A fresh scrolling list must start at the top.
+        // Within a question, keeping the focused button also lets VoiceOver
+        // announce a waiting link instead of reading the button again.
+        let look = (picker.icon_size, picker.show_names, picker.layout);
+        let stays = (old.is_some() || picker.layout == Layout::Row)
+            && self.look == Some(look)
+            && self.in_row == in_row
+            && self.cells.len() == picker.entries.len()
+            && self
+                .cells
+                .iter()
+                .zip(&picker.entries)
+                .all(|(cell, next)| cell.matches(next));
+        if stays {
+            for (cell, entry) in self.cells.iter_mut().zip(&picker.entries) {
+                // A browser can replace a profile picture in place.
+                if old.is_none()
+                    && (matches!(entry.icon, Icon::File(_))
+                        || matches!(entry.badge, Some(Badge::Picture(Icon::File(_)))))
+                {
+                    load_picture(&cell.picture, entry, icon_size(picker));
+                }
+                if cell.entry.menu != entry.menu {
+                    cell.set_menu(entry, mtm);
+                    cell.entry.menu.clone_from(&entry.menu);
+                }
+            }
+        } else {
+            self.look = Some(look);
             self.in_row = in_row;
             let entries = picker.entries.iter();
             self.cells = entries
@@ -342,14 +367,18 @@ fn line(picker: &Picker) -> f64 {
     icon_size(picker) + 8.0
 }
 
-/// A picture of this size, also when there is none.
-fn picture(entry: &PickerEntry, size: f64, mtm: MainThreadMarker) -> Retained<NSImageView> {
+fn load_picture(view: &NSImageView, entry: &PickerEntry, size: f64) {
     let mut image = images::image(&entry.icon, size);
     if let Some(badge) = &entry.badge {
         image = image.map(|image| images::with_badge(image, badge));
     }
-    let view = NSImageView::new(mtm);
     view.setImage(image.as_deref());
+}
+
+/// A picture of this size, also when there is none.
+fn picture(entry: &PickerEntry, size: f64, mtm: MainThreadMarker) -> Retained<NSImageView> {
+    let view = NSImageView::new(mtm);
+    load_picture(&view, entry, size);
     fix_width(&view, size);
     view.heightAnchor()
         .constraintEqualToConstant(size)
@@ -385,15 +414,6 @@ impl Cell {
         for side in [ACROSS, DOWN] {
             button.setContentHuggingPriority_forOrientation(1.0, side);
             button.setContentCompressionResistancePriority_forOrientation(1.0, side);
-        }
-        if !entry.menu.is_empty()
-            && let Some(delegate) = with(|state| state.delegate.clone())
-        {
-            let context = NSMenu::new(mtm);
-            context.setAutoenablesItems(false);
-            menu::fill(&context, &entry.menu, Surface::Picker, &delegate, mtm);
-            // SAFETY: a view keeps its menu.
-            unsafe { button.setMenu(Some(&context)) };
         }
         let keys = entry.keys();
         // Without it the tooltip is the help, and that is the name once more.
@@ -474,15 +494,43 @@ impl Cell {
         // A box does not take its size from what is in it.
         pin(&button, &around);
         let cell = Cell {
-            #[cfg(feature = "probe")]
             entry: entry.clone(),
             around,
             button,
             picture,
             texts,
         };
+        cell.set_menu(entry, mtm);
         cell.mark(false);
         cell
+    }
+
+    // The site in the context menu changes independently of the button.
+    fn matches(&self, entry: &PickerEntry) -> bool {
+        let old = &self.entry;
+        old.key == entry.key
+            && old.label == entry.label
+            && old.name == entry.name
+            && old.detail == entry.detail
+            && old.digit == entry.digit
+            && old.letter == entry.letter
+            && old.icon == entry.icon
+            && old.badge == entry.badge
+    }
+
+    fn set_menu(&self, entry: &PickerEntry, mtm: MainThreadMarker) {
+        let context = if !entry.menu.is_empty()
+            && let Some(delegate) = with(|state| state.delegate.clone())
+        {
+            let context = NSMenu::new(mtm);
+            context.setAutoenablesItems(false);
+            menu::fill(&context, &entry.menu, Surface::Picker, &delegate, mtm);
+            Some(context)
+        } else {
+            None
+        };
+        // SAFETY: a view keeps its menu. An empty menu removes the old one.
+        unsafe { self.button.setMenu(context.as_deref()) };
     }
 
     fn mark(&self, is_marked: bool) {

@@ -217,8 +217,6 @@ pub struct Panel {
     pub frame: Option<Frame>,
     /// The frame that lost the keyboard, until AppKit settles the new focus.
     lost_key: Option<Serial>,
-    /// Only while the sending app is closing its share sheet.
-    share_host: Option<(i32, Instant)>,
     /// The share menu may temporarily take the panel's keyboard.
     sharing: Option<Retained<NSSharingServicePicker>>,
     /// Where the pointer was then.
@@ -258,6 +256,8 @@ struct Foot {
     /// the middle.
     room: Retained<NSLayoutConstraint>,
     actions: Vec<Retained<NSButton>>,
+    /// The ordinary buttons. Share reads the current links at click time.
+    ordinary: Option<Vec<(viareto_ui_model::Button, bool)>>,
 }
 
 /// The check box that makes a rule of the choice.
@@ -271,7 +271,7 @@ struct Always {
 }
 
 impl Panel {
-    pub fn new(mtm: MainThreadMarker) -> Panel {
+    fn new(mtm: MainThreadMarker) -> Panel {
         let this = KeyPanel::alloc(mtm).set_ivars(());
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(320.0, 160.0));
         // SAFETY: the designated initializer of NSPanel, with its argument
@@ -331,7 +331,6 @@ impl Panel {
             window,
             frame: None,
             lost_key: None,
-            share_host: None,
             sharing: None,
             opening: None,
             has_moved: false,
@@ -570,6 +569,7 @@ impl Foot {
             line,
             room,
             actions: Vec::new(),
+            ordinary: None,
         }
     }
 
@@ -593,34 +593,46 @@ impl Foot {
                 None
             }
         };
-        for button in self.actions.drain(..) {
-            button.removeFromSuperview();
-        }
-        self.actions = picker
-            .actions
-            .iter()
-            .map(|action| {
-                let button = action_button(window, action, mtm);
-                if let Some(symbol) = beside_field(&action.button.key) {
-                    let name = text(symbol);
-                    if let Some(icon) =
-                        NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None)
-                    {
-                        button.setImage(Some(&icon));
-                        button.setImagePosition(NSCellImagePosition::ImageOnly);
+        // Edit controls also belong to the link field and change as the
+        // text is validated. Rebuild them whenever that field is present.
+        let buttons = picker.edit.is_none().then(|| {
+            picker
+                .actions
+                .iter()
+                .map(|action| (action.button.clone(), action.before))
+                .collect()
+        });
+        if buttons.is_none() || self.ordinary != buttons {
+            self.ordinary = buttons;
+            for button in self.actions.drain(..) {
+                button.removeFromSuperview();
+            }
+            self.actions = picker
+                .actions
+                .iter()
+                .map(|action| {
+                    let button = action_button(window, action, mtm);
+                    if let Some(symbol) = beside_field(&action.button.key) {
+                        let name = text(symbol);
+                        if let Some(icon) =
+                            NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None)
+                        {
+                            button.setImage(Some(&icon));
+                            button.setImagePosition(NSCellImagePosition::ImageOnly);
+                        }
+                        link.view
+                            .addView_inGravity(&button, NSStackViewGravity::Center);
+                    } else {
+                        let side = match action.before {
+                            true => NSStackViewGravity::Leading,
+                            false => NSStackViewGravity::Trailing,
+                        };
+                        self.view.addView_inGravity(&button, side);
                     }
-                    link.view
-                        .addView_inGravity(&button, NSStackViewGravity::Center);
-                } else {
-                    let side = match action.before {
-                        true => NSStackViewGravity::Leading,
-                        false => NSStackViewGravity::Trailing,
-                    };
-                    self.view.addView_inGravity(&button, side);
-                }
-                button
-            })
-            .collect();
+                    button
+                })
+                .collect();
+        }
         let side = |before: bool| {
             let all = picker.actions.iter().zip(&self.actions);
             let here = all.filter(|(action, _)| {
@@ -812,11 +824,24 @@ impl Panel {
     }
 }
 
+/// The question can be ready before this reaches the main loop.
+pub(super) fn warm(mtm: MainThreadMarker) {
+    with(|state| {
+        state.picker.get_or_insert_with(|| Panel::new(mtm));
+    });
+}
+
+/// Let the menu start before building a window. Either the browser list
+/// or a link can arrive first.
+fn take_panel(mtm: MainThreadMarker) -> Panel {
+    with(|state| state.picker.take()).unwrap_or_else(|| Panel::new(mtm))
+}
+
 /// Fills the panel while nobody sees it. AppKit loads its fonts, symbols and
 /// the icons of the apps for this, and has them for the first link.
 pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
-    let free = with(|state| state.picker.take_if(|panel| panel.frame.is_none()));
-    if let Some(mut panel) = free {
+    let mut panel = take_panel(mtm);
+    if panel.frame.is_none() {
         let area = Area {
             width: 1280.0,
             height: 800.0,
@@ -825,17 +850,15 @@ pub fn prepare(picker: &Picker, mtm: MainThreadMarker) {
         panel.fill(picker, None, area, mtm);
         panel.fit(area, None);
         panel.window.displayIfNeeded();
-        with(|state| state.picker = Some(panel));
     }
+    with(|state| state.picker = Some(panel));
 }
 
 pub fn show(frame: Frame, mtm: MainThreadMarker) {
     let Content::Picker(picker) = &frame.content else {
         return;
     };
-    let Some(mut panel) = with(|state| state.picker.take()) else {
-        return;
-    };
+    let mut panel = take_panel(mtm);
     let window = panel.window.clone();
     let old = panel.frame.take();
     let before = old.as_ref().and_then(|old| match &old.content {
@@ -946,11 +969,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
 
 /// A different arrival supersedes a share even if it needs no picker.
 pub(super) fn sharing_from(host: Option<i32>) {
-    with(|state| {
-        if let Some(panel) = &mut state.picker {
-            panel.share_host = host.map(|pid| (pid, Instant::now()));
-        }
-    });
+    with(|state| state.share_host = host.map(|pid| (pid, Instant::now())));
 }
 
 /// Wait one turn for a temporary AppKit focus change to finish.
@@ -980,7 +999,7 @@ fn check_keyboard() {
             {
                 return None;
             }
-            Some((panel.window.clone(), panel.share_host.take()))
+            Some((panel.window.clone(), state.share_host.take()))
         });
         let Some((window, host)) = lost else { return };
         // At most once, when an incoming Share sheet restores its own app.
@@ -1056,10 +1075,10 @@ fn pointed(at: Option<NSPoint>) {
 pub fn hide(_: MainThreadMarker) {
     close_code();
     let window = with(|state| {
+        state.share_host = None;
         let panel = state.picker.as_mut()?;
         panel.frame = None;
         panel.lost_key = None;
-        panel.share_host = None;
         panel.sharing = None;
         panel.opening = None;
         Some(panel.window.clone())

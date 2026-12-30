@@ -16,7 +16,7 @@ use viareto_core::copied;
 use viareto_core::event::{Event, Listener};
 use viareto_core::feature::Platform;
 use viareto_core::ports::{
-    Availability, Calendar, DesktopKeys, HeldKeys as _, KeyNews, PortError, Ports, ProcessClock,
+    Availability, Calendar, DesktopKeys, HeldKeys, KeyNews, PortError, Ports, ProcessClock,
     SourceApps as _,
 };
 use viareto_core::request::{Confidence, Keys, Source};
@@ -62,7 +62,7 @@ impl Inbox {
             viareto_system::came_forward(id);
             return;
         }
-        let keys = System::default().held();
+        let keys = keys_for(&signal, &System::default());
         // The application has ended when nobody listens.
         let _ = self.0.send(Message::Signal(with_sender(signal), keys));
     }
@@ -86,6 +86,22 @@ impl Inbox {
             });
             crate::report(&[say!("start-not-listening", why = why.to_string())]);
         });
+    }
+}
+
+/// Only link arrivals, selections and menu commands can use the keyboard
+/// state. Asking the system can block the shell even before its first draw.
+fn keys_for(signal: &Signal, keyboard: &dyn HeldKeys) -> Availability<Keys> {
+    match signal {
+        Signal::Arrived(_)
+        | Signal::Selected(_)
+        | Signal::Used(ui::Event {
+            surface: ui::Surface::TrayMenu,
+            action: ui::Action::Used(_, ui::Change::Pressed(_)),
+            ..
+        }) => keyboard.held(),
+        Signal::WithToken(_, signal) => keys_for(signal, keyboard),
+        _ => NO_KEYS,
     }
 }
 
@@ -570,4 +586,47 @@ fn run(
         listener: reports,
     };
     work::run(job, desk)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use viareto_core::ports::fake::FakeSystem;
+    use viareto_core::request::Key;
+
+    #[test]
+    fn only_routing_signals_read_the_keyboard() {
+        let keyboard = FakeSystem::default();
+        let held = Availability::Available(Keys::NONE.with(Key::Alt));
+        *keyboard.keys.borrow_mut() = held.clone();
+        let event = |surface| {
+            let screen = ui::Screen::new(surface, ui::samples::content(surface)).unwrap();
+            Signal::Used(ui::Event {
+                surface,
+                serial: screen.frame().serial,
+                action: ui::Action::Used("open".into(), ui::Change::Pressed(Vec::new())),
+            })
+        };
+        // Any call to held() would try to borrow the keyboard here.
+        {
+            let _busy = keyboard.keys.borrow_mut();
+            for signal in [
+                Signal::Started,
+                Signal::Opening(ui::Surface::TrayMenu),
+                event(ui::Surface::Picker),
+                event(ui::Surface::Settings),
+            ] {
+                assert_eq!(keys_for(&signal, &keyboard), NO_KEYS);
+            }
+        }
+        let click = Signal::Arrived(ui::Arrived::default());
+        for signal in [
+            click.clone(),
+            Signal::WithToken("token".into(), Box::new(click)),
+            Signal::Selected(ui::Selected::default()),
+            event(ui::Surface::TrayMenu),
+        ] {
+            assert_eq!(keys_for(&signal, &keyboard), held);
+        }
+    }
 }

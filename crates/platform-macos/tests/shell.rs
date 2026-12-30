@@ -101,6 +101,26 @@ mod mac {
         vec![(key.to_owned(), held.to_vec())]
     }
 
+    fn the_menu_does_not_wait_for_the_picker(bench: &mut Bench) {
+        bench.show(Surface::TrayMenu, samples::content(Surface::TrayMenu));
+        assert!(!bench.probe.menu().is_empty());
+        assert!(!bench.probe.has_panel());
+        // A link may arrive before the first browser scan finishes.
+        // AppKit can build the empty panel while the application routes it.
+        assert!(
+            bench
+                .probe
+                .hand_over("NSUserActivityTypeBrowsingWeb", Some("https://a.example/"))
+        );
+        bench.wait();
+        assert!(bench.probe.has_panel());
+        assert!(!bench.probe.is_open());
+        bench.picker(|_| {});
+        assert!(bench.probe.is_open());
+        assert_eq!(bench.key(RETURN, "\r", &[]), pressed("firefox", &[]));
+        MacShell.hide(Surface::TrayMenu);
+    }
+
     fn the_keyboard_chooses(bench: &mut Bench) {
         bench.picker(|_| {});
         assert!(bench.probe.is_open());
@@ -584,6 +604,58 @@ mod mac {
                 .choose_in_context("Firefox", "Open in Private Window")
         );
         assert_eq!(bench.used()[0].0, "firefox/private");
+    }
+
+    fn the_prepared_buttons_serve_the_first_and_later_links(bench: &mut Bench) {
+        let Content::Picker(mut picker) = samples::content(Surface::Picker) else {
+            unreachable!();
+        };
+        // At startup the destination is known, but there is no site yet.
+        picker.entries[0].menu.clear();
+        MacShell.hide(Surface::Picker);
+        MacShell.prepare(&picker);
+        bench.wait();
+        let prepared = bench.probe.picker_buttons("Firefox", "copy").unwrap();
+        assert!(!bench.probe.is_open());
+
+        bench.picker(|_| {});
+        assert_eq!(
+            bench.probe.picker_buttons("Firefox", "copy").unwrap(),
+            prepared
+        );
+        assert!(
+            bench
+                .probe
+                .context_menu("Firefox")
+                .last()
+                .unwrap()
+                .contains("links.example")
+        );
+        bench.picker(|picker| {
+            picker.link = Some("https://second.example/".into());
+            let Entry::Command(rule) = picker.entries[0].menu.last_mut().unwrap() else {
+                unreachable!();
+            };
+            rule.label = "Always Open second.example Here".into();
+        });
+        assert_eq!(
+            bench.probe.picker_buttons("Firefox", "copy").unwrap(),
+            prepared
+        );
+        assert_eq!(bench.probe.line().0, "second.example");
+        assert!(
+            bench
+                .probe
+                .choose_in_context("Firefox", "Always Open second.example Here")
+        );
+        assert_eq!(bench.used()[0].0, "firefox/rule");
+
+        bench.picker(|picker| picker.entries[0].menu.clear());
+        assert!(bench.probe.context_menu("Firefox").is_empty());
+        bench.picker(|picker| picker.entries[0].label = "Firefox Nightly".into());
+        assert!(!bench.probe.click("Firefox"));
+        assert!(bench.probe.click("Firefox Nightly"));
+        assert_eq!(bench.used()[0].0, "firefox");
     }
 
     fn the_picker_closes_and_an_update_keeps_the_focus(bench: &mut Bench) {
@@ -1264,24 +1336,45 @@ mod mac {
         // creates the cells in view, including after a row moves.
         bench.probe.squeeze(SETTINGS, 384.0);
         bench.wait();
-        let check = |bench: &mut Bench| {
+        let check = |bench: &Bench, order: [usize; 3]| {
             bench.probe.scroll(SETTINGS, 10_000.0);
             bench.wait();
             assert_eq!(bench.probe.in_view(SETTINGS, "shown", None), [0, 3, 3]);
-            for (start, end) in [("", "/letter"), ("move-up:", ""), ("move-down:", "")] {
-                let keys = [0, 1, 2].map(|i| format!("{start}shown/{i}{end}"));
-                let (areas, _) = bench
-                    .probe
-                    .areas(SETTINGS, &keys.each_ref().map(String::as_str));
-                assert_eq!(areas.len(), 3, "{keys:?}: {areas:?}");
-                for area in &areas[1..] {
-                    assert!((areas[0][0] - area[0]).abs() < 1.0, "{keys:?}: {areas:?}");
+            let rows = order
+                .into_iter()
+                .enumerate()
+                .map(|(row, id)| {
+                    let key = format!("shown/{id}");
+                    let keys = [
+                        format!("{key}/letter"),
+                        format!("move-up:{key}"),
+                        format!("move-down:{key}"),
+                    ];
+                    let keys = keys.each_ref().map(String::as_str);
+                    let start = Instant::now();
+                    loop {
+                        if let Some(columns) =
+                            bench.probe.line_columns(SETTINGS, "shown", row, &keys)
+                        {
+                            break columns;
+                        }
+                        assert!(
+                            start.elapsed() < Duration::from_secs(1),
+                            "missing {keys:?} in row {row}"
+                        );
+                        bench.wait();
+                    }
+                })
+                .collect::<Vec<_>>();
+            for row in &rows[1..] {
+                for (left, other) in rows[0].iter().zip(row) {
+                    assert!((left - other).abs() < 1.0, "{order:?}: {rows:?}");
                 }
             }
         };
-        check(bench);
+        check(bench, [0, 1, 2]);
         bench.update(|form| items(form, "shown").items.swap(1, 2), None);
-        check(bench);
+        check(bench, [0, 2, 1]);
     }
 
     fn moving_a_browser_keeps_the_list_in_place(bench: &mut Bench) {
@@ -2240,11 +2333,23 @@ mod mac {
         }
     }
 
-    fn time(bench: &mut Bench) {
-        if let Content::Picker(picker) = samples::content(Surface::Picker) {
+    fn time(bench: &mut Bench, started: Instant) {
+        let surface = Surface::TrayMenu;
+        let menu = Screen::new(surface, samples::content(surface)).unwrap();
+        MacShell.show(menu.frame());
+        while bench.probe.menu().is_empty() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            bench.probe.wait(Duration::from_millis(1));
+        }
+        println!("shell and first menu: {:?}", started.elapsed());
+        if let Content::Picker(mut picker) = samples::content(Surface::Picker) {
+            six(&mut picker);
             let start = Instant::now();
             MacShell.prepare(&picker);
-            bench.wait();
+            while bench.probe.picker_buttons("Calendar", "copy").is_none() {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                bench.probe.wait(Duration::from_millis(1));
+            }
             println!("got ready in: {:?}", start.elapsed());
         }
         let mut times: Vec<Duration> = (0..30)
@@ -2257,6 +2362,7 @@ mod mac {
                 let start = Instant::now();
                 MacShell.show(screen.frame());
                 while !bench.probe.is_open() {
+                    assert!(start.elapsed() < Duration::from_secs(10));
                     bench.probe.wait(Duration::from_millis(1));
                 }
                 let time = start.elapsed();
@@ -2280,6 +2386,7 @@ mod mac {
             }
             seen.borrow_mut().push(signal);
         };
+        let started = Instant::now();
         let Some(probe) = Probe::start(hear) else {
             println!("skipped: there is no window session");
             return;
@@ -2296,15 +2403,16 @@ mod mac {
                 pictures(&mut bench, folder);
                 return picture_of_code(&mut bench, folder);
             }
-            Some("time") => return time(&mut bench),
+            Some("time") => return time(&mut bench, started),
             Some("time-order") => return time_order(&mut bench),
             _ => {}
         }
         for (name, test) in [
             (
-                "the_keyboard_chooses",
-                the_keyboard_chooses as fn(&mut Bench),
+                "the_menu_does_not_wait_for_the_picker",
+                the_menu_does_not_wait_for_the_picker as fn(&mut Bench),
             ),
+            ("the_keyboard_chooses", the_keyboard_chooses),
             (
                 "cancel_and_focus_loss_are_different",
                 cancel_and_focus_loss_are_different,
@@ -2313,6 +2421,10 @@ mod mac {
             (
                 "the_entries_stand_side_by_side",
                 the_entries_stand_side_by_side,
+            ),
+            (
+                "the_prepared_buttons_serve_the_first_and_later_links",
+                the_prepared_buttons_serve_the_first_and_later_links,
             ),
             (
                 "the_mouse_and_the_context_menu_choose",
