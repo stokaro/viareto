@@ -749,27 +749,63 @@ mod mac {
         );
     }
 
-    fn two_browsers_stay_centered_when_the_next_address_is_wider(bench: &mut Bench) {
-        let [first, next] = [
-            "https://docs.example/plan",
-            "https://docs.example/guide/getting-started-with-the-application",
+    fn long_links_keep_the_same_compact_row(bench: &mut Bench) {
+        let host = format!("{}example.com", "department.".repeat(18));
+        let path = format!("plan?ref={}#end", "abcd".repeat(1024));
+        let short = "docs.example";
+        let [first, query, domain, back] = [
+            (short, "plan"),
+            (short, path.as_str()),
+            (&host, "plan"),
+            (short, "plan"),
         ]
-        .map(|address| {
+        .map(|(site, path)| {
+            let address = format!("{site}/{path}");
             bench.picker(|picker| {
-                picker.always = None;
-                picker.link = Some(address.into());
+                picker.link = Some(format!("https://{address}"));
+                picker.held[1].label = format!("Also creates a rule for {site}");
+                picker.always.as_mut().unwrap().check.label =
+                    format!("Always use my choice for {site}");
             });
-            let (cells, [width, _]) = bench.probe.layout();
+            assert_eq!(bench.probe.line().0, address);
+            let (cells, size) = bench.probe.layout();
             assert_eq!(cells.len(), 2);
-            check_row(&cells, width);
+            check_row(&cells, size[0]);
             let (stretched, panel, inset) = bench.probe.stretched_row();
             check_row(&stretched, panel);
             // An inset on the reused buttons can survive the move of the
             // row itself and shift them a second time on the first frame.
             assert!(inset.abs() <= 1.0, "extra inset {inset}");
-            width
+            size
         });
-        assert!(next > first, "{first} then {next}");
+        assert_eq!(first, query);
+        assert_eq!(first, domain);
+        assert_eq!(first, back);
+    }
+
+    fn long_links_fit_in_their_own_line_and_in_the_editor(bench: &mut Bench) {
+        let long = format!("http://links.example/{}?last=yes", "part/".repeat(820));
+        let [short, wide] = ["http://links.example/page", long.as_str()].map(|address| {
+            bench.picker(|picker| {
+                picker.quiet = Some("Click here to use the keys".into());
+                picker.link = Some(address.into());
+            });
+            assert_eq!(bench.probe.link().as_deref(), Some(address));
+            let quiet = bench.probe.layout().1;
+            bench.redraw(|picker| {
+                *picker = samples::editing_with_buttons(None);
+                picker.link = Some(address.into());
+                picker.edit.as_mut().unwrap().text = address.into();
+            });
+            assert_eq!(
+                bench.probe.link().unwrap(),
+                format!("Not encrypted {address}")
+            );
+            let edit = bench.probe.layout().1;
+            bench.waiting(|picker| links(picker)[0].check.label = address.into());
+            [quiet, edit, bench.probe.layout().1]
+        });
+        assert_eq!(short, wide);
     }
 
     fn the_prepared_buttons_serve_the_first_and_later_links(bench: &mut Bench) {
@@ -1207,32 +1243,73 @@ mod mac {
         );
     }
 
+    fn entries(picker: &mut Picker, count: usize, size: viareto_ui_model::Size) {
+        let first = picker.entries[0].clone();
+        picker.entries = (0..count)
+            .map(|number| {
+                let mut entry = first.clone();
+                entry.key = format!("entry-{number}").as_str().into();
+                entry
+            })
+            .collect();
+        picker.focus = None;
+        picker.icon_size = size;
+    }
+
+    fn all_nine_browsers_stay_visible_after_a_long_link(bench: &mut Bench) {
+        let long = format!("https://docs.example/plan?search={}", "a".repeat(512));
+        let file = "file:///Users/Shared/Documents/Launch-Project-58.html";
+        for address in [long.as_str(), file, file] {
+            bench.picker(|picker| {
+                entries(picker, 9, viareto_ui_model::Size::Small);
+                picker.link = Some(address.into());
+                if address == file {
+                    picker.sign = Some(viareto_ui_model::Sign {
+                        symbol: viareto_ui_model::Symbol::Info,
+                        text: "On this computer".into(),
+                    });
+                    picker.always = None;
+                    picker.note = Some((
+                        viareto_ui_model::Tone::Secondary,
+                        "9 links more in the menu".into(),
+                    ));
+                }
+            });
+            let (cells, [width, _]) = bench.probe.layout();
+            assert_eq!(cells.len(), 9);
+            check_row(&cells, width);
+            assert!(width <= 664.0, "{width}");
+            assert!(
+                cells
+                    .iter()
+                    .all(|[x, _, w, _]| *x >= 8.0 && x + w <= width - 8.0)
+            );
+        }
+    }
+
     fn the_entries_stand_side_by_side(bench: &mut Bench) {
         for (count, size) in [
             (2, viareto_ui_model::Size::Small),
             (6, viareto_ui_model::Size::Medium),
+            (9, viareto_ui_model::Size::Medium),
             (60, viareto_ui_model::Size::Large),
         ] {
-            bench.picker(|picker| {
-                let first = picker.entries[0].clone();
-                picker.entries = (0..count)
-                    .map(|number| {
-                        let mut entry = first.clone();
-                        entry.key = format!("entry-{number}").as_str().into();
-                        entry
-                    })
-                    .collect();
-                picker.focus = None;
-                picker.icon_size = size;
-            });
+            bench.picker(|picker| entries(picker, count, size));
             let (cells, [width, height]) = bench.probe.layout();
             assert_eq!(cells.len(), count);
+            if count == 9 {
+                // A row of five profiles and four browsers. Allow for
+                // small differences in control height between macOS versions.
+                check_row(&cells, width);
+                assert!(width <= 700.0 && height <= 176.0, "{width} × {height}");
+                assert!(cells.iter().all(|[_, _, w, h]| *w >= 74.0 && *h >= 96.0));
+            }
             for (index, [x, y, w, h]) in cells.iter().enumerate() {
                 assert!(
-                    *w > 60.0 && *h > 60.0 && *x >= 12.0 && *y >= 8.0,
+                    *w > 60.0 && *h > 60.0 && *x >= 8.0 && *y >= 8.0,
                     "{count}: {cells:?}"
                 );
-                assert!(x + w <= width - 12.0 && y + h <= height - 8.0);
+                assert!(x + w <= width - 8.0 && y + h <= height - 8.0);
                 for [other_x, other_y, other_w, other_h] in &cells[..index] {
                     let apart = x + 0.5 >= other_x + other_w
                         || y + 0.5 >= other_y + other_h
@@ -2492,6 +2569,7 @@ mod mac {
         }
         for part in [
             "",
+            "long-",
             "quiet-",
             "quiet-hover-",
             "quiet-copy-",
@@ -2521,6 +2599,12 @@ mod mac {
                 }
                 _ => {
                     six(picker);
+                    if part == "long-" {
+                        picker.link = Some(format!(
+                            "https://links.example/guide/getting-started?search={}#last-chapter",
+                            "abcd".repeat(1024)
+                        ));
+                    }
                     if part.starts_with("quiet-") {
                         picker.quiet = Some("Click here to use the keys".into());
                     }
@@ -2686,8 +2770,16 @@ mod mac {
                 the_entries_stand_side_by_side,
             ),
             (
-                "two_browsers_stay_centered_when_the_next_address_is_wider",
-                two_browsers_stay_centered_when_the_next_address_is_wider,
+                "all_nine_browsers_stay_visible_after_a_long_link",
+                all_nine_browsers_stay_visible_after_a_long_link,
+            ),
+            (
+                "long_links_keep_the_same_compact_row",
+                long_links_keep_the_same_compact_row,
+            ),
+            (
+                "long_links_fit_in_their_own_line_and_in_the_editor",
+                long_links_fit_in_their_own_line_and_in_the_editor,
             ),
             (
                 "the_prepared_buttons_serve_the_first_and_later_links",

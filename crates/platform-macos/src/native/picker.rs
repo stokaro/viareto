@@ -25,13 +25,14 @@ use objc2_app_kit::{
     NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
     NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
     NSGlassEffectViewStyle, NSImage, NSImageSymbolConfiguration, NSLayoutAttribute,
-    NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder,
-    NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
-    NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
-    NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
-    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSLayoutConstraint, NSLayoutPriorityDefaultHigh, NSLineBreakMode, NSPanel,
+    NSPopUpMenuWindowLevel, NSPopover, NSResponder, NSScreen, NSSearchField, NSSharingService,
+    NSSharingServicePicker, NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity,
+    NSTextAlignment, NSTextField, NSTextInputClient, NSTextView, NSTrackingArea,
+    NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopTimer, kCFRunLoopCommonModes};
 use objc2_foundation::{
@@ -53,12 +54,12 @@ const ESCAPE: u16 = 53;
 /// How far the pointer may move between the clicks of a double click. AppKit
 /// tells only the time.
 const SLIP: f64 = 4.0;
-/// The least width of what is in the panel. A link needs it.
-const NARROWEST: f64 = 320.0;
-/// The width of the list of the links, unless the entries need more. No text
-/// makes the panel wider.
+/// Space for a readable address between the two pairs of link buttons.
+const NARROWEST: f64 = 368.0;
+/// The width of the list of links, unless the entries need more.
 const LIST: f64 = 480.0;
-const MARGIN: f64 = 16.0;
+/// Leave the six-point opening position clear of the buttons on every side.
+const MARGIN: f64 = 8.0;
 /// Where the words of a check box begin.
 const BESIDE_BOX: f64 = 20.0;
 pub const ROW: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Horizontal;
@@ -485,15 +486,16 @@ impl Panel {
 
         self.choices.enable(!picker.is_blocked());
         self.link.fill(picker, old, mtm);
-        let least = self.foot.fill(&self.window, &self.link, picker, mtm);
+        self.foot.fill(&self.window, &self.link, picker, mtm);
         self.always.show(picker);
 
         let entries = self.choices.view.fittingSize().width;
         self.list_width.setActive(picker.layout == Layout::List);
-        let width = entries.max(least.min(LIST)).max(NARROWEST);
+        // Even a key hint can contain the host. Size the panel from the
+        // controls so a change of address cannot move the buttons.
         let width = match picker.waiting {
-            Some(_) => width.max(LIST),
-            None => width,
+            Some(_) => entries.max(LIST),
+            None => entries.max(NARROWEST),
         };
         let width = width.min(space);
         match (&picker.waiting, &mut self.links) {
@@ -511,9 +513,9 @@ impl Panel {
         }
         self.width.setConstant(width + 2.0 * MARGIN);
         self.whole.setEdgeInsets(NSEdgeInsets {
-            top: 12.0,
+            top: MARGIN,
             left: MARGIN,
-            bottom: 12.0,
+            bottom: MARGIN,
             right: MARGIN,
         });
     }
@@ -569,7 +571,7 @@ fn point(of: NSPoint) -> Point {
 
 impl Foot {
     fn new(mtm: MainThreadMarker) -> Foot {
-        let view = stack(ROW, 6.0, mtm);
+        let view = stack(ROW, 4.0, mtm);
         let line = small(" ", mtm);
         line.setAlignment(NSTextAlignment::Center);
         view.addView_inGravity(&line, NSStackViewGravity::Center);
@@ -586,15 +588,7 @@ impl Foot {
         }
     }
 
-    /// Returns the width that it needs for the longest text that can stand
-    /// here. A link is cut in the middle.
-    fn fill(
-        &mut self,
-        window: &KeyPanel,
-        link: &LinkLine,
-        picker: &Picker,
-        mtm: MainThreadMarker,
-    ) -> f64 {
+    fn fill(&mut self, window: &KeyPanel, link: &LinkLine, picker: &Picker, mtm: MainThreadMarker) {
         let beside_field = |key: &Key| {
             let edit = picker.edit.as_ref()?;
             let apply = edit.apply.as_ref()?;
@@ -656,11 +650,6 @@ impl Foot {
         };
         let sides = 2.0 * side(true).max(side(false));
         self.room.setConstant(-sides);
-        let longest = picker
-            .lines()
-            .map(|words| small(words, mtm).fittingSize().width)
-            .fold(0.0, f64::max);
-        longest + 4.0 + sides
     }
 }
 
@@ -1288,16 +1277,17 @@ fn backdrop(content: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
     }
 }
 
-/// The stack for everything in the panel, and its least width.
+/// The stack for everything in the panel, and its preferred width.
 fn whole(
     window: &KeyPanel,
     mtm: MainThreadMarker,
 ) -> (Retained<NSStackView>, Retained<NSLayoutConstraint>) {
-    let view = stack(COLUMN, 8.0, mtm);
+    let view = stack(COLUMN, 4.0, mtm);
     view.setAlignment(NSLayoutAttribute::CenterX);
-    let width = view
-        .widthAnchor()
-        .constraintGreaterThanOrEqualToConstant(0.0);
+    // Truncate text before growing the panel. Required constraints such as
+    // the minimum width of the editor still take precedence.
+    let width = view.widthAnchor().constraintEqualToConstant(0.0);
+    width.setPriority(NSLayoutPriorityDefaultHigh + 1.0);
     width.setActive(true);
 
     let back = backdrop(&view, mtm);

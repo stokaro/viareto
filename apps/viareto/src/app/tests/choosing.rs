@@ -490,6 +490,26 @@ fn copying_leaves_the_same_link_ready_to_open_or_cancel() {
 }
 
 #[test]
+fn copying_editing_and_opening_keep_the_entire_long_address() {
+    let mut bench = Bench::asking();
+    let address = format!(
+        "https://docs.example/plan?search={}#end",
+        "abcd".repeat(1024)
+    );
+    let link = address.as_str();
+    bench.click(&[link]);
+    assert_eq!(bench.picker().link.as_deref(), Some(link));
+    bench.choose("copy");
+    assert_eq!(bench.system.clipboard.borrow().as_deref(), Some(link));
+    assert!(bench.opened().is_empty());
+    bench.choose("edit-link");
+    assert_eq!(bench.picker().edit.as_ref().unwrap().text, link);
+    bench.choose("cancel-edit");
+    bench.choose("browser:firefox");
+    assert_eq!(bench.opened(), [to("Firefox", &[link])]);
+}
+
+#[test]
 fn the_changed_link_is_the_one_to_copy_and_to_share() {
     let mut bench = Bench::asking();
     bench.click(&[A]);

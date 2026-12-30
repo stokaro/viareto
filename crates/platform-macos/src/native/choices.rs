@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSAccessibility as _, NSBox, NSBoxType, NSButton, NSColor, NSFocusRingType, NSFont,
     NSImageView, NSLayoutAttribute, NSLayoutConstraint, NSLayoutConstraintOrientation,
     NSLayoutPriorityDefaultLow, NSLineBreakMode, NSMenu, NSScrollView, NSStackView,
-    NSStackViewGravity, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSStackViewDistribution, NSTextAlignment, NSTextField, NSTitlePosition,
     NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSSize};
@@ -25,8 +25,6 @@ const ROW: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::
 const COLUMN: NSUserInterfaceLayoutOrientation = NSUserInterfaceLayoutOrientation::Vertical;
 const ACROSS: NSLayoutConstraintOrientation = NSLayoutConstraintOrientation::Horizontal;
 const DOWN: NSLayoutConstraintOrientation = NSLayoutConstraintOrientation::Vertical;
-/// The space between two entries.
-const SPACE: f64 = 2.0;
 /// The least width of an entry in a row. Its name needs it.
 const NARROWEST: f64 = 72.0;
 /// The width of the list.
@@ -89,7 +87,7 @@ pub struct Choices {
 
 impl Choices {
     pub fn new(mtm: MainThreadMarker) -> Choices {
-        let view = stack(COLUMN, 8.0, mtm);
+        let view = stack(COLUMN, 4.0, mtm);
         view.setAlignment(NSLayoutAttribute::CenterX);
         let least = [view.widthAnchor(), view.heightAnchor()]
             .map(|side| side.constraintGreaterThanOrEqualToConstant(0.0));
@@ -126,9 +124,11 @@ impl Choices {
         space: f64,
         mtm: MainThreadMarker,
     ) {
-        let width = (icon_size(picker) + 16.0).max(NARROWEST);
+        // Adjacent buttons share an edge. The icon has at least six points
+        // on each side. A long name can use all but the last point.
+        let width = (icon_size(picker) + 12.0).max(NARROWEST);
         let fitting = match picker.layout {
-            Layout::Row => ((space + SPACE) / (width + SPACE)).floor() as usize,
+            Layout::Row => (space / width).floor() as usize,
             Layout::List => 1,
         };
         let in_row = fitting.clamp(1, picker.entries.len().max(1));
@@ -185,14 +185,24 @@ impl Choices {
     fn fill_rows(&mut self, mtm: MainThreadMarker) {
         self.clear();
         for cells in self.cells.chunks(self.in_row) {
-            let row = stack(ROW, SPACE, mtm);
-            // Prefer the buttons' width to a loose fit. Otherwise a reused
-            // row can keep the last window's inset. A higher priority can
-            // pull the buttons apart above a wider list of waiting links.
-            row.setHuggingPriority_forOrientation(NSLayoutPriorityDefaultLow + 1.0, ACROSS);
+            let row = stack(ROW, 0.0, mtm);
+            // A center gravity area can keep its old inset after a wide
+            // panel shrinks, pushing the last browsers out of view. Give
+            // surplus space equally to the two ends of the current row.
+            row.setDistribution(NSStackViewDistribution::Fill);
+            let left = NSView::new(mtm);
+            let right = NSView::new(mtm);
+            row.addArrangedSubview(&left);
             for cell in cells {
-                row.addView_inGravity(&cell.around, NSStackViewGravity::Center);
+                row.addArrangedSubview(&cell.around);
             }
+            row.addArrangedSubview(&right);
+            left.widthAnchor()
+                .constraintEqualToAnchor(&right.widthAnchor())
+                .setActive(true);
+            let tight = left.widthAnchor().constraintEqualToConstant(0.0);
+            tight.setPriority(NSLayoutPriorityDefaultLow + 1.0);
+            tight.setActive(true);
             self.view.addArrangedSubview(&row);
         }
     }
@@ -418,7 +428,7 @@ impl Cell {
         let mut texts = vec![(hint.clone(), true), (name.clone(), false)];
         let face = match picker.layout {
             Layout::Row => {
-                let face = stack(COLUMN, 2.0, mtm);
+                let face = stack(COLUMN, 1.0, mtm);
                 face.setAlignment(NSLayoutAttribute::CenterX);
                 // The pointer is on the icon, and the keys are not below it.
                 face.addArrangedSubview(&hint);
@@ -427,10 +437,10 @@ impl Cell {
                     name.setAlignment(NSTextAlignment::Center);
                     face.addArrangedSubview(&name);
                     name.widthAnchor()
-                        .constraintLessThanOrEqualToConstant(width - 6.0)
+                        .constraintLessThanOrEqualToConstant(width - 2.0)
                         .setActive(true);
                 }
-                face.setEdgeInsets(insets(3.0, 3.0, 6.0));
+                face.setEdgeInsets(insets(2.0, 1.0, 3.0));
                 fix_width(&face, width);
                 face
             }
