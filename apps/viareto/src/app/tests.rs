@@ -1879,6 +1879,10 @@ fn the_list_of_browsers_is_ordered_hidden_and_lettered() {
         },
     );
     assert_eq!(names(&bench)[..2], ["Safari", "Firefox"]);
+    let Control::Items(shown) = &bench.row("shown").control else {
+        unreachable!("the browser list");
+    };
+    assert_eq!(shown.selected, [Key::from("shown/browser:safari")]);
     // The line keeps the keyboard, so a screen reader hears it from here.
     let place = format!("Safari, 1 of {}", before.len());
     assert_eq!(bench.said, [(Surface::Settings, place)]);

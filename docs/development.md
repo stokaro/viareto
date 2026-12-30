@@ -93,7 +93,9 @@ The [Mac script pictures](../screenshots/script-editor) use the real editor and 
 
 `cargo test --release -p viareto-script --test speed -- --ignored --nocapture` measures how much time a short script adds to the way of a link.
 
-Some things need a real screen and a real keyboard: the menu opens in front of everything, and a shortcut for all apps takes its keys from every program. With `VIARETO_TEST_SCREEN` set, `--test shell` presses such keys and opens the menu. CI does that on its macOS machines. Do not set it on a computer that somebody uses. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
+On macOS, `cargo test --locked -p viareto-platform-macos --features probe --test shell -- time-order` measures 20 updates of 32 browser rows and the corresponding destination menu offscreen. The measurement covers the native update on the main thread. It excludes settings storage and the wait between moves. Compare the same build profile and machine load.
+
+With `VIARETO_TEST_SCREEN` set, `--test shell` presses real keys, clicks the status item and clicks outside the menu. CI uses a dedicated Mac for these checks. Leave it unset on any computer someone is using. `cargo test -p viareto --all-features --test windows -- menu FILE` photographs the menu in the corner of a screen of 1024 by 768 points, as CI has it.
 
 ### Trying free mode in tests
 

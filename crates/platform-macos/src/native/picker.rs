@@ -828,6 +828,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
         .unwrap_or_else(|| Opening::new(point(place), screen, 1.0));
     opening.area = screen;
     if before.is_none() {
+        super::menu::dismiss();
         panel.has_moved = false;
         panel.waits = None;
         // A new list starts at its top.

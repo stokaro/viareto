@@ -2,7 +2,8 @@
 //! screen. Run it with `--all-features`.
 //!
 //! `shell -- pictures FOLDER` writes pictures of the picker and the menu, and
-//! `shell -- time` measures how long the picker takes.
+//! `shell -- time` measures how long the picker takes. `shell -- time-order`
+//! measures a browser move with a long list and a menu that follows it.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -21,12 +22,12 @@ mod mac {
 
     use viareto_platform_macos::MacShell;
     use viareto_platform_macos::probe::{
-        Handed, Probe, holds_modifiers, may_press, press_for_real,
+        Handed, Probe, click_status, holds_modifiers, may_press, press_for_real,
     };
     use viareto_ui_model::{
-        Action, Button, ButtonRole, Change, Content, Control, Dialog, Entry, Event, Form, Items,
-        KeyName, Listened, Modifier, Origin, Picker, Piece, Row, Screen, Section, Sender, Sheet,
-        Shell as _, Shortcut, Signal, Surface, Taken, TextField, Time, samples,
+        Action, Button, ButtonRole, Change, Command, Content, Control, Dialog, Entry, Event, Form,
+        Items, KeyName, Listened, Modifier, Origin, Picker, Piece, Row, Screen, Section, Sender,
+        Sheet, Shell as _, Shortcut, Signal, Surface, Taken, TextField, Time, samples,
     };
 
     const RETURN: u16 = 36;
@@ -831,6 +832,59 @@ mod mac {
         assert_eq!(bench.focus(), "https://links.example/29");
     }
 
+    fn an_open_menu_keeps_its_items_until_the_user_clicks_away(bench: &mut Bench) {
+        let surface = Surface::TrayMenu;
+        bench.show(surface, samples::content(surface));
+        let shown = bench.probe.menu();
+        bench.probe.track_menu(true);
+        // Browser discovery can finish while the user is in the menu.
+        for title in ["One change", "The last change"] {
+            let Content::Tray(mut tray) = samples::content(surface) else {
+                unreachable!()
+            };
+            tray.entries = vec![Entry::Heading(title.into())];
+            bench.show(surface, Content::Tray(tray));
+            assert_eq!(
+                bench.probe.menu(),
+                shown,
+                "the menu changed under the pointer"
+            );
+        }
+        bench.probe.track_menu(false);
+        bench.wait();
+        assert_eq!(bench.probe.menu(), ["The last change"]);
+        assert!(bench.used().is_empty());
+
+        // The close callback can precede dispatch of the command. An
+        // unrelated refresh must not swallow a click on Settings.
+        bench.show(surface, samples::content(surface));
+        bench.probe.track_menu(true);
+        let Content::Tray(mut tray) = samples::content(surface) else {
+            unreachable!()
+        };
+        tray.entries.push(Entry::Heading("Updated".into()));
+        bench.show(surface, Content::Tray(tray));
+        bench.probe.track_menu(false);
+        assert!(bench.probe.choose("Settings…"));
+        assert_eq!(bench.used(), pressed("settings", &[]));
+        bench.wait();
+
+        // Never reinterpret the same key as a changed command.
+        bench.probe.track_menu(true);
+        let Content::Tray(mut tray) = samples::content(surface) else {
+            unreachable!()
+        };
+        tray.entries = vec![Entry::Command(Command::new(
+            "settings",
+            "Different command",
+        ))];
+        bench.show(surface, Content::Tray(tray));
+        assert!(bench.probe.choose("Settings…"));
+        assert!(bench.used().is_empty());
+        bench.probe.track_menu(false);
+        bench.wait();
+    }
+
     fn the_menu_is_the_one_of_the_system(bench: &mut Bench) {
         bench.show(Surface::TrayMenu, samples::content(Surface::TrayMenu));
         let menu = bench.probe.menu();
@@ -1158,6 +1212,145 @@ mod mac {
         assert_eq!(bench.changes(), change("unwrap", timed));
     }
 
+    fn many_browsers(form: &mut Form) {
+        let list = items(form, "shown");
+        let sample = list.items[0].clone();
+        list.items = (0..32)
+            .map(|index| {
+                let mut browser = sample.clone();
+                browser.key = viareto_ui_model::Key::new(format!("shown/{index}"));
+                browser.label = format!("Browser {index}");
+                browser.rows[0].key = browser.key.part("on");
+                browser.rows[1].key = browser.key.part("letter");
+                browser
+            })
+            .collect();
+        list.selected = vec![list.items[0].key.clone()];
+    }
+
+    fn moving_a_browser_keeps_the_list_in_place(bench: &mut Bench) {
+        bench.settings("browsers", many_browsers);
+        bench.probe.squeeze(SETTINGS, 410.0);
+        bench.wait();
+        let page_top = bench.probe.scroll(SETTINGS, 290.0);
+        assert!(page_top > 0.0);
+        let [first, end, count] = bench.probe.in_view(SETTINGS, "shown", Some(21));
+        assert!(
+            first > 0 && end < count && first + 3 < end,
+            "page {page_top}, rows {first}..{end} of {count}"
+        );
+        let middle = first.midpoint(end);
+        let key = format!("shown/{middle}");
+        let before = bench
+            .probe
+            .line_view(SETTINGS, "shown", middle)
+            .expect("a row");
+        let top = bench.probe.list_top(SETTINGS, "shown");
+        // A drop in the middle must not scroll to the old selection at the top.
+        assert!(bench.probe.drag(
+            SETTINGS,
+            "shown",
+            middle.cast_signed(),
+            middle.cast_signed() + 1
+        ));
+        assert_eq!(
+            bench.changes(),
+            change(
+                "shown",
+                Change::Moved {
+                    item: key.as_str().into(),
+                    before: Some(viareto_ui_model::Key::new(format!("shown/{}", middle + 2))),
+                }
+            )
+        );
+        bench.update(
+            |form| items(form, "shown").items.swap(middle, middle + 1),
+            None,
+        );
+        let after = bench.probe.list_top(SETTINGS, "shown");
+        assert!(
+            (top - after).abs() < 1.0,
+            "list jumped from {top} to {after}"
+        );
+        assert_eq!(
+            Some(before),
+            bench.probe.line_view(SETTINGS, "shown", middle + 1)
+        );
+        assert!(bench.changes().is_empty());
+
+        // The same arrow now belongs to the new position. No click on
+        // the name or check box is needed first.
+        assert!(bench.probe.press(SETTINGS, &format!("move-up:{key}")));
+        let neighbor = viareto_ui_model::Key::new(format!("shown/{}", middle + 1));
+        assert_eq!(
+            bench.changes(),
+            change(
+                "shown",
+                Change::Moved {
+                    item: key.as_str().into(),
+                    before: Some(neighbor),
+                }
+            )
+        );
+        bench.update(
+            |form| {
+                let list = items(form, "shown");
+                list.items.swap(middle, middle + 1);
+                list.selected = vec![key.as_str().into()];
+            },
+            None,
+        );
+        assert!((bench.probe.list_top(SETTINGS, "shown") - top).abs() < 1.0);
+        assert!((bench.probe.scroll(SETTINGS, 0.0) - page_top).abs() < 1.0);
+
+        // Option+Down reveals the moved line as it crosses the bottom edge.
+        let [_, end, _] = bench.probe.in_view(SETTINGS, "shown", None);
+        for at in middle..end {
+            bench
+                .probe
+                .key_in_list(SETTINGS, "shown", DOWN, &[Modifier::Alt]);
+            assert!(matches!(bench.changes().as_slice(),
+                [(_, Change::Moved { item, .. })] if item.as_str() == key
+            ));
+            bench.update(|form| items(form, "shown").items.swap(at, at + 1), None);
+        }
+        let [start, after, _] = bench.probe.in_view(SETTINGS, "shown", None);
+        assert!(
+            start > first && start <= middle && after > end,
+            "rows {start}..{after}"
+        );
+        assert!((bench.probe.scroll(SETTINGS, 0.0) - page_top).abs() < 1.0);
+    }
+
+    // Times the native update alone. The wait between frames is outside the measurement.
+    fn time_order(bench: &mut Bench) {
+        bench.settings("browsers", many_browsers);
+        let [first, end, _] = bench.probe.in_view(SETTINGS, "shown", Some(21));
+        let middle = first.midpoint(end);
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            let screen = bench.screen.as_mut().expect("settings");
+            let Content::Form(mut form) = screen.frame().content.clone() else {
+                unreachable!()
+            };
+            items(&mut form, "shown").items.swap(middle, middle + 1);
+            let Control::Choice { options, .. } = &mut row(&mut form, "primary").control else {
+                unreachable!()
+            };
+            options.swap(1, 2);
+            let frame = screen.update(Content::Form(form), None).expect("a change");
+            let start = Instant::now();
+            bench.probe.draw_now(frame);
+            times.push(start.elapsed());
+            bench.wait();
+        }
+        times.sort();
+        println!(
+            "20 moves in 32 browser rows, median {:?}, slowest {:?}",
+            times[10], times[19]
+        );
+    }
+
     fn a_list_is_ordered_by_mouse_and_keyboard(bench: &mut Bench) {
         const UP: u16 = 126;
         const DOWN: u16 = 125;
@@ -1184,10 +1377,18 @@ mod mac {
         assert!(bench.probe.select_line(SETTINGS, "shown", 0));
         let selected = Change::Selected(vec!["shown/firefox".into()]);
         assert_eq!(bench.changes(), change("shown", selected));
-        // A click moves the selected row without toggling its check box.
-        assert!(bench.probe.press(SETTINGS, "move-up:shown"));
+        // Each arrow belongs to its row even with another row selected.
+        assert!(!bench.probe.press(SETTINGS, "move-up:shown"));
+        assert!(bench.probe.press(SETTINGS, "move-up:shown/chrome:work"));
+        assert_eq!(
+            bench.changes(),
+            moved("shown/chrome:work", Some("shown/firefox"))
+        );
+        assert!(bench.probe.press(SETTINGS, "move-down:shown/chrome:work"));
         assert_eq!(bench.changes(), []);
-        assert!(bench.probe.press(SETTINGS, "move-down:shown"));
+        assert!(bench.probe.press(SETTINGS, "move-up:shown/firefox"));
+        assert_eq!(bench.changes(), []);
+        assert!(bench.probe.press(SETTINGS, "move-down:shown/firefox"));
         assert_eq!(bench.changes(), moved("shown/firefox", None));
         let alt = [Modifier::Alt];
         bench.probe.key_in_list(SETTINGS, "shown", DOWN, &alt);
@@ -1610,6 +1811,35 @@ mod mac {
         std::thread::sleep(Duration::from_millis(600));
     }
 
+    fn clicks_close_the_status_menu_without_a_command(bench: &mut Bench) {
+        let surface = Surface::TrayMenu;
+        MacShell.listen(&[]);
+        MacShell.hide(surface);
+        let Content::Tray(mut tray) = samples::content(surface) else {
+            unreachable!()
+        };
+        tray.visible = true;
+        bench.show(surface, Content::Tray(tray.clone()));
+        // Give the menu bar host time to position the new item.
+        bench.probe.work(Duration::from_millis(500));
+        let [icon, outside] = bench.probe.status_points();
+        for (index, target) in [outside, icon].into_iter().enumerate() {
+            tray.entries.push(Entry::Heading(format!("Update {index}")));
+            let frame = Screen::new(surface, Content::Tray(tray.clone()))
+                .unwrap()
+                .frame()
+                .clone();
+            while_it_works(bench, move || {
+                click_status(icon, true);
+                // Simulate the refresh triggered by opening the menu.
+                MacShell.show(&frame);
+                click_status(target, false);
+            });
+            assert!(bench.probe.menu().contains(&format!("Update {index}")));
+            assert!(bench.used().is_empty());
+        }
+    }
+
     /// Needs a computer that nobody uses: it presses real keys, and the menu
     /// is on the screen.
     fn real_keys_open_and_close_the_menu(bench: &mut Bench) {
@@ -1968,6 +2198,7 @@ mod mac {
                 return picture_of_code(&mut bench, folder);
             }
             Some("time") => return time(&mut bench),
+            Some("time-order") => return time_order(&mut bench),
             _ => {}
         }
         for (name, test) in [
@@ -2042,6 +2273,10 @@ mod mac {
                 a_picker_gets_ready_out_of_sight,
             ),
             (
+                "an_open_menu_keeps_its_items_until_the_user_clicks_away",
+                an_open_menu_keeps_its_items_until_the_user_clicks_away,
+            ),
+            (
                 "the_menu_is_the_one_of_the_system",
                 the_menu_is_the_one_of_the_system,
             ),
@@ -2076,6 +2311,10 @@ mod mac {
                 a_field_keeps_what_the_user_types,
             ),
             (
+                "moving_a_browser_keeps_the_list_in_place",
+                moving_a_browser_keeps_the_list_in_place,
+            ),
+            (
                 "a_list_is_ordered_by_mouse_and_keyboard",
                 a_list_is_ordered_by_mouse_and_keyboard,
             ),
@@ -2100,15 +2339,19 @@ mod mac {
             println!("test {name} ... ok");
         }
         if std::env::var_os("VIARETO_TEST_SCREEN").is_none() {
-            println!("skipped: the tests with real keys, which need a computer that nobody uses");
+            println!("skipped: the mouse and keyboard tests need a dedicated desktop");
             return;
         }
         assert!(may_press(), "the system lets this program press keys");
         bench.probe.appear();
         for (name, test) in [
             (
+                "clicks_close_the_status_menu_without_a_command",
+                clicks_close_the_status_menu_without_a_command as fn(&mut Bench),
+            ),
+            (
                 "real_keys_open_and_close_the_menu",
-                real_keys_open_and_close_the_menu as fn(&mut Bench),
+                real_keys_open_and_close_the_menu,
             ),
             (
                 "another_page_takes_the_keyboard",

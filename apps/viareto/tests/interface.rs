@@ -76,7 +76,10 @@ const MAP: &[(&str, Shown)] = &[
     ("browsers.discover", At(&[(Settings, &["shown"])])),
     (
         "browsers.shown-list",
-        At(&[(Settings, &["shown", "shown/firefox/on"])]),
+        At(&[(
+            Settings,
+            &["shown", "shown/firefox/on", "shown/chrome:work"],
+        )]),
     ),
     (
         "browsers.profiles",

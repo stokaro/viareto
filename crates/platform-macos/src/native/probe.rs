@@ -18,8 +18,9 @@ use objc2_app_kit::{
     NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType, NSImage,
     NSImageView, NSMenu, NSMenuItem, NSOpenPanel, NSPasteboard, NSPasteboardItem,
     NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeURL, NSPopUpButton, NSSavePanel,
-    NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView, NSView,
-    NSVisualEffectView, NSWindow, NSWindowDelegate as _,
+    NSScreen, NSTableView, NSTextField, NSTextInputClient as _, NSTextView,
+    NSUserInterfaceItemIdentification as _, NSView, NSVisualEffectView, NSWindow,
+    NSWindowDelegate as _,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
@@ -430,6 +431,35 @@ impl Probe {
             .unwrap_or(f64::NAN)
     }
 
+    /// The center of our status item and a point clear of its menu on a
+    /// dedicated single-display test desktop. Quartz uses a top-left origin.
+    pub fn status_points(&self) -> [[f64; 2]; 2] {
+        assert!(!super::is_hidden());
+        let button = menu::status_button(self.mtm).expect("a visible status item");
+        let window = button.window().expect("a menu bar window");
+        let size = button.bounds().size;
+        let center = NSPoint::new(size.width / 2.0, size.height / 2.0);
+        let point = window.convertPointToScreen(button.convertPoint_toView(center, None));
+        let display = NSScreen::screens(self.mtm)
+            .firstObject()
+            .expect("a display");
+        let size = display.frame().size;
+        assert!(point.x > size.width / 2.0 && point.x < size.width);
+        [
+            [point.x, size.height - point.y],
+            [size.width / 8.0, size.height / 2.0],
+        ]
+    }
+
+    /// Drives the two ends of AppKit's tracking loop without a real menu bar.
+    pub fn track_menu(&self, open: bool) {
+        if open {
+            menu::opened(self.mtm);
+        } else {
+            menu::closed(self.mtm);
+        }
+    }
+
     /// The menu of the menu bar item as text, one line per entry.
     pub fn menu(&self) -> Vec<String> {
         self.tray_menu()
@@ -819,6 +849,55 @@ impl Probe {
             code,
         );
         event.is_some_and(|event| window.performKeyEquivalent(&event))
+    }
+
+    /// Draws on the main thread now, for timing the work rather than queuing it.
+    pub fn draw_now(&self, frame: &viareto_ui_model::Frame) {
+        super::show(frame.clone(), self.mtm);
+    }
+
+    /// The keys of a pop-up button's choices in display order, without headings.
+    pub fn options(&self, surface: Surface, key: &str) -> Vec<String> {
+        let view = self.view(surface, key).expect("a control");
+        let popup = view.downcast_ref::<NSPopUpButton>().expect("a pop-up");
+        popup
+            .itemArray()
+            .iter()
+            .filter_map(|entry| entry.identifier().map(|key| key.to_string()))
+            .collect()
+    }
+
+    /// Retains the view to tell whether a later update replaced the control.
+    pub fn control(
+        &self,
+        surface: Surface,
+        key: &str,
+    ) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        self.view(surface, key)
+    }
+
+    /// One row in a view-based table, including its child controls.
+    pub fn line_view(
+        &self,
+        surface: Surface,
+        key: &str,
+        row: usize,
+    ) -> Option<impl PartialEq + std::fmt::Debug + use<>> {
+        let table = self.table(surface, key)?;
+        table.layoutSubtreeIfNeeded();
+        table.viewAtColumn_row_makeIfNecessary(0, row.cast_signed(), true)
+    }
+
+    /// The position of the viewport in the list, in points.
+    pub fn list_top(&self, surface: Surface, key: &str) -> f64 {
+        let table = self.table(surface, key).expect("a list");
+        table
+            .enclosingScrollView()
+            .expect("a scrolling list")
+            .contentView()
+            .bounds()
+            .origin
+            .y
     }
 
     /// Selects a line of a list.
@@ -1475,6 +1554,47 @@ fn choose(menu: &NSMenu, title: &str) -> bool {
 /// Whether this program may press keys for the user.
 pub fn may_press() -> bool {
     objc2_core_graphics::CGPreflightPostEventAccess()
+}
+
+/// Runs only on the dedicated display used for real keyboard tests. Wait
+/// for AppKit's delegate at both ends, including inside the tracking loop.
+pub fn click_status(point: [f64; 2], opens: bool) {
+    use objc2_core_graphics::{CGEventType, CGMouseButton};
+    use std::sync::mpsc;
+
+    assert!(std::env::var_os("VIARETO_TEST_SCREEN").is_some());
+    let source = CGEventSource::new(CGEventSourceStateID::Private);
+    for kind in [
+        CGEventType::MouseMoved,
+        CGEventType::LeftMouseDown,
+        CGEventType::LeftMouseUp,
+    ] {
+        let event = CGEvent::new_mouse_event(
+            source.as_deref(),
+            kind,
+            NSPoint::new(point[0], point[1]),
+            CGMouseButton::Left,
+        )
+        .expect("a mouse event");
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until {
+        let (send, receive) = mpsc::channel();
+        super::on_main(move |_| {
+            let _ = send.send(menu::tracking());
+        });
+        if receive.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(opens) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A failed check must also release the nested menu loop.
+    super::on_main(|_| {
+        menu::dismiss();
+    });
+    panic!("expected menu tracking {opens} after click at {point:?}");
 }
 
 /// Presses a key of the real keyboard while others are held, keeps it down while

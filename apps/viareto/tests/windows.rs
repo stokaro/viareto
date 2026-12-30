@@ -607,15 +607,25 @@ mod mac {
         let edges = bench.probe.name_edges(SETTINGS, "shown");
         assert_eq!(edges.len(), 7);
         assert!(edges.iter().all(|edge| *edge == edges[0]), "{edges:?}");
+        let list = bench
+            .probe
+            .control(SETTINGS, "shown")
+            .expect("the browser list");
         let last = 6;
         assert!(bench.probe.drag(SETTINGS, "shown", last, 0));
         bench.go();
+        assert_eq!(
+            Some(list),
+            bench.probe.control(SETTINGS, "shown"),
+            "moving Safari rebuilt the table"
+        );
         let lines = bench.lines();
         let at = |name: &str| lines.iter().position(|line| line == name);
         assert!(at("Safari") < at("Firefox"), "{lines:#?}");
-        // The keyboard moves the line that is selected, again and again.
-        assert!(bench.probe.select_line(SETTINGS, "shown", 0));
-        bench.go();
+        for key in ["primary", "alternative"] {
+            assert_eq!(bench.probe.options(SETTINGS, key)[0], "browser:safari");
+        }
+        // The keyboard follows Safari after a drag, without a second selection.
         for _ in 0..2 {
             bench
                 .probe
@@ -634,10 +644,10 @@ mod mac {
         // The arrows follow Safari, including at the first row. No second
         // selection is necessary after the application redraws the list.
         for (button, at) in [
-            ("move-up:shown", 1),
-            ("move-up:shown", 0),
-            ("move-up:shown", 0),
-            ("move-down:shown", 1),
+            ("move-up:shown/browser:safari", 1),
+            ("move-up:shown/browser:safari", 0),
+            ("move-up:shown/browser:safari", 0),
+            ("move-down:shown/browser:safari", 1),
         ] {
             bench.press(button);
             let settings = bench.app.settings();

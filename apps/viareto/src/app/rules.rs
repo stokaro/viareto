@@ -126,6 +126,7 @@ pub fn describe(
             empty: say!("rules-none"),
             remove: Some(say!("delete")),
             reorder: Some(Reorder {
+                row_buttons: false,
                 up: say!("move-up"),
                 down: say!("move-down"),
             }),

@@ -153,9 +153,9 @@ fn report(signal: Signal) {
 }
 
 /// The number of the frame that the user sees.
-fn serial(surface: Surface) -> Option<Serial> {
+fn serial(surface: Surface, action: &Action) -> Option<Serial> {
     with(|state| match surface {
-        Surface::TrayMenu => state.tray.as_ref().map(|tray| tray.frame.serial),
+        Surface::TrayMenu => state.tray.as_ref()?.serial_for(action),
         Surface::Picker => state
             .picker
             .as_ref()?
@@ -171,7 +171,7 @@ fn serial(surface: Surface) -> Option<Serial> {
 }
 
 fn act(surface: Surface, action: Action) {
-    if let Some(serial) = serial(surface) {
+    if let Some(serial) = serial(surface, &action) {
         report(Signal::Used(Event {
             surface,
             serial,

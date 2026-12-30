@@ -39,6 +39,68 @@ pub fn shape(sections: &[Section]) -> Vec<Section> {
     sections
 }
 
+/// The choices can be updated in place in the pop-up buttons of a page.
+/// Leave controls inside list rows and dialogs to their own shape checks.
+pub fn page_shape(sections: &[Section]) -> Vec<Section> {
+    let mut sections = shape(sections);
+    for row in sections.iter_mut().flat_map(|section| &mut section.rows) {
+        if let Control::Choice { options, .. } = &mut row.control {
+            options.clear();
+        }
+    }
+    sections
+}
+
+/// A move or a change of selection can also reorder the destination menus
+/// and enable a button below the table. No other control needs updating.
+/// The page structure, including button labels, has already been checked.
+pub fn update_order(root: &NSView, was: &[Section], now: &[Section], late: &mut Late) -> bool {
+    let old = was.iter().flat_map(|section| &section.rows);
+    let new = now.iter().flat_map(|section| &section.rows);
+    let mut updates = Vec::new();
+    let mut has_list = false;
+    for (before, after) in old.zip(new) {
+        if before == after {
+            continue;
+        }
+        if before.enabled != after.enabled || before.problem != after.problem {
+            return false;
+        }
+        match (&before.control, &after.control) {
+            (Control::Choice { .. }, Control::Choice { .. }) => {}
+            (Control::Items(a), Control::Items(b))
+                if b.reorder.as_ref().is_some_and(|order| order.row_buttons)
+                    && (a.items == b.items
+                        || super::list::one_move(&a.items, &b.items).is_some()) =>
+            {
+                has_list = true
+            }
+            _ => return false,
+        }
+        updates.push(after);
+    }
+    if !has_list {
+        return false;
+    }
+    for row in updates {
+        controls::set(root, &row.key, row.enabled, &row.control, late);
+    }
+    true
+}
+
+pub fn update_menus(root: &NSView, was: &[Section], now: &[Section]) {
+    for (before, after) in was.iter().zip(now) {
+        for (old, new) in before.rows.iter().zip(&after.rows) {
+            if let Control::Choice { options: had, .. } = &old.control
+                && let Control::Choice { options, .. } = &new.control
+                && had != options
+            {
+                controls::replace_options(root, &new.key, had, options);
+            }
+        }
+    }
+}
+
 pub fn forget(row: &mut Row) {
     row.problem = None;
     row.enabled = true;

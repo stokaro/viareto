@@ -409,6 +409,11 @@ On 28 December 2026 I checked the Russian names in the system resources of macOS
 
   The trial on macOS ran on 15.8.3 and 26.7.3, on Windows on 11 24H2 and Server 2025, and on X11 with Openbox on Debian 13. Openbox moves a window with Alt and a click, so no app there got the click. With Plasma 5 on X11, the link opened in the alternative browser with Shift from Okular, Evince, Thunderbird and Slack. Alt let Okular, Evince and Thunderbird open the link there, and with Super no app opened it.
 
+## Mac lists and menu tracking
+
+- Moving one row of a view-based table can use the existing views. [AppKit's table update contract](https://developer.apple.com/documentation/appkit/nstableview/beginupdates()) covers selection and single moves. The AppKit test on macOS 27.3 checks the row object and the scroll offset before and after a drop.
+- Apple [advises against changing items as a menu opens](https://developer.apple.com/documentation/appkit/nsmenudelegate/menuwillopen%28_%3A%29). Viareto keeps the current menu intact through tracking and applies the latest pending update after the close callback. [Canceling tracking](https://developer.apple.com/documentation/appkit/nsmenu/canceltrackingwithoutanimation()) dismisses it without a command.
+
 ## Shortcuts for every app
 
 - macOS: `RegisterEventHotKey` needs no permission, and the program hears of its own keys only. `CGEventTap` and a global event monitor would need one. The functions are not thread safe (`CarbonEvents.h` in the SDK).

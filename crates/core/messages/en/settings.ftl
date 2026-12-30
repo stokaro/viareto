@@ -131,7 +131,7 @@ alternative-search = second, modifier
 # $why: the reason, as a part of a sentence.
 alternative-not-here = Another browser could open a link while you hold a key. That does not work here, because { $why }.
 # Below the list of the browsers. Option is a key on a Mac.
-shown-order-option = Drag to reorder or press Option + ↑/↓.
+shown-order-option = Drag a row, click an arrow, or press Option + ↑/↓.
 # Below the list of the browsers. Alt is a key.
 shown-order-alt = Drag to reorder or press Alt + ↑/↓.
 # The title of a dialog. $name: a browser.

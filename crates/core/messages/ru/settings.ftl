@@ -131,7 +131,7 @@ alternative-search = второй, модификатор
 # $why: the reason, as a part of a sentence.
 alternative-not-here = При нажатой клавише можно было бы открыть ссылку в другом браузере. Здесь это невозможно, так как { $why }.
 # Below the list of the browsers. Option is a key on a Mac.
-shown-order-option = Для смены порядка перетащите строку или нажмите Option + ↑/↓.
+shown-order-option = Перетащите строку, нажмите стрелку или Option + ↑/↓.
 # Below the list of the browsers. Alt is a key.
 shown-order-alt = Для смены порядка перетащите строку или нажмите Alt + ↑/↓.
 # The title of a dialog. $name: a browser.

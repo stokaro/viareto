@@ -178,9 +178,11 @@ pub struct Items {
     pub buttons: Vec<Button>,
 }
 
-/// The items can be dragged. The labels are for the same by keyboard.
+/// The labels for moving a row without dragging it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Reorder {
+    /// Put up and down buttons on each row instead of below the list.
+    pub row_buttons: bool,
     pub up: String,
     pub down: String,
 }

@@ -977,6 +977,7 @@ fn running_browser(key: &str) -> [Row; 3] {
         empty: "Every shown browser counts, until you add one.".into(),
         remove: Some("Remove".into()),
         reorder: Some(Reorder {
+            row_buttons: false,
             up: "Move Up".into(),
             down: "Move Down".into(),
         }),
@@ -1075,6 +1076,7 @@ fn browsers() -> Page {
                     empty: "No browser was found.".into(),
                     remove: None,
                     reorder: Some(Reorder {
+                        row_buttons: true,
                         up: "Move Up".into(),
                         down: "Move Down".into(),
                     }),
@@ -1258,6 +1260,7 @@ fn rules() -> Page {
                 empty: "Links open in the primary browser. Add a rule for links that belong elsewhere.".into(),
                 remove: Some("Delete".into()),
                 reorder: Some(Reorder {
+                    row_buttons: false,
                     up: "Move Up".into(),
                     down: "Move Down".into(),
                 }),
@@ -1301,6 +1304,7 @@ fn modes() -> Page {
         empty: "With modes, each has browsers of its own.".into(),
         remove: Some("Delete".into()),
         reorder: Some(Reorder {
+            row_buttons: false,
             up: "Move Up".into(),
             down: "Move Down".into(),
         }),
