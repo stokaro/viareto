@@ -22,10 +22,9 @@ use objc2_app_kit::{
     NSUserInterfaceItemIdentification as _, NSView, NSVisualEffectView, NSWindow,
     NSWindowDelegate as _,
 };
-use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
-    CGImage, CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey, CGWindowListOption,
+    CGWindowImageOption, CGWindowLevelForKey, CGWindowLevelKey, CGWindowListOption,
 };
 use objc2_foundation::{
     NSArray, NSData, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRange,
@@ -1272,11 +1271,7 @@ impl Probe {
         // Leave this window in place while AppKit finishes the same drawing.
         let picture = visible_frame(|delay| {
             self.wait(delay);
-            let image = image_of(&window)?;
-            Some(NSBitmapImageRep::initWithCGImage(
-                NSBitmapImageRep::alloc(),
-                &image,
-            ))
+            image_of(&window)
         });
         window.orderOut(None);
         window.setLevel(level);
@@ -1377,10 +1372,23 @@ impl Probe {
         let window = window.ok_or_else(missing)?;
         window.setAppearance(look(dark).as_deref());
         self.wait(Duration::from_millis(50));
-        let view: Retained<NSView> = window.contentView().ok_or_else(missing)?;
-        let written = write(&view, file);
+        let picture = window
+            .contentView()
+            .and_then(|view| bitmap(&view))
+            .filter(|frame| has_detail(frame))
+            .or_else(|| {
+                // On macOS 26, caching the glass can return just a white
+                // silhouette. Ask WindowServer for this one window instead.
+                visible_frame(|delay| {
+                    self.wait(delay);
+                    image_of(&window).filter(|frame| has_detail(frame))
+                })
+            });
         window.setAppearance(None);
-        written
+        let picture = picture.ok_or_else(|| {
+            std::io::Error::other(format!("{}: no content inside the panel", file.display()))
+        })?;
+        save(&picture, file)
     }
 }
 
@@ -1479,12 +1487,40 @@ fn read(view: &NSView, lines: &mut Vec<String>) {
 
 fn write(view: &NSView, file: &Path) -> std::io::Result<()> {
     let missing = || std::io::Error::other("the view cannot be drawn");
-    let bounds = view.bounds();
-    let picture = view
-        .bitmapImageRepForCachingDisplayInRect(bounds)
-        .ok_or_else(missing)?;
-    view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
+    let picture = bitmap(view).ok_or_else(missing)?;
     save(&picture, file)
+}
+
+fn bitmap(view: &NSView) -> Option<Retained<NSBitmapImageRep>> {
+    let bounds = view.bounds();
+    let picture = view.bitmapImageRepForCachingDisplayInRect(bounds)?;
+    view.cacheDisplayInRect_toBitmapImageRep(bounds, &picture);
+    Some(picture)
+}
+
+/// A picker or QR code has contrasting pixels well inside its rounded
+/// outline. A solid fill with antialiased corners is still a blank picture.
+fn has_detail(frame: &NSBitmapImageRep) -> bool {
+    let (width, height) = (frame.pixelsWide(), frame.pixelsHigh());
+    let gray = objc2_app_kit::NSColorSpace::genericGrayColorSpace();
+    let (mut low, mut high) = (1.0_f64, 0.0_f64);
+    // A long filtered list may have just two results at the top.
+    for y in 1..=19 {
+        for x in 3..=17 {
+            if let Some(color) = frame
+                .colorAtX_y(width * x / 20, height * y / 20)
+                .filter(|pixel| pixel.alphaComponent() > 0.5)
+                .and_then(|pixel| pixel.colorUsingColorSpace(&gray))
+            {
+                low = low.min(color.whiteComponent());
+                high = high.max(color.whiteComponent());
+                if high - low > 0.1 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn visible_frame(
@@ -1514,14 +1550,18 @@ fn has_window(picture: &NSBitmapImageRep) -> bool {
     deprecated,
     reason = "ScreenCaptureKit is a whole framework for one picture in a test"
 )]
-fn image_of(window: &NSWindow) -> Option<CFRetained<CGImage>> {
-    objc2_core_graphics::CGWindowListCreateImage(
+fn image_of(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> {
+    let image = objc2_core_graphics::CGWindowListCreateImage(
         // The null rectangle stands for the frame of the window.
         NSRect::new(NSPoint::new(f64::INFINITY, f64::INFINITY), NSSize::ZERO),
         CGWindowListOption::OptionIncludingWindow,
         window.windowNumber() as u32,
         CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::BestResolution,
-    )
+    )?;
+    Some(NSBitmapImageRep::initWithCGImage(
+        NSBitmapImageRep::alloc(),
+        &image,
+    ))
 }
 
 fn save(picture: &NSBitmapImageRep, file: &Path) -> std::io::Result<()> {
