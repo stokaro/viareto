@@ -23,14 +23,14 @@ use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_
 use objc2_app_kit::{
     NSAccessibility as _, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition,
     NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSImageSymbolConfiguration, NSLayoutAttribute, NSLayoutConstraint,
-    NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder, NSScreen,
-    NSSearchField, NSSharingService, NSSharingServicePicker, NSSharingServicePickerDelegate,
-    NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField, NSTextInputClient, NSTextView,
-    NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceItemIdentification as _,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
-    NSWorkspace,
+    NSGlassEffectViewStyle, NSImage, NSImageSymbolConfiguration, NSLayoutAttribute,
+    NSLayoutConstraint, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel, NSPopover, NSResponder,
+    NSScreen, NSSearchField, NSSharingService, NSSharingServicePicker,
+    NSSharingServicePickerDelegate, NSStackView, NSStackViewGravity, NSTextAlignment, NSTextField,
+    NSTextInputClient, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
+    NSUserInterfaceItemIdentification as _, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSRectEdge, NSSize, NSString, NSURL,
@@ -312,20 +312,16 @@ impl Panel {
         for part in parts {
             whole.addArrangedSubview(part);
         }
-        let wide: [&NSView; 4] = [&search, &line, &foot.view, &always.view];
+        let wide: [&NSView; 5] = [&search, &line, &link.view, &foot.view, &always.view];
         for part in wide {
             part.widthAnchor()
                 .constraintEqualToAnchor_constant(&whole.widthAnchor(), -2.0 * MARGIN)
                 .setActive(true);
         }
-        link.view
-            .widthAnchor()
-            .constraintLessThanOrEqualToAnchor_constant(&whole.widthAnchor(), -2.0 * MARGIN)
-            .setActive(true);
-        // A field takes the whole width.
+        // Even a small picker leaves room for the warning and both buttons.
         link.field
             .widthAnchor()
-            .constraintGreaterThanOrEqualToConstant(NARROWEST - 100.0)
+            .constraintGreaterThanOrEqualToConstant(96.0)
             .setActive(true);
         let list_width = choices
             .view
@@ -477,7 +473,7 @@ impl Panel {
 
         self.choices.enable(!picker.is_blocked());
         self.link.fill(picker, old, mtm);
-        let least = self.foot.fill(&self.window, picker, mtm);
+        let least = self.foot.fill(&self.window, &self.link, picker, mtm);
         self.always.show(picker);
 
         let entries = self.choices.view.fittingSize().width;
@@ -579,7 +575,24 @@ impl Foot {
 
     /// Returns the width that it needs for the longest text that can stand
     /// here. A link is cut in the middle.
-    fn fill(&mut self, window: &KeyPanel, picker: &Picker, mtm: MainThreadMarker) -> f64 {
+    fn fill(
+        &mut self,
+        window: &KeyPanel,
+        link: &LinkLine,
+        picker: &Picker,
+        mtm: MainThreadMarker,
+    ) -> f64 {
+        let beside_field = |key: &Key| {
+            let edit = picker.edit.as_ref()?;
+            let apply = edit.apply.as_ref()?;
+            if key == apply {
+                Some("checkmark")
+            } else if key == &edit.cancel {
+                Some("xmark")
+            } else {
+                None
+            }
+        };
         for button in self.actions.drain(..) {
             button.removeFromSuperview();
         }
@@ -588,17 +601,31 @@ impl Foot {
             .iter()
             .map(|action| {
                 let button = action_button(window, action, mtm);
-                let side = match action.before {
-                    true => NSStackViewGravity::Leading,
-                    false => NSStackViewGravity::Trailing,
-                };
-                self.view.addView_inGravity(&button, side);
+                if let Some(symbol) = beside_field(&action.button.key) {
+                    let name = text(symbol);
+                    if let Some(icon) =
+                        NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None)
+                    {
+                        button.setImage(Some(&icon));
+                        button.setImagePosition(NSCellImagePosition::ImageOnly);
+                    }
+                    link.view
+                        .addView_inGravity(&button, NSStackViewGravity::Center);
+                } else {
+                    let side = match action.before {
+                        true => NSStackViewGravity::Leading,
+                        false => NSStackViewGravity::Trailing,
+                    };
+                    self.view.addView_inGravity(&button, side);
+                }
                 button
             })
             .collect();
         let side = |before: bool| {
             let all = picker.actions.iter().zip(&self.actions);
-            let here = all.filter(|(action, _)| action.before == before);
+            let here = all.filter(|(action, _)| {
+                action.before == before && beside_field(&action.button.key).is_none()
+            });
             here.map(|(_, button)| button.fittingSize().width + self.view.spacing())
                 .sum::<f64>()
         };

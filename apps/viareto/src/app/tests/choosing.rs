@@ -286,6 +286,106 @@ impl Bench {
 }
 
 #[test]
+fn applying_an_edit_keeps_the_link_for_the_browser_choice() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    bench.choose("edit-link");
+    bench.edit_link(B);
+    assert!(
+        bench
+            .action("apply-link")
+            .is_some_and(|action| action.button.enabled)
+    );
+    bench.choose("apply-link");
+    assert!(bench.opened().is_empty());
+    assert!(bench.picker().edit.is_none());
+    assert_eq!(bench.picker().link.as_deref(), Some(B));
+    assert!(bench.action("apply-link").is_none());
+    assert_eq!(
+        bench.action("share").unwrap().share.as_deref(),
+        Some(&[B.to_string()][..])
+    );
+    assert!(
+        bench
+            .picker()
+            .always
+            .as_ref()
+            .unwrap()
+            .check
+            .label
+            .ends_with("for a.example")
+    );
+    bench.choose("code");
+    assert_eq!(bench.picker().code.as_ref().unwrap().text, B);
+    bench.choose("edit-link");
+    assert_eq!(bench.picker().edit.as_ref().unwrap().text, B);
+    bench.edit_link("https://c.example/");
+    bench.choose("cancel-edit");
+    assert!(bench.picker().edit.is_none());
+    assert_eq!(bench.picker().link.as_deref(), Some(B));
+    assert!(bench.opened().is_empty());
+    bench.choose("browser:firefox");
+    assert_eq!(bench.opened(), [to("Firefox", &[B])]);
+}
+
+#[test]
+fn applying_an_edit_does_not_change_a_second_arrival() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    bench.choose("edit-link");
+    bench.edit_link("http://different.example/");
+    bench.click(&[B]);
+    bench.choose("apply-link");
+    assert!(bench.picker().edit.is_none());
+    assert_eq!(
+        bench.picker().link.as_deref(),
+        Some("http://different.example/")
+    );
+    assert_eq!(bench.picker().sign.as_ref().unwrap().text, "Not encrypted");
+    assert!(bench.opened().is_empty());
+    bench.choose("browser:firefox");
+    assert_eq!(bench.picker().link.as_deref(), Some(B));
+    bench.choose("browser:chrome");
+    assert_eq!(
+        bench.opened(),
+        [
+            to("Firefox", &["http://different.example/"]),
+            to("Chrome", &[B])
+        ]
+    );
+}
+
+#[test]
+fn applying_an_edit_rejects_bad_addresses_but_cancel_still_works() {
+    let mut bench = Bench::asking();
+    bench.click(&[A]);
+    bench.choose("edit-link");
+    for invalid in [
+        "",
+        "not a link",
+        "javascript:alert(1)",
+        "viareto:open?url=x",
+    ] {
+        bench.edit_link(invalid);
+        assert!(
+            bench
+                .action("apply-link")
+                .is_some_and(|a| !a.button.enabled)
+        );
+        assert!(bench.action("cancel-edit").unwrap().button.enabled);
+        bench.choose("apply-link");
+        assert_eq!(bench.picker().edit.as_ref().unwrap().text, invalid);
+        assert!(bench.opened().is_empty());
+    }
+    bench.choose("cancel-edit");
+    assert!(bench.picker().edit.is_none());
+    assert_eq!(bench.picker().link.as_deref(), Some(A));
+    assert!(bench.opened().is_empty());
+    bench.choose("browser:firefox");
+    assert_eq!(bench.opened(), [to("Firefox", &[A])]);
+}
+
+#[test]
 fn a_link_is_changed_before_it_opens() {
     let mut bench = Bench::new(|settings| {
         settings.primary = Some(Target::Prompt);
@@ -350,14 +450,14 @@ fn a_text_that_is_no_link_opens_nothing_and_says_why() {
         for key in ["copy", "code"] {
             assert!(!bench.action(key).unwrap().button.enabled, "{text} {key}");
         }
-        assert!(bench.action("edit-link").unwrap().button.enabled);
+        assert!(bench.action("cancel-edit").unwrap().button.enabled);
     }
     // A screen reader hears the first problem, and each refusal.
     let said = (Surface::Picker, "Type a link".to_owned());
     assert_eq!(bench.said[0], said);
 
-    // The same button brings the link back.
-    bench.choose("edit-link");
+    // Cancel brings the link back.
+    bench.choose("cancel-edit");
     assert!(bench.picker().edit.is_none() && !bench.picker().is_blocked());
     bench.choose("browser:firefox");
     assert_eq!(bench.opened(), [to("Firefox", &[A])]);

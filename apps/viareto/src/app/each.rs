@@ -78,7 +78,7 @@ impl Each {
                 options: options.clone(),
                 chosen: Some(self.chosen(link)),
             };
-            let label = place::short_link(link.decision.link.as_str(), MOST);
+            let label = place::short_link(link.decision.wanted().as_str(), MOST);
             Row::new(link_key(link), label, control)
                 .verbatim()
                 .help(picker::origin(link, calendar))

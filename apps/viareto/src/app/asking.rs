@@ -438,6 +438,10 @@ impl<S: Store> App<S> {
     pub(super) fn picker_used(&mut self, key: &Key, held: &[Modifier], serial: Serial) {
         let Some(asked) = &self.asked else { return };
         let mut question = self.waiting.select(|link| asked.counts(link, serial));
+        if key.as_str() == picker::CANCEL_EDIT {
+            self.edit_link(None);
+            return;
+        }
         if key.as_str() == picker::EDIT {
             let link = match (&asked.progress.edit, question.decisions.as_slice()) {
                 (None, [one]) => Some(one.wanted().to_string()),
@@ -448,6 +452,18 @@ impl<S: Store> App<S> {
         }
         if let (Some(text), [one]) = (&asked.progress.edit, question.decisions.as_mut_slice()) {
             match picker::read(text) {
+                Ok(link) if key.as_str() == picker::APPLY => {
+                    let id = self
+                        .waiting
+                        .asked()
+                        .find(|link| asked.counts(link, serial))
+                        .map(|link| link.id);
+                    if let Some(id) = id {
+                        self.waiting.apply_edit(id, link);
+                        self.edit_link(None);
+                    }
+                    return;
+                }
                 Ok(link) => one.edit(link),
                 Err(problem) => {
                     self.effects.push(Effect::Say(Surface::Picker, problem));

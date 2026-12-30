@@ -1439,6 +1439,48 @@ mod mac {
         }
     }
 
+    fn the_link_buttons_leave_the_browser_choice_open(bench: &mut Bench) {
+        bench.restart(|settings| settings.primary = Some(Target::Prompt));
+        bench
+            .signals
+            .borrow_mut()
+            .push_back(Signal::Arrived(Arrived {
+                links: vec!["https://one.example/page".into()],
+                clicked: true,
+                ..Arrived::default()
+            }));
+        bench.go();
+        for (button, before) in [
+            ("apply-link", "https://one.example/page"),
+            ("cancel-edit", "https://one.example/page1"),
+        ] {
+            assert!(bench.probe.click_action("edit-link"));
+            bench.go();
+            assert_eq!(bench.probe.link().as_deref(), Some(before));
+            bench.probe.key(18, "1", &[], false);
+            bench.go();
+            assert_eq!(bench.probe.link(), Some(format!("{before}1")));
+            bench.probe.point_at(button);
+            assert!(bench.probe.highlighted_action(button));
+            assert!(bench.probe.click_action(button));
+            bench.go();
+            assert!(bench.probe.is_open());
+            assert!(bench.system.opened().is_empty());
+            assert!(!bench.probe.click_action(button));
+            assert!(bench.probe.marked().is_some());
+        }
+        assert!(bench.probe.click("Firefox"));
+        bench.go();
+        assert_eq!(
+            bench.system.opened(),
+            [(
+                "Firefox".to_owned(),
+                vec!["https://one.example/page1".to_owned()]
+            )]
+        );
+        assert!(!bench.probe.is_open());
+    }
+
     fn escape_cancels_but_leaving_keeps_the_link(bench: &mut Bench) {
         bench.restart(|settings| settings.primary = Some(Target::Prompt));
         for leave in [false, true] {
@@ -2170,6 +2212,10 @@ mod mac {
             (
                 "a_loss_is_told_and_the_links_go_back",
                 a_loss_is_told_and_the_links_go_back,
+            ),
+            (
+                "the_link_buttons_leave_the_browser_choice_open",
+                the_link_buttons_leave_the_browser_choice_open,
             ),
             (
                 "escape_cancels_but_leaving_keeps_the_link",

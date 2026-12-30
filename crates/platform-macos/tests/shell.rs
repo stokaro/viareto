@@ -409,10 +409,17 @@ mod mac {
         let l = bench.key(37, "l", &[Modifier::Command]);
         assert_eq!(l, pressed("edit-link", &[]));
         let (_, before) = bench.probe.layout();
-        let editing = samples::editing(None);
+        let editing = samples::editing_with_buttons(None);
         bench.redraw(|picker| *picker = editing);
         // It has the keyboard, behind the text.
         assert_eq!(bench.focus(), "link");
+        assert!(!bench.probe.click_action("edit-link"));
+        for key in ["apply-link", "cancel-edit"] {
+            bench.probe.point_at(key);
+            assert!(bench.probe.highlighted_action(key));
+            assert!(bench.probe.click_action(key));
+            assert_eq!(bench.used(), pressed(key, &[]));
+        }
         assert_eq!(
             bench.probe.link().as_deref(),
             Some("Not encrypted http://links.example/page?id=2")
@@ -448,15 +455,24 @@ mod mac {
         bench.key(UP, "\u{f700}", &[]);
 
         // Nothing can be chosen for a text that is no link.
-        let refused = samples::editing(Some("Begin with https://"));
+        let refused = samples::editing_with_buttons(Some("Begin with https://"));
         bench.redraw(|picker| *picker = refused);
         assert_eq!(bench.focus(), "link");
         assert_eq!(bench.probe.line().0, "Begin with https://");
         assert_eq!(bench.probe.marked(), None);
         assert!(!bench.probe.click("Firefox") || bench.used().is_empty());
 
+        bench.probe.point_at("apply-link");
+        assert!(!bench.probe.highlighted_action("apply-link"));
+        assert!(bench.probe.click_action("apply-link"));
+        assert!(bench.used().is_empty());
+        assert!(bench.probe.click_action("cancel-edit"));
+        assert_eq!(bench.used(), pressed("cancel-edit", &[]));
         // Escape brings the link back, and the entries get the keyboard.
-        assert_eq!(bench.key(ESCAPE, "\u{1b}", &[]), pressed("edit-link", &[]));
+        assert_eq!(
+            bench.key(ESCAPE, "\u{1b}", &[]),
+            pressed("cancel-edit", &[])
+        );
         bench.picker(|_| {});
         assert_eq!(bench.focus(), "Firefox");
         assert_eq!(bench.probe.link(), None);
@@ -719,7 +735,7 @@ mod mac {
         assert_eq!(bench.probe.link().as_deref(), sample.link_text());
         let offset = bench.probe.link_offset();
         assert!(offset.abs() <= 1.0, "{offset}");
-        bench.redraw(|picker| picker.sign = samples::editing(None).sign);
+        bench.redraw(|picker| picker.sign = samples::editing_with_buttons(None).sign);
         assert!(bench.probe.link_offset() > 1.0);
         bench.redraw(|picker| picker.sign = None);
         assert!(bench.probe.link_offset().abs() <= 1.0);
@@ -2094,7 +2110,7 @@ mod mac {
             bench.picker(|picker| match part {
                 "edit-" | "no-link-" => {
                     let problem = (part == "no-link-").then_some("Begin with https://");
-                    *picker = samples::editing(problem);
+                    *picker = samples::editing_with_buttons(problem);
                     six(picker);
                 }
                 "names-" | "found-" => {
@@ -2344,6 +2360,12 @@ mod mac {
             return;
         }
         assert!(may_press(), "the system lets this program press keys");
+        // Close offscreen fixtures before switching to a real desktop.
+        // Otherwise a click in the menu can also resign an old picker.
+        for surface in Surface::ALL {
+            MacShell.hide(surface);
+        }
+        bench.wait();
         bench.probe.appear();
         for (name, test) in [
             (
