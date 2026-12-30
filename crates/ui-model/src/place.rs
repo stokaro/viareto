@@ -8,6 +8,9 @@ pub type Point = (f64, f64);
 
 /// The distance between the pointer and a window beside it.
 const GAP: f64 = 12.0;
+/// Half the smaller (vertical) margin of the Mac panel. At the rounded
+/// corner this puts the pointer just inside the glass, clear of the buttons.
+const CORNER_INSET: f64 = 6.0;
 /// The pointer of a hand at rest moves this far.
 const REST: f64 = 2.0;
 /// Nobody answers a window sooner than this after it has come to the screen.
@@ -29,6 +32,10 @@ impl Area {
 
     pub fn bottom(&self) -> f64 {
         self.top + self.height
+    }
+
+    fn keep_top_center(&self, width: f64) -> Point {
+        (self.left + (self.width - width) / 2.0, self.top)
     }
 
     /// The corner of a window of this size that is as near to the wanted one
@@ -90,11 +97,33 @@ impl Opening {
     /// its middle, so that nothing in it moves away from the pointer.
     pub fn corner(&self, size: Point, under: Option<Point>, old: Option<Area>) -> Point {
         let wanted = match (under, old) {
-            (Some(_), Some(old)) => (old.left + (old.width - size.0) / 2.0, old.top),
+            (Some(_), Some(old)) => old.keep_top_center(size.0),
             (Some((x, y)), None) => (self.pointer.0 - x, self.pointer.1 - y),
             (None, old) => self.beside(size, old.map(|old| old.top)),
         };
         self.area.inside(wanted, size)
+    }
+
+    /// Put the pointer in the empty corner margin. Prefer right and down.
+    /// If neither side fits on an axis, use the side with more room.
+    /// An open window keeps its anchor.
+    pub fn near_pointer(&self, size: Point, old: Option<Area>) -> Point {
+        if let Some(old) = old {
+            return self.area.inside(old.keep_top_center(size.0), size);
+        }
+        let inset = CORNER_INSET * self.scale;
+        let start = |at: f64, length: f64, low: f64, high: f64| {
+            let after = high - at;
+            let before = at - low;
+            if after >= length - inset || after >= before {
+                at - inset
+            } else {
+                at + inset - length
+            }
+        };
+        let left = start(self.pointer.0, size.0, self.area.left, self.area.right());
+        let top = start(self.pointer.1, size.1, self.area.top, self.area.bottom());
+        self.area.inside((left, top), size)
     }
 
     /// Below the pointer, above it where there is no room, or to the side of
@@ -170,6 +199,51 @@ mod tests {
             let corner = at(pointer.0, pointer.1).corner(SIZE, under, None);
             assert_eq!(corner, wanted, "{pointer:?}");
         }
+    }
+
+    #[test]
+    fn the_pointer_lands_in_the_empty_corner_even_when_the_panel_flips() {
+        for (x, y, wanted) in [
+            (2000.0, 500.0, (1994.0, 494.0)),
+            (2900.0, 100.0, (2506.0, 94.0)),
+            (1020.0, 1050.0, (1014.0, 856.0)),
+            (2900.0, 1050.0, (2506.0, 856.0)),
+            (1000.0, 30.0, (1000.0, 30.0)),
+            (2920.0, 1080.0, (2520.0, 880.0)),
+        ] {
+            assert_eq!(at(x, y).near_pointer(SIZE, None), wanted);
+        }
+        // A wide row stays below, a tall list stays to one side.
+        assert_eq!(
+            at(1700.0, 500.0).near_pointer((1540.0, 200.0), None),
+            (1380.0, 494.0)
+        );
+        assert_eq!(
+            at(2150.0, 500.0).near_pointer((400.0, 900.0), None),
+            (2144.0, 180.0)
+        );
+        let display = Area {
+            left: -1920.0,
+            top: -1080.0,
+            ..AREA
+        };
+        let opening = Opening::new((-56.0, -80.0), display, 2.0);
+        assert_eq!(opening.near_pointer(SIZE, None), (-444.0, -268.0));
+        let old = Area {
+            left: -444.0,
+            top: -268.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        assert_eq!(
+            opening.near_pointer((360.0, 220.0), Some(old)),
+            (-424.0, -268.0)
+        );
+        // A taller update needs two more pixels above the lower edge.
+        assert_eq!(
+            opening.near_pointer((360.0, 240.0), Some(old)),
+            (-424.0, -270.0)
+        );
     }
 
     #[test]

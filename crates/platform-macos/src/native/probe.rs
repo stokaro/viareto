@@ -435,9 +435,7 @@ impl Probe {
         }
     }
 
-    /// Moves the pointer to the middle of an entry or a link action, as
-    /// far as the picker knows.
-    pub fn point_at(&self, name: &str) {
+    fn picker_point(&self, name: &str) -> (Retained<super::picker::KeyPanel>, NSPoint) {
         let found = with(|state| {
             let panel = state.picker.as_ref()?;
             let button = panel.choices().named(name).or_else(|| panel.action(name))?;
@@ -449,6 +447,13 @@ impl Probe {
             area.origin.x + area.size.width / 2.0,
             area.origin.y + area.size.height / 2.0,
         );
+        (window, place)
+    }
+
+    /// Moves the pointer to the middle of an entry or a link action, as
+    /// far as the picker knows.
+    pub fn point_at(&self, name: &str) {
+        let (window, place) = self.picker_point(name);
         let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             NSEventType::MouseMoved,
             place,
@@ -488,13 +493,76 @@ impl Probe {
         with(|state| state.picker.as_ref().unwrap().window.isKeyWindow())
     }
 
-    /// Whether a click that is this far from where the pointer was when the
-    /// picker opened would be the second one of a double click.
-    pub fn is_second_click(&self, distance: f64) -> bool {
+    pub fn animate_offscreen(&self, animate: bool) {
+        assert!(super::is_hidden());
+        with(|state| state.animate_offscreen = animate);
+    }
+
+    /// Observe the start of dismissal before the run loop advances.
+    pub fn dismiss_offscreen(&self) {
+        assert!(super::is_hidden());
+        super::picker::hide(self.mtm);
+    }
+
+    pub fn picker_appearance(&self) -> (bool, bool, f64) {
+        let window = with(|state| state.picker.as_ref().unwrap().window.clone());
+        (
+            window.isVisible(),
+            window.ignoresMouseEvents(),
+            window.alphaValue(),
+        )
+    }
+
+    /// Distance past the closest edges on each axis. A negative value
+    /// means the window spans the opening point on that axis.
+    pub fn picker_clearance(&self) -> [f64; 2] {
+        let (frame, (x, y)) = with(|state| {
+            let panel = state.picker.as_ref().unwrap();
+            (panel.window.frame(), panel.opening().unwrap().pointer)
+        });
+        [
+            (frame.origin.x - x).max(x - frame.origin.x - frame.size.width),
+            (frame.origin.y + y).max(-y - frame.origin.y - frame.size.height),
+        ]
+    }
+
+    /// Leave room for the sample panel to open below and to the right.
+    pub fn position_before_picker(&self) {
+        assert!(!super::is_hidden());
+        mouse()(CGEventType::MouseMoved, [160.0, 160.0]);
+        self.work(Duration::from_millis(100));
+    }
+
+    /// On the dedicated desktop, cross the real tracking area in either
+    /// direction. None puts the pointer outside the panel's left edge.
+    pub fn move_over_picker(&self, name: Option<&str>) {
+        assert!(!super::is_hidden());
+        let point = if let Some(name) = name {
+            let (window, place) = self.picker_point(name);
+            window.convertPointToScreen(place)
+        } else {
+            let frame = with(|state| state.picker.as_ref().unwrap().window.frame());
+            NSPoint::new(
+                frame.origin.x - 24.0,
+                frame.origin.y + frame.size.height / 2.0,
+            )
+        };
+        let screen = NSScreen::screens(self.mtm)
+            .firstObject()
+            .expect("a display");
+        mouse()(
+            CGEventType::MouseMoved,
+            [point.x, screen.frame().size.height - point.y],
+        );
+        self.work(Duration::from_millis(300));
+    }
+
+    /// Whether the panel would ignore a click this far from the opening point.
+    pub fn ignores_click(&self, distance: f64) -> bool {
         let opening = with(|state| state.picker.as_ref()?.opening());
         opening.is_some_and(|opening| {
             let (x, y) = opening.pointer;
-            super::picker::is_second_click(NSPoint::new(x + distance, -y))
+            super::picker::ignore_click(NSPoint::new(x + distance, -y))
         })
     }
 
@@ -530,6 +598,21 @@ impl Probe {
             menu::opened(self.mtm);
         } else {
             menu::closed(self.mtm);
+        }
+    }
+
+    /// Simulate a mouse down delivered to the app that already has focus.
+    /// It produces no activation notification and no local mouse event.
+    pub fn click_in_other_app(&self) -> impl Fn() -> bool + use<> {
+        let click = menu::outside_click();
+        let mtm = self.mtm;
+        move || {
+            let canceled = click();
+            // A hidden menu has no native tracking loop to call menuDidClose.
+            if canceled && super::is_hidden() {
+                menu::closed(mtm);
+            }
+            canceled
         }
     }
 
@@ -1759,19 +1842,44 @@ pub fn drag_for_real([start, end]: [[f64; 2]; 2]) {
 /// Runs only on the dedicated display used for real keyboard tests. Wait
 /// for AppKit's delegate at both ends, including inside the tracking loop.
 pub fn click_status(point: [f64; 2], opens: bool) {
-    use std::sync::mpsc;
-
     let send = mouse();
     send(CGEventType::MouseMoved, point);
     send(CGEventType::LeftMouseDown, point);
     send(CGEventType::LeftMouseUp, point);
+    wait_for_menu(opens);
+}
+
+/// Check the real AppKit tracking loop without posting a key or moving the
+/// pointer. Deliver the callback separately from AppKit's own click handling.
+pub fn click_outside_menu() {
+    let (send, receive) = std::sync::mpsc::channel();
+    super::on_main(move |_| {
+        let close = menu::outside_click();
+        let handled = close();
+        if !handled {
+            menu::dismiss();
+        }
+        let _ = send.send(handled);
+    });
+    assert_eq!(receive.recv_timeout(Duration::from_secs(5)), Ok(true));
+    wait_for_menu(false);
+}
+
+/// Wait for the delegate, including from inside AppKit's nested run loop.
+pub fn wait_for_menu(opens: bool) {
+    use std::sync::mpsc;
+
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until {
         let (send, receive) = mpsc::channel();
         super::on_main(move |_| {
             let _ = send.send(menu::tracking());
         });
-        if receive.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(opens) {
+        // A query queued in the same batch as performClick can be stuck
+        // behind it until the menu closes. Give the nested tracking loop
+        // its own query while keeping the original overall deadline.
+        let remaining = until.saturating_duration_since(Instant::now());
+        if receive.recv_timeout(remaining.min(Duration::from_millis(100))) == Ok(opens) {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -1780,7 +1888,7 @@ pub fn click_status(point: [f64; 2], opens: bool) {
     super::on_main(|_| {
         menu::dismiss();
     });
-    panic!("expected menu tracking {opens} after click at {point:?}");
+    panic!("expected menu tracking {opens}");
 }
 
 /// Presses a key of the real keyboard while others are held, keeps it down while

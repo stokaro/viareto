@@ -282,11 +282,17 @@ pub fn question(
     fs::symlink_metadata(&socket)?;
     let stream = UnixStream::connect(socket)?;
     let process = ask(&stream, question)?;
+    // The user can take any time in the picker. Clear the timeout before
+    // handing over the link. A fast reply can leave the socket closed
+    // with data still to read, and macOS then rejects the option change.
+    stream.set_read_timeout(None)?;
     let_come_forward(process);
     write(&stream, &format!("{YOURS}\n"))?;
-    // The user can take any time in the picker.
-    stream.set_read_timeout(None)?;
-    let mut lines = BufReader::new(&stream).lines();
+    read_replies(&stream, hear)
+}
+
+fn read_replies(stream: &UnixStream, hear: &mut dyn FnMut(Reply) -> bool) -> io::Result<()> {
+    let mut lines = BufReader::new(stream).lines();
     while let Some(line) = lines.next().transpose()? {
         if !hear(serde_json::from_str(&line)?) {
             return Ok(());
@@ -1013,6 +1019,25 @@ mod tests {
         });
         thread::spawn(move || resident.run(|_| {}));
         question(other.path(), &asked, &mut hear).unwrap();
+        assert_eq!(heard, [Reply::Wait, Reply::Leave]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fast_answer_survives_the_resident_closing_before_the_first_read() {
+        let (client, resident) = UnixStream::pair().unwrap();
+        let asker = Asker(resident);
+        asker.say(&Reply::Wait);
+        asker.say(&Reply::Leave);
+        drop(asker);
+
+        let mut heard = Vec::new();
+        read_replies(&client, &mut |reply| {
+            let waits = reply == Reply::Wait;
+            heard.push(reply);
+            waits
+        })
+        .unwrap();
         assert_eq!(heard, [Reply::Wait, Reply::Leave]);
     }
 

@@ -94,6 +94,10 @@ struct State {
     /// Keeps everything off the screen.
     #[cfg(feature = "probe")]
     hidden: bool,
+    /// Exercise window fades in a single offscreen test without changing
+    /// the user's accessibility preferences.
+    #[cfg(feature = "probe")]
+    animate_offscreen: bool,
     /// Where the next test folder panel should start browsing.
     #[cfg(feature = "probe")]
     next_folder: Option<Retained<objc2_foundation::NSURL>>,

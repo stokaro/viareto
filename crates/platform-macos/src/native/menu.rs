@@ -1,11 +1,15 @@
 //! The item in the menu bar, its menu, the context menus of the picker, and
 //! the alert in front of the menu.
 
+use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
+
 use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
+    NSAlert, NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventMask,
     NSEventModifierFlags, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSMenu,
     NSMenuItem, NSStatusBar, NSStatusItem, NSUserInterfaceItemIdentification as _,
     NSVariableStatusItemLength,
@@ -30,10 +34,76 @@ pub struct Tray {
     pub menu: Retained<NSMenu>,
     /// AppKit is tracking this menu. Its items must stay in place until the
     /// click, including a click away from the menu, has finished.
-    tracking: bool,
+    tracking: Option<Tracking>,
     next: Option<Frame>,
     /// The alert that is open.
     alert: Option<Retained<NSAlert>>,
+}
+
+/// A terminal can keep focus throughout a visit to the status menu. If
+/// AppKit delivers a click to it without ending tracking, there is no app
+/// switch to tell us to dismiss. Listen only for presses during this visit.
+#[derive(Default)]
+struct Tracking {
+    visit: Rc<()>,
+    outside: Option<Retained<AnyObject>>,
+    button: Option<Retained<AnyObject>>,
+}
+
+impl Tracking {
+    /// AppKit can deliver a global event asynchronously. A callback from
+    /// an earlier opening must never cancel a newly opened menu.
+    fn click(&self) -> impl Fn() -> bool + use<> {
+        let visit = Rc::downgrade(&self.visit);
+        move || visit.strong_count() != 0 && dismiss()
+    }
+
+    fn start(mtm: MainThreadMarker) -> Self {
+        let mut tracking = Self::default();
+        if is_hidden() {
+            return tracking;
+        }
+        let presses =
+            NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
+        let close = tracking.click();
+        let outside = RcBlock::new(move |_: NonNull<NSEvent>| {
+            close();
+        });
+        tracking.outside =
+            NSEvent::addGlobalMonitorForEventsMatchingMask_handler(presses, &outside);
+
+        // A click sent to our own status button is local. Consume only
+        // that second press so it cannot reopen the menu we just closed.
+        if let Some(number) = status_button(mtm)
+            .and_then(|button| button.window())
+            .map(|window| window.windowNumber())
+            .filter(|number| *number > 0)
+        {
+            let close = tracking.click();
+            let button = RcBlock::new(move |event: NonNull<NSEvent>| {
+                // SAFETY: AppKit supplies a live event on the main thread.
+                let press = unsafe { event.as_ref() };
+                if press.windowNumber() == number && close() {
+                    null_mut()
+                } else {
+                    event.as_ptr()
+                }
+            });
+            // SAFETY: the handler returns the original event or null.
+            tracking.button =
+                unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(presses, &button) };
+        }
+        tracking
+    }
+}
+
+impl Drop for Tracking {
+    fn drop(&mut self) {
+        for token in self.outside.iter().chain(&self.button) {
+            // SAFETY: each token came from NSEvent and is removed once.
+            unsafe { NSEvent::removeMonitor(token) };
+        }
+    }
 }
 
 impl Tray {
@@ -75,7 +145,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     // Browser discovery and queued links can finish in AppKit's nested
     // tracking loop. Never tear down the menu it is still tracking.
     let Some(frame) = with(|state| {
-        if let Some(tray) = state.tray.as_mut().filter(|tray| tray.tracking) {
+        if let Some(tray) = state.tray.as_mut().filter(|tray| tray.tracking.is_some()) {
             tray.next = Some(frame);
             None
         } else {
@@ -154,7 +224,7 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
             frame,
             item,
             menu,
-            tracking: false,
+            tracking: None,
             next: None,
             alert,
         });
@@ -165,7 +235,6 @@ pub fn show(frame: Frame, mtm: MainThreadMarker) {
     }
 }
 
-#[cfg(feature = "probe")]
 pub fn status_button(mtm: MainThreadMarker) -> Option<Retained<objc2_app_kit::NSStatusBarButton>> {
     let item = with(|state| state.tray.as_ref()?.item.clone())?;
     item.button(mtm)
@@ -173,7 +242,12 @@ pub fn status_button(mtm: MainThreadMarker) -> Option<Retained<objc2_app_kit::NS
 
 #[cfg(feature = "probe")]
 pub fn tracking() -> bool {
-    with(|state| state.tray.as_ref().is_some_and(|tray| tray.tracking))
+    with(|state| {
+        state
+            .tray
+            .as_ref()
+            .is_some_and(|tray| tray.tracking.is_some())
+    })
 }
 
 /// Opens the menu as a click on its icon does, or at the pointer when the user
@@ -196,12 +270,21 @@ pub fn open(mtm: MainThreadMarker) {
     }
 }
 
-/// End tracking before another app or the picker takes over. The system
-/// handles ordinary outside clicks and a second click on the status item.
+#[cfg(feature = "probe")]
+pub fn outside_click() -> impl Fn() -> bool {
+    let hidden = is_hidden();
+    let close = with(|state| {
+        let tracking = state.tray.as_ref()?.tracking.as_ref()?;
+        (hidden || tracking.outside.is_some()).then(|| tracking.click())
+    });
+    move || close.as_ref().is_some_and(|close| close())
+}
+
+/// End tracking without selecting a command or sending a keystroke.
 pub fn dismiss() -> bool {
     let menu = with(|state| {
         let tray = state.tray.as_ref()?;
-        tray.tracking.then(|| tray.menu.clone())
+        tray.tracking.as_ref().map(|_| tray.menu.clone())
     });
     if let Some(menu) = menu {
         menu.cancelTrackingWithoutAnimation();
@@ -216,11 +299,9 @@ const LOOK: f64 = 0.05;
 /// The menu is about to open. Until it closes, macOS keeps the shortcuts that
 /// are pressed, so they are taken from there.
 pub fn opened(mtm: MainThreadMarker) {
-    with(|state| {
-        if let Some(tray) = &mut state.tray {
-            tray.tracking = true;
-        }
-    });
+    let tracking = Tracking::start(mtm);
+    let old = with(|state| state.tray.as_mut()?.tracking.replace(tracking));
+    drop(old);
     if !hot_keys::listening() {
         return;
     }
@@ -239,13 +320,13 @@ pub fn opened(mtm: MainThreadMarker) {
 }
 
 pub fn closed(mtm: MainThreadMarker) {
-    let pending = with(|state| {
+    let (tracking, pending) = with(|state| {
         let Some(tray) = &mut state.tray else {
-            return false;
+            return (None, false);
         };
-        tray.tracking = false;
-        tray.next.is_some()
+        (tray.tracking.take(), tray.next.is_some())
     });
+    drop(tracking);
     if let Some(timer) = with(|state| state.menu_looks.take()) {
         timer.invalidate();
         // One that was pressed a moment ago must not open the menu again.
@@ -256,7 +337,7 @@ pub fn closed(mtm: MainThreadMarker) {
         // between, or the menu reopened, it takes precedence.
         on_main(|mtm| {
             let frame = with(|state| {
-                let tray = state.tray.as_mut().filter(|tray| !tray.tracking)?;
+                let tray = state.tray.as_mut().filter(|tray| tray.tracking.is_none())?;
                 tray.next.take()
             });
             if let Some(frame) = frame {

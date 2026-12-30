@@ -115,7 +115,7 @@ mod mac {
     use viareto_core::settings::{Settings, Use, write};
     use viareto_core::target::{AutomationTarget, Extra, ProfilesUnknown, Target};
     use viareto_platform_macos::MacShell;
-    use viareto_platform_macos::probe::{Probe, press_for_real};
+    use viareto_platform_macos::probe::{Probe, click_outside_menu, wait_for_menu};
     use viareto_script::Scripts;
     use viareto_ui_model::{
         Arrived, KeyName, Modifier, Sender, Shell as _, ShellProblem, Shortcut, Signal, Surface,
@@ -1467,7 +1467,11 @@ mod mac {
             assert!(bench.probe.is_open());
             assert!(bench.system.opened().is_empty());
             assert!(!bench.probe.click_action(button));
-            assert!(bench.probe.marked().is_some());
+            assert_eq!(
+                bench.probe.marked(),
+                None,
+                "editing did not choose a browser"
+            );
         }
         for shortcut in [false, true] {
             bench.system.clipboard.borrow_mut().take();
@@ -2018,34 +2022,37 @@ mod mac {
         println!("scale {}", bench.probe.scale());
     }
 
-    /// Photographs the menu, which only the screen shows. It opens in front of
-    /// everything and takes the keyboard, so this is for a computer that nobody
-    /// uses.
-    fn photograph_the_menu(bench: &mut Bench, file: &Path) {
-        const ESCAPE: u16 = 53;
+    /// Exercise the real status menu without sending input to the foreground
+    /// app. Only the optional picture needs a dedicated desktop.
+    fn try_the_menu(bench: &mut Bench, file: Option<&Path>) {
         bench.probe.appear();
         bench.restart(|settings| {
             settings.primary = Some(Target::browser("safari"));
             settings.history.keep = true;
         });
         bench.probe.work(Duration::from_secs(2));
-        let file = file.to_owned();
+        let file = file.map(Path::to_owned);
         let user = std::thread::spawn(move || {
             MacShell.open_menu();
-            // The first menu of a new machine can take longer than a second.
-            std::thread::sleep(Duration::from_secs(4));
-            let taken = std::process::Command::new("/usr/sbin/screencapture")
-                .args(["-x", "-R", "624,0,400,450"])
-                .arg(file)
-                .status();
-            press_for_real(ESCAPE, &[], 0);
+            wait_for_menu(true);
+            let taken = file.map(|file| {
+                // Allow the appearance animation to finish for the picture.
+                std::thread::sleep(Duration::from_secs(4));
+                std::process::Command::new("/usr/sbin/screencapture")
+                    .args(["-x", "-R", "624,0,400,450"])
+                    .arg(file)
+                    .status()
+            });
+            click_outside_menu();
             taken
         });
         while !user.is_finished() {
             bench.probe.work(Duration::from_millis(50));
         }
-        let taken = user.join().expect("the menu was open");
-        assert!(taken.expect("the program is there").success());
+        if let Some(taken) = user.join().expect("the menu opened and closed") {
+            assert!(taken.expect("the program is there").success());
+        }
+        println!("test a_click_outside_ends_native_menu_tracking ... ok");
     }
 
     fn shoot(bench: &Bench, surface: Surface, folder: &Path, name: &str) {
@@ -2207,8 +2214,7 @@ mod mac {
             return pictures(&mut bench, Path::new(arguments.get(1).expect("a folder")));
         }
         if arguments.first().is_some_and(|word| word == "menu") {
-            let file = arguments.get(1).expect("a file");
-            return photograph_the_menu(&mut bench, Path::new(file));
+            return try_the_menu(&mut bench, arguments.get(1).map(Path::new));
         }
         for (name, test) in [
             (
