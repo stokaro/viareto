@@ -3108,7 +3108,7 @@ checksum = "0d4a1f349e2ec5ca1ec3dcaa1baae4dac542a45b9d7ea1778f88ab1ed96e48c9"
 
 [[package]]
 name = "viareto"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-cli"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-core"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "base64",
  "fluent-bundle",
@@ -3153,7 +3153,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-launcher"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "tempfile",
  "viareto-core",
@@ -3162,7 +3162,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-platform-kde"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -3181,7 +3181,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-platform-linux"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "cc",
  "gdk4-x11",
@@ -3197,7 +3197,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-platform-macos"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "block2",
  "libc",
@@ -3213,7 +3213,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-platform-windows"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "viareto-ui-model",
  "windows",
@@ -3227,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-script"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.3.4",
  "rquickjs",
@@ -3238,7 +3238,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-system"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "block2",
  "ciborium",
@@ -3274,7 +3274,7 @@ dependencies = [
 
 [[package]]
 name = "viareto-ui-model"
-version = "0.1.0-dev"
+version = "1.0.0"
 
 [[package]]
 name = "wasi"
@@ -3734,7 +3734,7 @@ checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
 
 [[package]]
 name = "xtask"
-version = "0.1.0-dev"
+version = "1.0.0"
 dependencies = [
  "fluent-syntax",
  "proc-macro2",

@@ -61,6 +61,12 @@ fn build_number(given: Option<String>, commits: &str) -> Result<String> {
     Ok(number)
 }
 
+/// Only a package with profiles can be uploaded. The store shows the numbers of
+/// its version, and the application would show the rest.
+fn is_release(version: &str) -> bool {
+    !version.contains(['-', '+'])
+}
+
 /// What the store calls a program: the team and the identifier.
 fn application_identifier(profile: &str) -> Option<&str> {
     let after = profile
@@ -146,6 +152,12 @@ pub fn store(root: &Path) -> Result<()> {
     let build = Build::read(root, TARGET)?;
     if credentials.is_some() && build.is_dirty {
         return Err("commit the changes first: a signed package names its commit".into());
+    }
+    let has_profiles = credentials
+        .as_ref()
+        .is_some_and(|credentials| credentials.profiles.is_some());
+    if has_profiles && !is_release(&build.version) {
+        return Err(format!("{} is no version for users", build.version).into());
     }
     let commits = git(root, &["rev-list", "--count", "HEAD"])?;
     let number = build_number(std::env::var("VIARETO_BUILD_NUMBER").ok(), &commits)?;
@@ -250,6 +262,13 @@ mod tests {
     const PROFILE: &str = "<dict><key>Entitlements</key><dict>\
         <key>com.apple.application-identifier</key>\n\t\t<string>TEAM123456.com.stokaro.viareto</string>\
         </dict></dict>";
+
+    #[test]
+    fn a_version_in_development_is_not_for_the_store() {
+        assert!(is_release("1.0.0"));
+        assert!(!is_release("1.1.0-dev"));
+        assert!(!is_release("1.0.0+local"));
+    }
 
     #[test]
     fn a_profile_must_be_for_this_program_and_the_store() {

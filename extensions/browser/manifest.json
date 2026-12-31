@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Viareto",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Sends the page or a link to Viareto, which opens it in the browser or the app that your rules choose.",
   "homepage_url": "https://github.com/stokaro/viareto",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu2aZxTPVA2K5XZJuzSEYGN/4yCN0bLKzMvo+d4djr3vPRJTqJ+0yUD/Wfwbgof9ndNV07p6jqQaJ12EovFONrXKQWeYqfixkzcS/vJKI+tdWwJA8qRuMIdg0FHDQAvhHad8qm49tuglv0LaJHF4wTjFZ2hZI7WCAlgVhMUiIJv6JaYwCDJKNc7ab3psUe0+skU8VEOz36oNpC6f81rYjpOTpfE2IGyZyMMpHwt2AXfcdg8voqcJJm2U6rY24h5OZu1aDeuz/IqDHFBcRYwkl963HNvHTP95Os8E403yDpCcF14nbEXSBfIXBQUWuw5Ol5yEc95lGG/W+i8ieNz3MrwIDAQAB",
