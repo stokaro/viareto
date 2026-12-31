@@ -343,6 +343,8 @@ iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 
 The end of the name says what is missing for an upload: `-unsigned` without the certificates, `-without-profiles` without the profiles. [A Mac application without restricted entitlements needs no profile](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles), but TestFlight takes no build without one. With the profiles the application and both extensions get their identifiers in the signature. A signed package needs a clean working copy, so that `BUILD-INFO.json` names its commit.
 
+A package with profiles is for users, so the version in `Cargo.toml` must have no suffix such as `-dev`. After an upload raise it, for example to `1.1.0-dev`. App Store Connect takes several builds of one version, with different numbers of the build.
+
 Keep a signed package to yourself. A build with the signature of the store does not start from the Finder. Try it with TestFlight.
 
 ### Before the first upload
