@@ -4,10 +4,13 @@
 set -euo pipefail
 
 app=$1
+# The package for the store can have identifiers beside these rights.
+folder=${2:-}
 inside=$app/Contents
 rights() {
-    local expected actual
-    expected=$(/usr/bin/plutil -convert xml1 -o - "apps/viareto/macos/$2.entitlements")
+    local expected actual file="apps/viareto/macos/$2.entitlements"
+    if [[ -n $folder && -n ${3:-} ]]; then file="$folder/$3.entitlements"; fi
+    expected=$(/usr/bin/plutil -convert xml1 -o - "$file")
     actual=$(/usr/bin/codesign --display --xml --entitlements - "$1" | /usr/bin/plutil -convert xml1 -o - -- -)
     if [[ $actual != "$expected" ]]; then
         echo "Unexpected entitlements on $1" >&2
@@ -36,7 +39,7 @@ identity "$inside/PlugIns/ViaretoShare.appex" com.stokaro.viareto.share
 for program in "$inside"/MacOS/{viareto,viareto-cli} \
     "$inside/PlugIns/ViaretoSafari.appex/Contents/MacOS/viareto-safari" \
     "$inside/PlugIns/ViaretoShare.appex/Contents/MacOS/viareto-share"; do
-    minimum=$(xcrun vtool -show-build "$program" | awk '$1 == "minos" {print $2}')
+    minimum=$(xcrun vtool -show-build "$program" | awk '$1 == "minos" {print $2}' | sort -u)
     if [[ $minimum != 13.0 ]]; then
         echo "Expected a macOS 13.0 executable at $program, found $minimum" >&2
         exit 1
@@ -51,14 +54,16 @@ for language in en ru; do
     done
 done
 # App Intents is available at the application minimum. The helper is an ordinary CLI.
-xcrun otool -l "$inside/MacOS/viareto" | awk '
+for architecture in $(/usr/bin/lipo -archs "$inside/MacOS/viareto"); do
+    xcrun otool -arch "$architecture" -l "$inside/MacOS/viareto" | awk '
     $1 == "cmd" { load = $2 }
     $1 == "name" && $2 ~ /\/AppIntents\.framework\// {
         if (load == "LC_LOAD_DYLIB") strong++
         else unexpected++
     }
     END { exit !(strong == 1 && unexpected == 0) }
-'
+    '
+done
 if xcrun otool -L "$inside/MacOS/viareto-cli" | grep -F '/AppIntents.framework/'; then
     echo "The helper must not link App Intents" >&2
     exit 1
@@ -87,10 +92,10 @@ for part in actions entities; do
         fi
     done <<<"$names"
 done
-rights "$app" Sandbox
+rights "$app" Sandbox Sandbox
 rights "$inside/MacOS/viareto-cli" Helper
-rights "$inside/PlugIns/ViaretoSafari.appex" Extension
-rights "$inside/PlugIns/ViaretoShare.appex" Extension
+rights "$inside/PlugIns/ViaretoSafari.appex" Extension Safari
+rights "$inside/PlugIns/ViaretoShare.appex" Extension Share
 if [[ -e "$inside/Extensions/ViaretoShortcuts.appex" ]]; then
     echo "The sandbox must host its own actions without an extension" >&2
     exit 1

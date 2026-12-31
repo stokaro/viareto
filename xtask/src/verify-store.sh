@@ -1,0 +1,65 @@
+#!/bin/bash
+# Called from the workspace root with the package for the Mac App Store, the
+# number of the build and, when it has provisioning profiles, the folder with the
+# entitlements that it was signed with. It looks into the finished package.
+set -euo pipefail
+
+package=$1
+number=$2
+rights=${3:-}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail() { echo "$1" >&2; exit 1; }
+
+/usr/sbin/pkgutil --expand-full "$package" "$work/package"
+apps=("$work"/package/*.pkg/Payload/Viareto.app)
+[[ ${#apps[@]} == 1 && -d ${apps[0]} ]] || fail "Expected one application in $package"
+app=${apps[0]}
+[[ $(grep -c 'install-location="/Applications"' "$work"/package/*.pkg/PackageInfo) == 1 ]] \
+    || fail "The package installs outside /Applications"
+
+bash xtask/src/verify-sandbox.sh "$app" "$rights"
+
+inside=$app/Contents
+for program in "$inside"/MacOS/{viareto,viareto-cli} \
+    "$inside"/PlugIns/ViaretoSafari.appex/Contents/MacOS/viareto-safari \
+    "$inside"/PlugIns/ViaretoShare.appex/Contents/MacOS/viareto-share; do
+    found=$(/usr/bin/lipo -archs "$program" | tr ' ' '\n' | sort | paste -sd ' ' -)
+    [[ $found == "arm64 x86_64" ]] || fail "$program has $found"
+done
+version=$(plutil -extract CFBundleShortVersionString raw "$inside/Info.plist")
+for bundle in "$app" "$inside"/PlugIns/*.appex; do
+    info=$bundle/Contents/Info.plist
+    # App Store Connect compares the extensions with the application.
+    [[ $(plutil -extract CFBundleVersion raw "$info") == "$number" ]] || fail "Another build number in $info"
+    [[ $(plutil -extract CFBundleShortVersionString raw "$info") == "$version" ]] || fail "Another version in $info"
+    if [[ -n $rights ]]; then
+        [[ -s $bundle/Contents/embedded.provisionprofile ]] || fail "No provisioning profile in $bundle"
+    elif [[ -e $bundle/Contents/embedded.provisionprofile ]]; then
+        fail "Unexpected provisioning profile in $bundle"
+    fi
+done
+[[ $(plutil -extract LSApplicationCategoryType raw "$inside/Info.plist") == public.app-category.* ]]
+
+# App Store Connect refuses a file with the mark of a download, and one that
+# only its owner can read.
+marked=$(/usr/bin/xattr -r "$app" | grep -c com.apple.quarantine || true)
+[[ $marked == 0 ]] || fail "$marked files have the quarantine attribute"
+unreadable=$(find "$app" ! -perm -444)
+[[ -z $unreadable ]] || fail "Not everybody can read: $unreadable"
+
+# It wants the largest size of the icon as well.
+/usr/bin/iconutil -c iconset "$inside/Resources/Viareto.icns" -o "$work/icon.iconset"
+[[ $(sips -g pixelWidth "$work/icon.iconset/icon_512x512@2x.png" | awk '/pixelWidth/ {print $2}') == 1024 ]] \
+    || fail "The icon has no picture of 1024 pixels"
+
+about=$inside/Resources/About
+for file in LICENSE NOTICE THIRD_PARTY_NOTICES.md BUILD-INFO.json licenses/dependencies.md licenses/PolyForm-Strict-1.0.0.txt; do
+    [[ -s $about/$file ]] || fail "No $file in the package"
+done
+case $package in
+    *-unsigned.pkg) ;;
+    *) /usr/sbin/pkgutil --check-signature "$package" | tee "$work/signature"
+       grep -q '3rd Party Mac Developer Installer' "$work/signature" || fail "Another certificate on the package" ;;
+esac
+echo "Verified $(basename "$package"), version $version, build $number."

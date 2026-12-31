@@ -57,6 +57,8 @@ Usage: cargo xtask <command> [options]
                of new containers (needs docker), on Windows on this screen, which nobody may
                use, with a check of the windows by Axe.Windows
   winget       Fill the files for winget from the installers in target/package
+  store-package
+               Make the package for the Mac App Store in target/package/mac-app-store
   extension    Make the store packages of the browser extension in target/extension
   windows-runtime
                Bring the WinUI files for the Windows shell to target/windows-runtime
@@ -127,6 +129,7 @@ fn execute() -> Result<()> {
         "bundle" => bundle::bundle(&root, &options, bundle::Edition::Standard),
         "sandbox" => bundle::bundle(&root, &options, bundle::Edition::Sandbox),
         "package" => package::package(&root, &options),
+        "store-package" => package::store(&root),
         "msix" => package::msix(&root, &options),
         "verify-package" => package::verify(&root, &options),
         "gui-capture" => capture::capture(&root),

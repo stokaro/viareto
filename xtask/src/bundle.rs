@@ -8,7 +8,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Options, Result, cargo_with_options, extension, read, run, shortcuts, target_folder};
+use crate::{
+    Options, Result, cargo_command, cargo_with_options, extension, read, run, shortcuts,
+    target_folder,
+};
 
 const INFO: &str = "apps/viareto/macos/Info.plist";
 const ICON: &str = "apps/viareto/macos/Viareto.icns";
@@ -29,7 +32,9 @@ const SHARE: &str = "Contents/PlugIns/ViaretoShare.appex";
 /// macOS looks for an extension of the newer kind in this folder.
 const SHORTCUTS: &str = "Contents/Extensions/ViaretoShortcuts.appex";
 /// The desktop program is the one that the bundle starts.
-const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
+pub const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
+const SANDBOX_FEATURES: &str =
+    "viareto-system/mac-app-sandbox,viareto-platform-macos/mac-app-sandbox";
 /// The ordinary development bundle and the disk image share this minimum.
 pub const OLDEST: &str = "12.0";
 
@@ -75,7 +80,7 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
                 "-p",
                 "viareto-system",
                 "--features",
-                "viareto-system/mac-app-sandbox,viareto-platform-macos/mac-app-sandbox",
+                SANDBOX_FEATURES,
                 "--target-dir",
                 separate.to_str().ok_or("the path is not UTF-8")?,
             ]);
@@ -110,12 +115,7 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     });
     assemble(root, &built, &[architecture], &bundle, edition)?;
     if let Some(resources) = actions {
-        run(
-            root,
-            Command::new("/usr/bin/ditto")
-                .arg(resources)
-                .arg(bundle.join("Contents/Resources")),
-        )?;
+        add_actions(root, &resources, &bundle)?;
     }
     verify_targets(&bundle, edition)?;
     match edition {
@@ -132,6 +132,33 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     }
     println!("{}", bundle.display());
     Ok(())
+}
+
+/// The description of the actions that the application hosts.
+pub fn add_actions(root: &Path, resources: &Path, bundle: &Path) -> Result<()> {
+    run(
+        root,
+        Command::new("/usr/bin/ditto")
+            .arg(resources)
+            .arg(bundle.join("Contents/Resources")),
+    )
+}
+
+/// Builds the sandboxed programs of one architecture for the store. Returns the
+/// folder with them and the one with the description of the actions.
+pub fn sandboxed(root: &Path, target: &str, architecture: &str) -> Result<(PathBuf, PathBuf)> {
+    let folder = target_folder(root).join("sandbox-build");
+    let mut cargo = cargo_command();
+    cargo
+        .args(["build", "--locked", "--release", "--target", target])
+        .args(["-p", "viareto", "-p", "viareto-cli", "-p", SHARE_CRATE])
+        .args(["-p", "viareto-system", "--features", SANDBOX_FEATURES])
+        .arg("--target-dir")
+        .arg(&folder)
+        .env("MACOSX_DEPLOYMENT_TARGET", Edition::Sandbox.minimum());
+    let actions = shortcuts::hosted(root, architecture, &mut cargo)?;
+    run(root, &mut cargo)?;
+    Ok((folder.join(target).join("release"), actions))
 }
 
 /// Puts the application together, without a signature. `programs` is the
@@ -265,25 +292,69 @@ pub enum Signature {
     Identity(String),
 }
 
+/// The files with what each program of the sandboxed application may do.
+pub struct Rights {
+    app: PathBuf,
+    helper: PathBuf,
+    safari: PathBuf,
+    share: PathBuf,
+}
+
+impl Rights {
+    pub fn sandbox(root: &Path) -> Rights {
+        Rights {
+            app: root.join(APP_RIGHTS),
+            helper: root.join(HELPER_RIGHTS),
+            safari: root.join(RIGHTS),
+            share: root.join(RIGHTS),
+        }
+    }
+
+    /// Where the application and its extensions are in the bundle.
+    pub fn parts(&self) -> [&'static str; 3] {
+        ["", SAFARI, SHARE]
+    }
+
+    /// The same with their identifiers and rights. Each needs a provisioning
+    /// profile of its own. The helper has the sandbox of the application and
+    /// takes no other right.
+    pub fn with_profiles(&mut self) -> [(&'static str, &'static str, &mut PathBuf); 3] {
+        [
+            ("", "com.stokaro.viareto", &mut self.app),
+            (SAFARI, "com.stokaro.viareto.safari", &mut self.safari),
+            (SHARE, "com.stokaro.viareto.share", &mut self.share),
+        ]
+    }
+}
+
+/// Signs the sandboxed application from the inside to the outside.
+pub fn sign_with(root: &Path, bundle: &Path, signature: &Signature, rights: &Rights) -> Result<()> {
+    for (what, rights) in [
+        (bundle.join(SAFARI), &rights.safari),
+        (bundle.join(SHARE), &rights.share),
+        (bundle.join("Contents/MacOS/viareto-cli"), &rights.helper),
+        (bundle.to_path_buf(), &rights.app),
+    ] {
+        let rights = rights.to_str().ok_or("the path is not UTF-8")?;
+        sign_one(root, &what, &["--entitlements", rights], signature)?;
+    }
+    Ok(())
+}
+
 /// Signs from the inside to the outside.
 pub fn sign(root: &Path, bundle: &Path, signature: &Signature, edition: Edition) -> Result<()> {
+    if edition == Edition::Sandbox {
+        return sign_with(root, bundle, signature, &Rights::sandbox(root));
+    }
     let with_rights =
         |what: &Path, rights: &str| sign_one(root, what, &["--entitlements", rights], signature);
     for extension in [SAFARI, SHARE] {
         with_rights(&bundle.join(extension), RIGHTS)?;
     }
     let program = bundle.join("Contents/MacOS/viareto-cli");
-    match edition {
-        Edition::Standard => {
-            with_rights(&bundle.join(SHORTCUTS), SHORTCUTS_RIGHTS)?;
-            sign_one(root, &program, &[], signature)?;
-            sign_one(root, bundle, &[], signature)
-        }
-        Edition::Sandbox => {
-            with_rights(&program, HELPER_RIGHTS)?;
-            with_rights(bundle, APP_RIGHTS)
-        }
-    }
+    with_rights(&bundle.join(SHORTCUTS), SHORTCUTS_RIGHTS)?;
+    sign_one(root, &program, &[], signature)?;
+    sign_one(root, bundle, &[], signature)
 }
 
 pub fn sign_one(root: &Path, what: &Path, more: &[&str], signature: &Signature) -> Result<()> {
