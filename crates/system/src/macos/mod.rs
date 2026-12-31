@@ -5,6 +5,8 @@ mod access;
 mod ffi;
 mod login;
 mod pasteboard;
+#[cfg(feature = "mac-app-sandbox")]
+mod script;
 pub(crate) mod shortcut;
 
 use std::collections::BTreeMap;
@@ -23,8 +25,8 @@ use viareto_core::link::{Link, OWN_SCHEME};
 use viareto_core::managed::POLICIES;
 use viareto_core::ports::{
     App, Automations, Availability, Calendar, Catalog, DataAccess, DefaultBrowser, HeldKeys,
-    Launcher, NextStep, NotOpened, PickerPlace, Place, PortError, Record, Registered, Registration,
-    Session, SourceApps, Store as _, TitleAccess, WindowTitles,
+    LaunchScript, Launcher, NextStep, NotOpened, PickerPlace, Place, PortError, Record, Registered,
+    Registration, Session, SourceApps, Store as _, TitleAccess, WindowTitles,
 };
 use viareto_core::request::{Confidence, Key, Keys, Source, SourceApp};
 use viareto_core::target::{
@@ -304,8 +306,8 @@ impl WebApp {
     }
 
     fn open(&self, system: &System, links: &[Link], background: bool) -> Result<(), NotOpened> {
-        // This would need both the browser's Local State and launch arguments.
-        if system.sandboxed {
+        // This needs both the browser's Local State and launch arguments.
+        if !system.passes_arguments() {
             return Err(PortError::new(word!("mac-sandbox-arguments")).into());
         }
         let browser = ffi::apps_with_id(&self.browser).into_iter().next();
@@ -395,42 +397,91 @@ fn is_chosen(_: &Path) -> bool {
     false
 }
 
+/// The script that passes arguments on for this edition. A test can ask for the
+/// limits of the sandbox in a build without it, and there is none then.
+#[cfg(feature = "mac-app-sandbox")]
+fn script_state() -> LaunchScript {
+    let home = std::env::home_dir();
+    home.map_or(LaunchScript::NotNeeded, |home| {
+        script::look(script::folder(home_of_user(&home)))
+    })
+}
+
+#[cfg(not(feature = "mac-app-sandbox"))]
+fn script_state() -> LaunchScript {
+    LaunchScript::NotNeeded
+}
+
+fn has_script() -> bool {
+    matches!(script_state(), LaunchScript::Ready(_))
+}
+
+/// How long the script may take. `open` waits when macOS asks the user about an
+/// app that starts for the first time.
+#[cfg(feature = "mac-app-sandbox")]
+const SCRIPT_LIMIT: Duration = Duration::from_secs(60);
+
+/// Hands the arguments of `open` to the script of the user.
+#[cfg(feature = "mac-app-sandbox")]
+fn open_with_script(arguments: &[String]) -> Result<(), PortError> {
+    // Somebody can have changed it since the list of browsers was made.
+    let LaunchScript::Ready(folder) = script_state() else {
+        return Err(PortError::new(word!("mac-sandbox-arguments")));
+    };
+    match ffi::script::run(&script::file(&folder), arguments, SCRIPT_LIMIT) {
+        // The browser can have the link by now, or get it when the user has
+        // answered macOS. Another try would open it twice.
+        Ok(ffi::script::Ended::Well | ffi::script::Ended::NotYet) => Ok(()),
+        Err(error) => Err(PortError::new(say!("mac-script-failed", error = error))),
+    }
+}
+
+#[cfg(not(feature = "mac-app-sandbox"))]
+fn open_with_script(_: &[String]) -> Result<(), PortError> {
+    Err(PortError::new(word!("mac-sandbox-arguments")))
+}
+
+/// Whether a file can say which profile of the browser gets these links.
+/// Another browser, or this one with another link, would lose it and tell
+/// nobody.
+fn takes_profile_file(browser: &Browser, links: &[Link]) -> bool {
+    let info = Value::from_file(browser.path.join("Contents/Info.plist")).ok();
+    let info = info.as_ref().and_then(Value::as_dictionary);
+    let known = browsers::known(&browser.id, &browser.path, Platform::Macos);
+    info.is_some_and(shortcut::declared)
+        && known.is_some_and(Known::takes_profile_file)
+        && links.iter().all(Link::is_web)
+}
+
+/// Opens links in a profile with [such files](takes_profile_file). The browser
+/// has nothing before the system takes them, so the router can still choose
+/// another place.
+fn open_in_profile(
+    browser: &Browser,
+    profile: &ProfileId,
+    links: &[Link],
+    background: bool,
+) -> Result<(), PortError> {
+    let links: Vec<&str> = links.iter().map(Link::as_str).collect();
+    let files = shortcut::write(&shortcut::folder(), profile, &links)?;
+    let mut open = Vec::new();
+    if background {
+        open.push("-g".to_owned());
+    }
+    open.push("-a".to_owned());
+    open.push(browser.path.display().to_string());
+    open.extend(files.iter().map(|file| file.display().to_string()));
+    let starts = starts_of(&browser.path);
+    let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
+    let result = run_open(&open);
+    shortcut::sweep_later();
+    result
+}
+
 impl System {
-    /// Opens links in a profile where no argument arrives. The browser has
-    /// nothing before the last line, so the router can still choose another
-    /// place.
-    fn open_in_profile(
-        &self,
-        browser: &Browser,
-        profile: &ProfileId,
-        links: &[Link],
-        background: bool,
-    ) -> Result<(), PortError> {
-        let info = Value::from_file(browser.path.join("Contents/Info.plist")).ok();
-        let info = info.as_ref().and_then(Value::as_dictionary);
-        let known = browsers::known(&browser.id, &browser.path, Platform::Macos);
-        // Another browser, or this one with another link, would lose it and
-        // tell nobody.
-        if !info.is_some_and(shortcut::declared)
-            || !known.is_some_and(Known::takes_profile_file)
-            || !links.iter().all(Link::is_web)
-        {
-            return Err(PortError::new(word!("mac-sandbox-arguments")));
-        }
-        let links: Vec<&str> = links.iter().map(Link::as_str).collect();
-        let files = shortcut::write(&shortcut::folder(), profile, &links)?;
-        let mut open = Vec::new();
-        if background {
-            open.push("-g".to_owned());
-        }
-        open.push("-a".to_owned());
-        open.push(browser.path.display().to_string());
-        open.extend(files.iter().map(|file| file.display().to_string()));
-        let starts = starts_of(&browser.path);
-        let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
-        let result = run_open(&open);
-        shortcut::sweep_later();
-        result
+    /// Whether a browser gets the arguments that Viareto has for it.
+    fn passes_arguments(&self) -> bool {
+        !self.sandboxed || has_script()
     }
 
     fn find(&self, id: &AppId) -> Option<Found> {
@@ -471,7 +522,8 @@ impl Catalog for System {
                 .filter_map(|folder| Some(support.as_ref()?.join(folder).into()))
                 .collect()
         };
-        let mut browsers = found::list(found, Platform::Macos, !self.sandboxed, &data);
+        let can_pass_arguments = self.passes_arguments();
+        let mut browsers = found::list(found, Platform::Macos, can_pass_arguments, &data);
         for browser in &mut browsers {
             if self.sandboxed
                 && browser.profiles_unknown == Some(ProfilesUnknown::NotPermitted)
@@ -509,6 +561,27 @@ impl Catalog for System {
     #[cfg(feature = "mac-app-sandbox")]
     fn allow_folder(&self, wanted: &Path, chosen: &Path) -> Result<(), PortError> {
         access::allow(&FileStore::standard()?, wanted, chosen)
+    }
+
+    fn launch_script(&self) -> LaunchScript {
+        script_state()
+    }
+
+    #[cfg(feature = "mac-app-sandbox")]
+    fn add_launch_script(&self, chosen: &Path) -> Result<(), PortError> {
+        let home = std::env::home_dir()
+            .ok_or_else(|| PortError::new(say!("system-missing-variable", name = "HOME")))?;
+        script::save(&script::folder(home_of_user(&home)), chosen)
+    }
+
+    #[cfg(feature = "mac-app-sandbox")]
+    fn show_launch_script(&self) -> Result<(), PortError> {
+        match script_state() {
+            LaunchScript::Ready(folder) | LaunchScript::Changed(folder) => {
+                run_open(&["-R".to_owned(), script::file(&folder).display().to_string()])
+            }
+            LaunchScript::Missing(_) | LaunchScript::NotNeeded => Ok(()),
+        }
     }
 
     fn use_menus(&self) -> Result<(), PortError> {
@@ -978,10 +1051,18 @@ impl Launcher for System {
                 && !options.new_window
                 && !options.app_window
                 && options.arguments.is_empty()
+                && takes_profile_file(browser, links)
             {
-                return Ok(self.open_in_profile(browser, profile, links, options.background)?);
+                return Ok(open_in_profile(
+                    browser,
+                    profile,
+                    links,
+                    options.background,
+                )?);
             }
-            return Err(PortError::new(word!("mac-sandbox-arguments")).into());
+            if !has_script() {
+                return Err(PortError::new(word!("mac-sandbox-arguments")).into());
+            }
         }
         if let Some((container, around)) = place.in_container() {
             return containers::open(self, container, &around, links, options);
@@ -1075,7 +1156,12 @@ fn start_now(
         return ffi::launch::another_instance(bundle, arguments, background)
             .map_err(PortError::new);
     }
-    run_open(&open_arguments(bundle, links, arguments, background))
+    let has_arguments = arguments.is_some();
+    let open = open_arguments(bundle, links, arguments, background);
+    if has_arguments && SANDBOXED {
+        return open_with_script(&open);
+    }
+    run_open(&open)
 }
 
 /// The registration on macOS. Only the application itself can ask for it,
@@ -1775,8 +1861,9 @@ mod tests {
         if system.sandboxed {
             for browser in &browsers {
                 let can = browser.capabilities;
-                assert!(!can.private_window && !can.new_window);
-                assert!(!can.arguments && !can.app_window);
+                // Somebody can have added the script on this Mac.
+                assert!(has_script() || !can.private_window && !can.new_window);
+                assert!(has_script() || !can.arguments && !can.app_window);
                 // Nobody has chosen a folder for the test.
                 assert!(can.profiles || browser.data.is_none());
                 assert!(can.profiles || browser.profiles.is_empty());

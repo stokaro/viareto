@@ -1153,6 +1153,72 @@ fn a_sandboxed_edition_asks_for_the_folder_of_each_browser() {
 }
 
 #[test]
+fn a_sandboxed_edition_offers_a_script_and_says_what_it_gets() {
+    use viareto_core::ports::LaunchScript;
+    use viareto_core::ports::fake::browser;
+    use viareto_core::target::Family;
+
+    const FOLDER: &str = "/scripts/com.stokaro.viareto";
+    let prepare = |system: &FakeSystem| {
+        *system.launch_script.borrow_mut() = LaunchScript::Missing(FOLDER.into());
+        let mut browsers = system.browsers.borrow_mut();
+        browsers.clear();
+        for (id, name, family) in [
+            ("org.mozilla.firefox", "Firefox", Family::Firefox),
+            // It has no profiles for anybody, so a script does not help.
+            ("com.operasoftware.Opera", "Opera", Family::Chromium),
+        ] {
+            let mut item = browser(id, name, family);
+            item.capabilities.profiles = false;
+            item.capabilities.arguments = false;
+            browsers.push(item);
+        }
+    };
+    let mut bench = Bench::started(Platform::Macos, true, prepare, |_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let note = |bench: &Bench, key: &str| match &bench.row(key).control {
+        Control::Note { text, buttons, .. } => {
+            let labels = buttons.iter().map(|button| button.label.clone());
+            (text.clone(), labels.collect::<Vec<_>>())
+        }
+        other => panic!("{other:?}"),
+    };
+    let (text, buttons) = note(&bench, "launch-script");
+    assert!(
+        text.contains("Firefox") && !text.contains("Opera"),
+        "{text}"
+    );
+    assert!(text.contains("gets the address"), "{text}");
+    assert_eq!(buttons, ["Add Script…"]);
+    // One browser is not in two notes.
+    let (others, _) = note(&bench, "no-profiles");
+    assert!(
+        others.contains("Opera") && !others.contains("Firefox"),
+        "{others}"
+    );
+
+    let choose = |bench: &mut Bench, folder: &str| {
+        bench.press(Surface::Settings, "add-script", &[]);
+        assert!(matches!(bench.dialog(), Some(Dialog::File(_))));
+        bench.set("script-folder", Change::Files(vec![folder.into()]));
+    };
+    choose(&mut bench, "/elsewhere");
+    assert!(matches!(bench.dialog(), Some(Dialog::Alert(_))));
+    bench.press(Surface::Settings, "close", &[]);
+    assert_eq!(note(&bench, "launch-script").1, ["Add Script…"]);
+
+    choose(&mut bench, FOLDER);
+    assert_eq!(note(&bench, "launch-script").1, ["Show in Finder"]);
+
+    // Viareto notices that somebody has changed it.
+    *bench.system.launch_script.borrow_mut() = LaunchScript::Changed(FOLDER.into());
+    bench.signal(Signal::Opening(Surface::Settings));
+    let (text, buttons) = note(&bench, "launch-script");
+    assert!(text.contains("does not use it"), "{text}");
+    assert_eq!(buttons, ["Replace Script…", "Show in Finder"]);
+}
+
+#[test]
 fn the_menu_of_safari_is_used_when_the_user_wants_it() {
     use viareto_core::ports::TitleAccess;
     use viareto_core::ports::fake::profile;

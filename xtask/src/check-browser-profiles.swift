@@ -31,8 +31,8 @@ func names(_ element: AXUIElement) -> [String] {
         .compactMap { value(element, $0) as? String }
 }
 
-/// The front window comes last on the list, so that a sheet wins over the
-/// window behind it.
+/// Level by level, because a panel has hundreds of folders below its buttons.
+/// The last one wins: a sheet is deeper than what is in the window behind it.
 func find(_ accepts: (AXUIElement) -> Bool) -> AXUIElement? {
     let running = NSWorkspace.shared.runningApplications
     guard let app = running.first(where: { $0.bundleURL?.standardizedFileURL.path == bundle.path })
@@ -41,7 +41,8 @@ func find(_ accepts: (AXUIElement) -> Bool) -> AXUIElement? {
     var remaining = value(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
     var visited = 0
     var found: AXUIElement?
-    while let next = remaining.popLast(), visited < 5000 {
+    while visited < remaining.count, visited < 5000 {
+        let next = remaining[visited]
         visited += 1
         if accepts(next) { found = next }
         remaining.append(contentsOf: value(next, kAXChildrenAttribute) as? [AXUIElement] ?? [])
@@ -74,6 +75,22 @@ while Date() < until {
     case "see":
         if find({ names($0).contains { $0.contains(wanted) } }) != nil {
             print("There is “\(wanted)”.")
+            exit(0)
+        }
+    case "scroll":
+        // The page is the first area that scrolls. The list in it is another.
+        var page: AXUIElement?
+        _ = find {
+            if page == nil, value($0, kAXRoleAttribute) as? String == kAXScrollAreaRole,
+               let bar = value($0, kAXVerticalScrollBarAttribute) {
+                page = (bar as! AXUIElement)
+            }
+            return false
+        }
+        if let page, let place = Double(wanted) {
+            let result = AXUIElementSetAttributeValue(
+                page, kAXValueAttribute as CFString, place as CFNumber)
+            print("Scrolled to \(place) (\(result.rawValue)).")
             exit(0)
         }
     case "missing":

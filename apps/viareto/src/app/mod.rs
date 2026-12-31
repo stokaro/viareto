@@ -607,9 +607,9 @@ impl<S: Store> App<S> {
                 self.prepare_picker();
                 self.ask_again();
             }
-            Outcome::NotAllowed(why) => {
+            Outcome::NotAllowed { title, why } => {
                 if let Some((window, _)) = &mut self.options {
-                    window.fail_with(say!("browsers-folder-refused"), why);
+                    window.fail_with(title, why);
                 }
                 self.draw_options();
             }
@@ -1440,6 +1440,10 @@ impl<S: Store> App<S> {
                     chosen,
                     apps,
                 });
+            }
+            options::Wish::AddScript(chosen) => {
+                let apps = self.apps();
+                self.start(Job::AddScript { chosen, apps });
             }
             options::Wish::Mode(wish) => self.mode_used(wish),
             options::Wish::Welcome => self.open_welcome(),

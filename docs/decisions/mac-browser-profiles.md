@@ -1,6 +1,6 @@
 # Decision: browser profiles in the sandboxed Mac application
 
-Status: Chrome, Chromium and Brave are built. Firefox and the other browsers are proposed below. December 31, 2026.
+Status: decided and built on December 31, 2026, for [#447](https://github.com/stokaro/viareto/issues/447) and [#448](https://github.com/stokaro/viareto/issues/448). App Review has not seen it.
 
 ## Question
 
@@ -9,7 +9,7 @@ The Mac App Store takes only applications in the App Sandbox. There the system d
 ## Decision
 
 1. **Chrome, Chromium and Brave get the link in a file that names the profile.** Nothing has to be installed. The user allows Viareto to read the folder of the browser, so that the list has the names and the pictures.
-2. **Firefox needs a script that the user adds.** No other way was found that works while Firefox runs. The script stays optional, and a link without it opens in the browser as before.
+2. **Firefox, Edge and Vivaldi need a script that the user adds.** No other way was found that works while Firefox runs. The script also brings back private windows, new windows and launch arguments. It stays optional, and a link without it opens in the browser as before.
 3. **No separate helper application.** It would need a signed download outside the store.
 
 ## The file
@@ -62,13 +62,24 @@ A running Chrome for Testing asked for the page about 0.1 seconds after the clic
 | The extension of Viareto in each profile | It cannot start a browser or open the first window of a profile. Not tried |
 | The setting of the browser itself | Safari can keep a website in a profile, and Edge has a profile for links from other apps. Neither is a choice for one link |
 
-## The script for Firefox
+## The script
 
-The system runs a script from the folder `~/Library/Application Scripts/com.stokaro.viareto` outside the sandbox. An application can read that folder and not write to it. After the user had confirmed the folder in an open panel, a sandboxed test program could save a script there and make it executable. The script then ran and passed on every argument unchanged, among them one with quotes and `$(id)`. Tried on macOS 15.8.3 and 26.7.3. So the user needs neither the Finder nor a terminal.
+```sh
+#!/bin/sh
+exec /usr/bin/open "$@"
+```
+
+That is all it does, apart from a comment for whoever finds it. The system runs a script from the folder `~/Library/Application Scripts/com.stokaro.viareto` outside the sandbox. An application can read that folder and not write to it. After the user had confirmed the folder in an open panel, a sandboxed test program could save a script there and make it executable. The script then ran and passed on every argument unchanged, among them one with quotes and `$(id)`. Tried on macOS 15.8.3 and 26.7.3. The installed sandbox build then opened links in two profiles of Firefox and in one of Edge on both systems, each once, [with the real browsers](../../xtask/src/check-browser-profiles.sh). Vivaldi was not tried with the script. So the user needs neither the Finder nor a terminal: "Add Script…" on the page Browsers opens the panel in the right folder.
+
+- Viareto runs only its own script. It compares the whole file before each start, and one that was changed counts as missing.
+- Each argument stays one argument. The shell reads none of them, so a link cannot become a command.
+- Viareto waits a minute for the script. After that the browser can have the link, so it does not open a second time.
+- Chrome, Chromium and Brave keep the file for a plain link to a profile, also when the script is there. That way is faster and takes no rights.
+- The user removes the script in the Finder. Viareto cannot delete it, because it can write to that folder only right after the panel.
 
 An earlier trial on macOS 27.3 sent eight links to two running profiles of Firefox 162 this way. Each came once and in the right profile. The median time to the first request was 0.6 seconds, and 0.3 seconds without the script.
 
-What speaks for keeping it optional:
+Why it is optional:
 
 - The script runs with all rights of the user. It gets the whole address of the link.
 - [The review guidelines](https://developer.apple.com/app-store/review/guidelines/) forbid an application to install code that adds functions (2.4.5 and 2.5.2). They do not mention scripts that the user adds. Velja is in the store and has used such a script. That is a precedent and no promise.
