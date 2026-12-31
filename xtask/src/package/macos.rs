@@ -18,8 +18,8 @@ use crate::bundle::{
 use crate::{Result, cargo_command, run};
 
 pub const TARGET: &str = "universal-apple-darwin";
-const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
-const ARCHITECTURES: [&str; 2] = ["arm64", "x86_64"];
+pub(super) const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+pub(super) const ARCHITECTURES: [&str; 2] = ["arm64", "x86_64"];
 
 /// A key for the App Store Connect API, which `notarytool` takes.
 struct Notary {
@@ -185,7 +185,7 @@ fn create(root: &Path, from: &Path, to: &Path) -> Result<()> {
 }
 
 /// The application has code under both licenses of Viareto.
-fn belongs(name: &str) -> bool {
+pub(super) fn belongs(name: &str) -> bool {
     name == "dependencies.md" || name.ends_with(".txt")
 }
 

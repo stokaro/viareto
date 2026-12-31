@@ -80,6 +80,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>@MINIMUM@</string>
 	<key>LSUIElement</key>

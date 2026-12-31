@@ -39,6 +39,7 @@ cargo xtask ci-matrix             # the CI matrix, from release/targets.json
 cargo xtask bundle                # target/bundle/Viareto.app, for development on macOS
 cargo xtask sandbox               # target/sandbox/Viareto.app, to try the macOS App Sandbox
 cargo xtask package               # the packages for users of this system
+cargo xtask store-package         # the package for the Mac App Store
 cargo xtask msix                  # build and check a development MSIX on Windows
 cargo xtask verify-package        # look into them, install, use and remove them
 cargo xtask gui-capture           # pictures of every window, see screenshots/README.md
@@ -265,7 +266,7 @@ This builds for the current Mac. `--target` and `--release` work as for `bundle`
 
 Both the desktop application and its command-line helper use `viareto-system/mac-app-sandbox`. This feature controls which operations the programs offer. The desktop also enables `viareto-platform-macos/mac-app-sandbox` to balance the access supplied by AppKit. The entitlements on the signed bundle enable confinement. Just running the executable from the Cargo build folder does not test the sandbox. The embedded helper inherits the application's sandbox and is for the application to start. For a terminal, build the standalone CLI as usual.
 
-The standard development bundle, the [disk image](#package-for-macos) and the [manual signing check](../.github/workflows/release.yml) use the standard build. The sandboxed build is a development check for [#40](https://github.com/stokaro/viareto/issues/40). It has no store signature, provisioning profile or purchase flow.
+The standard development bundle, the [disk image](#package-for-macos) and the [manual signing check](../.github/workflows/release.yml) use the standard build. The sandboxed build is a development check for [#40](https://github.com/stokaro/viareto/issues/40). It has no store signature, provisioning profile or purchase flow. The [package for the store](#package-for-the-mac-app-store) has the same application for both architectures.
 
 - Web links still go through the rules. Browsers can open ordinary links, including in the background where supported. This build passes no arguments itself. It opens profiles of [Chrome, Chromium and Brave](decisions/mac-browser-profiles.md) with a file. Other profiles, private and new windows, app windows and extra arguments need [the script](decisions/mac-browser-profiles.md#the-script) from the page Browsers. A saved rule with a missing profile, or with one of another browser, reports the problem and uses the browser without the profile. A Chromium web app that needs a browser switch fails before sending the link, so the router can use its fallback.
 - This build does not use another application's menus or read its window titles. It does not look through Slack's files for workspaces. It cannot run shortcuts as destinations. An [existing rule](../screenshots/sandbox) keeps the action and shows the reason. The Safari and share extensions are included.
@@ -324,6 +325,36 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 ```
+
+## Package for the Mac App Store
+
+`cargo xtask store-package` builds the [sandboxed application](#try-the-macos-sandbox) for Apple silicon and Intel and puts it into an installer package, `target/package/mac-app-store/Viareto-VERSION-BUILD-unsigned.pkg` with its SHA-256. It needs Xcode and both Rust targets. It uploads nothing and registers nothing. CI makes the unsigned package for each pull request.
+
+[The check](../xtask/src/verify-store.sh) unpacks the finished package. It looks at the architectures, the identifiers, the entitlements, the oldest macOS, the version and build of the application and its extensions, the icon, the licenses and the rights of the files. It refuses a file with the attribute `com.apple.quarantine`, because App Store Connect does too.
+
+| Variable | Value |
+| --- | --- |
+| `VIARETO_STORE_IDENTITY` | The name of the certificate "Apple Distribution" in the keychain |
+| `VIARETO_STORE_INSTALLER` | The name of the certificate "3rd Party Mac Developer Installer". `security find-identity -v` lists both |
+| `VIARETO_STORE_PROFILES` | A folder with `com.stokaro.viareto.provisionprofile` and the same for `.safari` and `.share` |
+| `VIARETO_BUILD_NUMBER` | One to three numbers with points between them. Without it, the number of commits. Two uploads of one version need different ones |
+
+The end of the name says what is missing for an upload: `-unsigned` without the certificates, `-without-profiles` without the profiles. [A Mac application without restricted entitlements needs no profile](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles), but TestFlight takes no build without one. With the profiles the application and both extensions get their identifiers in the signature. A signed package needs a clean working copy, so that `BUILD-INFO.json` names its commit.
+
+Keep a signed package to yourself. A build with the signature of the store does not start from the Finder. Try it with TestFlight.
+
+### Before the first upload
+
+Only the owner of the developer account can do this, and the first two steps cannot be taken back completely:
+
+1. Choose the account that sells Viareto. Its certificates sign the package, and the store shows its name.
+2. In the developer portal, register `com.stokaro.viareto`, `com.stokaro.viareto.safari` and `com.stokaro.viareto.share` for macOS. In App Store Connect, make the record of the application with the name and the first identifier.
+3. Make a distribution profile for the Mac App Store for each of the three and download them into one folder under the names above.
+4. Run `cargo xtask store-package` with the four variables and upload the package with Transporter.
+5. Answer the question about encryption. Viareto makes HTTPS requests with the TLS of macOS and has no encryption of its own. [Apple says that this is typically exempt](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations). `ITSAppUsesNonExemptEncryption` is not in the property list, because this is a statement of the seller.
+6. Install the build from TestFlight and go through the open points of [#40](https://github.com/stokaro/viareto/issues/40).
+
+The submission also needs [the purchase](https://github.com/stokaro/viareto/issues/47), the price and the terms from [#3](https://github.com/stokaro/viareto/issues/3), the texts and pictures for the store and the answers about privacy.
 
 ### Browser access after a Mac build change
 
