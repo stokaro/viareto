@@ -9,10 +9,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
     Answer, App, Aside, AtLogin, Automations, Availability, Calendar, Catalog, Clipboard, Clock,
-    Copies, DataAccess, DefaultBrowser, Files, Folders, Guesses, HeldKeys, Launcher, Machine,
-    Network, NetworkError, NextStep, NotOpened, PageHosts, PickerPlace, Place, PortError, Ports,
-    Reach, Record, Registered, Registration, ScriptEngine, ScriptError, ScriptInput, ScriptOutput,
-    Session, SourceApps, Stamp, Startup, Store, Surroundings, TitleAccess, Trials, WindowTitles,
+    Copies, DataAccess, DefaultBrowser, Files, Folders, Guesses, HeldKeys, LaunchScript, Launcher,
+    Machine, Network, NetworkError, NextStep, NotOpened, PageHosts, PickerPlace, Place, PortError,
+    Ports, Reach, Record, Registered, Registration, ScriptEngine, ScriptError, ScriptInput,
+    ScriptOutput, Session, SourceApps, Stamp, Startup, Store, Surroundings, TitleAccess, Trials,
+    WindowTitles,
 };
 use crate::automation::Context;
 use crate::import::Setup;
@@ -129,6 +130,8 @@ pub struct FakeSystem {
     pub shortcuts: RefCell<Availability<Vec<String>>>,
     /// The last permission page opened in the system's settings.
     pub permissions: Cell<Option<DataAccess>>,
+    /// The script of a sandboxed edition.
+    pub launch_script: RefCell<LaunchScript>,
     /// The profiles in the folder of a browser that the user has to choose.
     pub behind_folder: RefCell<Vec<Profile>>,
     /// What Safari has in its menu, and whether the system lets Viareto look.
@@ -202,6 +205,7 @@ impl Default for FakeSystem {
             no_automations: Cell::default(),
             shortcuts: RefCell::new(Availability::unavailable("a program is typed")),
             permissions: Cell::default(),
+            launch_script: RefCell::default(),
             behind_folder: RefCell::default(),
             menu: RefCell::default(),
             no_menu: Cell::default(),
@@ -329,6 +333,33 @@ impl Catalog for FakeSystem {
         }) {
             browser.profiles_unknown = None;
             browser.profiles.clone_from(&self.behind_folder.borrow());
+        }
+        Ok(())
+    }
+
+    fn launch_script(&self) -> LaunchScript {
+        self.launch_script.borrow().clone()
+    }
+
+    fn add_launch_script(&self, chosen: &Path) -> Result<(), PortError> {
+        let mut script = self.launch_script.borrow_mut();
+        match &*script {
+            LaunchScript::Missing(folder) | LaunchScript::Changed(folder) if folder == chosen => {}
+            _ => return Err(PortError::new("another folder")),
+        }
+        *script = LaunchScript::Ready(chosen.to_owned());
+        for browser in self.browsers.borrow_mut().iter_mut() {
+            browser.capabilities.arguments = true;
+            browser.capabilities.profiles = true;
+        }
+        Ok(())
+    }
+
+    fn show_launch_script(&self) -> Result<(), PortError> {
+        // The user deletes it there.
+        let mut script = self.launch_script.borrow_mut();
+        if let LaunchScript::Ready(folder) | LaunchScript::Changed(folder) = &*script {
+            *script = LaunchScript::Missing(folder.clone());
         }
         Ok(())
     }

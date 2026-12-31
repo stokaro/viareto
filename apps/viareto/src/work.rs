@@ -16,8 +16,8 @@ use viareto_core::link::Link;
 use viareto_core::modes::{InForce, Mode};
 use viareto_core::ports::{
     App, AtLogin, Availability, Clipboard, DataAccess, DefaultBrowser, Files, Folders, Guesses,
-    HeldKeys, NextStep, PageHosts, Place, Ports, Registration, SourceApps, Startup, Store,
-    Surroundings, TitleAccess, Trials, Zone,
+    HeldKeys, LaunchScript, NextStep, PageHosts, Place, Ports, Registration, SourceApps, Startup,
+    Store, Surroundings, TitleAccess, Trials, Zone,
 };
 use viareto_core::report;
 use viareto_core::request::{Channel, Force, Keys, Request, Source, SourceApp};
@@ -274,6 +274,12 @@ pub enum Job {
         chosen: SelectedPath,
         apps: Vec<AppId>,
     },
+    /// The user has confirmed the folder for the script that starts browsers.
+    AddScript {
+        chosen: SelectedPath,
+        apps: Vec<AppId>,
+    },
+    ShowScript,
     /// Asks the system to make Viareto the default browser.
     Register,
     /// Takes Viareto out of the system's list of browsers. These get the
@@ -345,7 +351,10 @@ impl Job {
 pub enum Outcome {
     Seen(Seen),
     /// Why the folder that the user has chosen does not help.
-    NotAllowed(String),
+    NotAllowed {
+        title: String,
+        why: String,
+    },
     Access(Access),
     Routed(Routed),
     /// The app that opens links now.
@@ -465,6 +474,8 @@ pub struct Seen {
     pub windows_share: bool,
     /// The files of other link routers, which nobody has read.
     pub setups: Vec<Setup>,
+    /// The script that a sandboxed edition starts browsers with.
+    pub launch_script: LaunchScript,
     pub problem: Option<String>,
 }
 
@@ -663,8 +674,24 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             apps,
         } => match desk.ports.catalog.allow_folder(&wanted, &chosen) {
             Ok(()) => Outcome::Seen(look(apps, desk)),
-            Err(error) => Outcome::NotAllowed(error.to_string()),
+            Err(error) => Outcome::NotAllowed {
+                title: say!("browsers-folder-refused"),
+                why: error.to_string(),
+            },
         },
+        Job::AddScript { chosen, apps } => match desk.ports.catalog.add_launch_script(&chosen) {
+            Ok(()) => Outcome::Seen(look(apps, desk)),
+            Err(error) => Outcome::NotAllowed {
+                title: say!("launch-script-not-added"),
+                why: error.to_string(),
+            },
+        },
+        Job::ShowScript => Outcome::Done(
+            desk.ports
+                .catalog
+                .show_launch_script()
+                .map_err(|error| say!("did-not-work", error = error.to_string())),
+        ),
         Job::Register => Outcome::Registered(
             desk.registration
                 .request()
@@ -835,6 +862,7 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
             Availability::Available(_)
         ),
         setups: desk.files.setups(),
+        launch_script: desk.ports.catalog.launch_script(),
         problem,
     }
 }

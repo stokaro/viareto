@@ -52,6 +52,11 @@ mac-folder-denied = У Viareto нет доступа к этой папке. П�
 # The user has chosen another folder than the one of the browser.
 mac-other-folder = Профили находятся в другой папке: { $folder }. Откройте панель ещё раз и выберите её.
 
+# The user has chosen another folder than the one for scripts.
+mac-script-folder = Скрипты для Viareto хранятся в другой папке: { $folder }. Откройте панель ещё раз и подтвердите её.
+# $error comes from the system.
+mac-script-failed = скрипт для браузеров завершился с ошибкой: { $error }
+
 ## Default browser
 
 mac-default-ask = macOS принимает запрос только от самого приложения. Используйте его меню

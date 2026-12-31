@@ -194,6 +194,22 @@ browsers-folder-title = Разрешите Viareto читать профили {
 browsers-folder-accept = Разрешить
 # The title of an alert. Its text says why, such as after another folder.
 browsers-folder-refused = Не удалось прочитать профили
+# The label of the texts about the script, in the edition of the Mac App Store.
+launch-script = Скрипт для браузеров
+# $browsers: the names, such as Firefox and Microsoft Edge, with commas between.
+launch-script-missing = macOS не позволяет этой версии запускать браузер с выбранным профилем, в приватном окне или с параметрами запуска. Это может делать за Viareto небольшой скрипт. Он получает адрес каждой такой ссылки и передаёт его браузеру. Профили, для которых он нужен: { $browsers }.
+launch-script-changed = Скрипт для запуска браузеров изменён. Viareto его не использует.
+launch-script-ready = Когда это нужно для ссылки, Viareto запускает браузер с помощью своего скрипта. Чтобы отключить это, удалите скрипт в Finder.
+launch-script-add = Добавить скрипт…
+launch-script-replace = Заменить скрипт…
+# A button. It shows the file. The words of macOS.
+launch-script-show = Показать в Finder
+# The text in the panel, which shows the folder already. The button below it is
+# “Save Script”.
+launch-script-folder = Разрешите Viareto сохранить скрипт в этой папке. Выделять ничего не нужно.
+launch-script-save = Сохранить скрипт
+# The title of an alert. Its text says why.
+launch-script-not-added = Не удалось добавить скрипт
 # The label of the texts that follow. $name: Safari.
 browser-menu = Профили и приватные окна { $name }
 # Containers are tabs of Firefox with cookies of their own. The option is one

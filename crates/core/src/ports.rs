@@ -89,6 +89,21 @@ pub enum DataAccess {
     SlackWorkspaces,
 }
 
+/// The script with which a sandboxed edition starts a browser with arguments,
+/// and its folder.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum LaunchScript {
+    /// This edition starts browsers itself.
+    #[default]
+    NotNeeded,
+    /// The user can let Viareto save it there.
+    Missing(PathBuf),
+    /// There is one with this name that Viareto has not written so. It does not
+    /// run that.
+    Changed(PathBuf),
+    Ready(PathBuf),
+}
+
 /// The installed browsers and apps.
 pub trait Catalog {
     /// Every browser on the machine, without Viareto and other link routers,
@@ -123,6 +138,22 @@ pub trait Catalog {
     /// browser's data. Only an edition in a sandbox needs that, see
     /// [`ProfilesUnknown::NotChosen`](crate::target::ProfilesUnknown).
     fn allow_folder(&self, _wanted: &Path, _chosen: &Path) -> Result<(), PortError> {
+        Err(PortError::new(word!("port-no-folder")))
+    }
+
+    /// The script that starts browsers with arguments, where one is needed.
+    fn launch_script(&self) -> LaunchScript {
+        LaunchScript::NotNeeded
+    }
+
+    /// Saves the script in the folder that the user has confirmed in a panel of
+    /// the system.
+    fn add_launch_script(&self, _chosen: &Path) -> Result<(), PortError> {
+        Err(PortError::new(word!("port-no-folder")))
+    }
+
+    /// Shows the script where the user can delete it.
+    fn show_launch_script(&self) -> Result<(), PortError> {
         Err(PortError::new(word!("port-no-folder")))
     }
 

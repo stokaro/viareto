@@ -14,7 +14,7 @@ use viareto_core::feature::Platform;
 use viareto_core::import::Tool;
 use viareto_core::links::expand::ShortHost;
 use viareto_core::managed::Permission;
-use viareto_core::ports::{App, AtLogin, DataAccess, TitleAccess};
+use viareto_core::ports::{App, AtLogin, DataAccess, LaunchScript, TitleAccess};
 use viareto_core::request::Key as HeldKey;
 use viareto_core::rules::file::Import;
 use viareto_core::rules::{Rule, duplicate, fresh_id, move_before};
@@ -82,6 +82,10 @@ const OPEN_PERMISSIONS: &str = "open-permissions";
 const ALLOW_FOLDER: &str = "allow-folder";
 /// The panel for the folder of a browser.
 const PROFILES_FOLDER: &str = "profiles-folder";
+const ADD_SCRIPT: &str = "add-script";
+const SHOW_SCRIPT: &str = "show-script";
+/// The panel for the folder of the script.
+const SCRIPT_FOLDER: &str = "script-folder";
 const ADD_HOST: &str = "add-host";
 /// In the menu of a browser.
 const LAUNCH: &str = "arguments";
@@ -378,6 +382,8 @@ pub enum Wish {
         wanted: PathBuf,
         chosen: SelectedPath,
     },
+    /// Saves the script that starts browsers with arguments.
+    AddScript(SelectedPath),
     /// Shows the window of the first start.
     Welcome,
     /// Opens the editor for the rule with this identity, or for a new one.
@@ -440,6 +446,8 @@ enum Open {
         names: String,
         folder: PathBuf,
     },
+    /// The panel for the script that starts browsers.
+    ChooseScript(PathBuf),
     /// It has settings already.
     Folder(folder::Chosen),
     ImportFile,
@@ -1166,6 +1174,10 @@ impl Window {
                         chosen,
                     });
                 }
+                if let Some(Open::ChooseScript(_)) = open {
+                    let chosen = files.first().cloned();
+                    return chosen.map_or(Wish::Nothing, Wish::AddScript);
+                }
                 if let Some(Open::AppFor(service)) = open
                     && let Some(file) = files.first()
                 {
@@ -1256,6 +1268,7 @@ impl Window {
                 return Wish::Job(Job::OpenPermissions(DataAccess::BrowserProfiles));
             }
             USE_MENUS => return Wish::UseMenus,
+            SHOW_SCRIPT => return Wish::Job(Job::ShowScript),
             WELCOME => return Wish::Welcome,
             CHECK_AGAIN => {
                 self.diagnostics.wait();
@@ -1332,6 +1345,13 @@ impl Window {
     /// Opens the panel for the folder of a browser. `false` for the key of
     /// anything else.
     fn folder_pressed(&mut self, key: &Key, seen: &Seen) -> bool {
+        if key.as_str() == ADD_SCRIPT
+            && let LaunchScript::Missing(folder) | LaunchScript::Changed(folder) =
+                &seen.launch_script
+        {
+            self.open = Some(Open::ChooseScript(folder.clone()));
+            return true;
+        }
         let folders = choice::folders_to_choose(&seen.browsers);
         let mut folders = folders.into_iter().enumerate();
         let Some((_, (names, folder))) = folders.find(|(at, _)| allow_folder(*at) == *key) else {
@@ -1789,6 +1809,15 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
             },
             kinds: Vec::new(),
         }),
+        Open::ChooseScript(folder) => Dialog::File(FileDialog {
+            key: SCRIPT_FOLDER.into(),
+            title: say!("launch-script-folder"),
+            accept: say!("launch-script-save"),
+            purpose: FileUse::Folder {
+                start: Some(folder.clone()),
+            },
+            kinds: Vec::new(),
+        }),
         Open::Folder(chosen) => chosen.alert(settings.rules.len(), cancel()),
         Open::ImportFile => Dialog::File(rules::import_panel()),
         Open::ExportFile => Dialog::File(rules::export_panel()),
@@ -1875,7 +1904,7 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
             browser.profiles_unknown,
             Some(ProfilesUnknown::NotPermitted | ProfilesUnknown::NotChosen)
         );
-        browser.is_browser && !has_row
+        browser.is_browser && !has_row && !choice::needs_script(browser, platform)
     }) {
         if let Some(row) = menu(browser, seen) {
             safari.get_or_insert(row);
@@ -1915,6 +1944,7 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
             super::shell::note(Tone::Warning, text, buttons),
         ));
     }
+    rows.extend(launch_script(seen, platform));
     rows.extend(safari);
     let text = choice::profile_notes(others.into_iter());
     if !text.is_empty() {
@@ -1926,6 +1956,39 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
         ));
     }
     rows
+}
+
+/// Says what a sandboxed edition can do with a script that the user adds, and
+/// what that script gets.
+fn launch_script(seen: &Seen, platform: Platform) -> Option<Row> {
+    let add = |label| Button::new(ADD_SCRIPT, label);
+    let show = || Button::new(SHOW_SCRIPT, say!("launch-script-show"));
+    let (tone, text, buttons) = match &seen.launch_script {
+        LaunchScript::NotNeeded => return None,
+        LaunchScript::Missing(_) => {
+            let browsers = seen.browsers.iter();
+            let names: Vec<&str> = browsers
+                .filter(|browser| choice::needs_script(browser, platform))
+                .map(|browser| browser.name.as_str())
+                .collect();
+            if names.is_empty() {
+                return None;
+            }
+            let text = say!(
+                "launch-script-missing",
+                browsers = names.join(&say!("list-comma"))
+            );
+            (Tone::Info, text, vec![add(say!("launch-script-add"))])
+        }
+        LaunchScript::Changed(_) => (
+            Tone::Warning,
+            say!("launch-script-changed"),
+            vec![add(say!("launch-script-replace")), show()],
+        ),
+        LaunchScript::Ready(_) => (Tone::Success, say!("launch-script-ready"), vec![show()]),
+    };
+    let control = super::shell::note(tone, text, buttons);
+    Some(Row::new("launch-script", say!("launch-script"), control))
 }
 
 /// Says how the profiles of a browser get into the list that has them only in

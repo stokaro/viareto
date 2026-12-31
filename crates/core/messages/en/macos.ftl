@@ -52,6 +52,11 @@ mac-folder-denied = Viareto cannot access this folder. Check that it is availabl
 # The user has chosen another folder than the one of the browser.
 mac-other-folder = The profiles are in another folder: { $folder }. Open the panel again and choose that one.
 
+# The user has chosen another folder than the one for scripts.
+mac-script-folder = Scripts for Viareto go into another folder: { $folder }. Open the panel again and confirm that one.
+# $error comes from the system.
+mac-script-failed = the script for browsers has failed: { $error }
+
 ## Default browser
 
 mac-default-ask = macOS asks for this only in the name of the application: use its menu

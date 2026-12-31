@@ -194,6 +194,22 @@ browsers-folder-title = Allow Viareto to read the profiles of { $browsers } in t
 browsers-folder-accept = Allow
 # The title of an alert. Its text says why, such as after another folder.
 browsers-folder-refused = Viareto can’t read the profiles
+# The label of the texts about the script, in the edition of the Mac App Store.
+launch-script = Script for browsers
+# $browsers: the names, such as Firefox and Microsoft Edge, with commas between.
+launch-script-missing = macOS does not let this edition start a browser with a profile, in a private window or with launch arguments. A small script can do that for Viareto. It gets the address of each of these links and passes it to the browser. Profiles that need it: { $browsers }.
+launch-script-changed = The script that starts browsers was changed. Viareto does not use it.
+launch-script-ready = Viareto starts browsers with its script when a link needs that. Delete the script in the Finder to stop it.
+launch-script-add = Add Script…
+launch-script-replace = Replace Script…
+# A button. It shows the file. The words of macOS.
+launch-script-show = Show in Finder
+# The text in the panel, which shows the folder already. The button below it is
+# “Save Script”.
+launch-script-folder = Allow Viareto to save its script in this folder. You do not have to select anything.
+launch-script-save = Save Script
+# The title of an alert. Its text says why.
+launch-script-not-added = Viareto can’t add the script
 # The label of the texts that follow. $name: Safari.
 browser-menu = { $name } profiles and private windows
 # Containers are tabs of Firefox with cookies of their own. The option is one

@@ -269,6 +269,16 @@ pub fn folders_to_choose(browsers: &[Browser]) -> Vec<(String, &Path)> {
     folders
 }
 
+/// The browsers whose profiles this edition can use only with the script of the
+/// user, see [`LaunchScript`](crate::ports::LaunchScript).
+pub fn needs_script(browser: &Browser, platform: Platform) -> bool {
+    let known = browsers::known(&browser.id, &browser.path, platform);
+    browser.is_browser
+        && !browser.capabilities.profiles
+        && !browser.capabilities.arguments
+        && browsers::capabilities(known, platform).profiles
+}
+
 /// One line per reason, in order of first appearance in the list.
 pub fn profile_notes<'a>(browsers: impl Iterator<Item = &'a Browser>) -> String {
     let mut groups: Vec<(ProfileProblem, Vec<&str>)> = Vec::new();
