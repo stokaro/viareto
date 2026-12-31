@@ -5,6 +5,7 @@ mod capture;
 mod container;
 mod extension;
 mod layers;
+mod listing;
 mod notices;
 mod package;
 mod policies;
@@ -62,6 +63,9 @@ Usage: cargo xtask <command> [options]
   winget       Fill the files for winget from the installers in target/package
   store-package
                Make the package for the Mac App Store in target/package/mac-app-store
+  listing      Check the texts and pictures for the page of the Mac App Store
+  listing-pictures
+               Take these pictures again (macOS only, with a desktop that is not locked)
   extension    Make the store packages of the browser extension in target/extension
   windows-runtime
                Bring the WinUI files for the Windows shell to target/windows-runtime
@@ -134,6 +138,8 @@ fn execute() -> Result<()> {
         "store-app" => bundle::bundle(&root, &options, bundle::Edition::Store),
         "package" => package::package(&root, &options),
         "store-package" => package::store(&root),
+        "listing" => listing::check(&root),
+        "listing-pictures" => listing::pictures(&root),
         "msix" => package::msix(&root, &options),
         "verify-package" => package::verify(&root, &options),
         "gui-capture" => capture::capture(&root),
@@ -184,6 +190,7 @@ fn check(root: &Path, options: &Options) -> Result<()> {
     policies::policies(root, false)?;
     skills::skills(root, false)?;
     texts::check(root)?;
+    listing::check(root)?;
     notices::check(root)?;
     // Without the features the shells are as the user gets them, and what only
     // the tests need is not there.

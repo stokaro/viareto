@@ -54,6 +54,7 @@ After a change of a skill run `cargo xtask skills-sync`, which writes the entry 
 | The import from another link router | [docs/import.md](docs/import.md) |
 | A command of the `viareto:` scheme | [docs/url-scheme.md](docs/url-scheme.md) |
 | The browser extension, its permissions or the text for a store | [docs/browser-extension.md](docs/browser-extension.md) |
+| What the Mac App Store edition can do, what is free, or a label that App Review looks for | [release/mac-app-store](release/mac-app-store/README.md), then `cargo xtask listing` |
 | What a script gets, and its limits | [docs/scripts.md](docs/scripts.md) and the cases in `crates/script/tests` |
 | What an automation gets, and when it has failed | [docs/automation.md](docs/automation.md); raise `SCHEMA_VERSION` in `crates/core/src/automation.rs` when a field changes its meaning |
 | The settings file, its fields or its locations | [docs/settings.md](docs/settings.md); raise `SCHEMA_VERSION` when a field changes its meaning |

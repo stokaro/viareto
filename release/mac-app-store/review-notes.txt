@@ -1,0 +1,33 @@
+WHAT IT DOES
+Viareto is a default browser that shows no pages. It passes each link to a browser, a browser profile or an app that the user has chosen. It lives in the menu bar and has no Dock icon. No account is needed.
+
+HOW TO TRY IT
+1. Start Viareto. The welcome window opens. Press "Make Default..." and confirm the question of macOS.
+2. Click a web link in Mail, Notes or Messages. It opens in the primary browser.
+3. In the menu of the menu bar item, choose "Ask Every Time" instead of a browser. Click a link again. The picker shows the installed browsers.
+4. To give the links back, use Settings > Advanced > "Give the Links Back...", or choose another default browser in System Settings.
+
+IN-APP PURCHASES
+Settings > General, at the top.
+- "14-day Trial" (free, non-consumable) starts all features for 14 days. The row says before the start how long it is, what stops afterward and what the full version costs.
+- "Full Version" (non-consumable) turns on custom rules and more than two browsers or profiles.
+- "Restore Purchase" is beside it.
+Without a purchase Viareto stays useful: it opens every link and offers two browsers or profiles.
+
+FOLDERS OF BROWSERS
+The names of browser profiles are in the data folder of a browser, for example ~/Library/Application Support/Google/Chrome. Settings > Browsers has the button "Allow Google Chrome...". It opens the panel of macOS in that folder, and the user confirms it there. Viareto keeps a read-only security-scoped bookmark. It reads the names and pictures of the profiles and nothing else. It works without this permission.
+
+THE OPTIONAL SCRIPT
+Firefox and Edge take a profile only as a launch argument, and a sandboxed app cannot pass one. Settings > Browsers offers "Add Script...". The user confirms the folder ~/Library/Application Scripts/com.stokaro.viareto in a save panel, and Viareto writes one file there. It is a shell script with a single command, exec /usr/bin/open "$@". Viareto runs it with NSUserUnixTask, only to start a browser that the user has chosen. The app contains the text of the script and downloads nothing. All other features work without it.
+
+SCRIPTS OF THE USER
+A rule can change an address with a few lines of JavaScript that the user writes. They run in an engine inside the app without files, network or system access, and with a time limit.
+
+NETWORK
+Viareto asks a link shortener where a short link leads. The user can turn this off in Settings > Links. There is no server of ours, no analytics and no advertising.
+
+TEMPORARY EXCEPTION
+None in the app. The extensions for Safari and for the share menu have the App Sandbox and no other right.
+
+SOURCE CODE
+https://github.com/stokaro/viareto

@@ -2071,6 +2071,18 @@ mod mac {
         }
     }
 
+    /// The windows for the page in the Mac App Store.
+    fn listing(bench: &Bench, tag: &str, folder: &Path) {
+        std::fs::create_dir_all(folder).expect("a folder for the pictures");
+        for (name, frame) in super::app::tests::listing::frames(tag) {
+            MacShell.show(&frame);
+            bench.probe.wait(Duration::from_millis(100));
+            shoot(bench, frame.surface, folder, name);
+            MacShell.hide(frame.surface);
+        }
+        println!("scale {}", bench.probe.scale());
+    }
+
     /// The rules of the pictures.
     fn rules() -> Vec<Rule> {
         let rule = |name: &str, matchers: Vec<Matcher>, target: Target| {
@@ -2215,6 +2227,11 @@ mod mac {
         }
         if arguments.first().is_some_and(|word| word == "pictures") {
             return pictures(&mut bench, Path::new(arguments.get(1).expect("a folder")));
+        }
+        if let [word, tag, folder] = arguments.as_slice()
+            && word == "listing"
+        {
+            return listing(&bench, tag, Path::new(folder));
         }
         if arguments.first().is_some_and(|word| word == "menu") {
             return try_the_menu(&mut bench, arguments.get(1).map(Path::new));

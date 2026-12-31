@@ -357,7 +357,7 @@ Only the owner of the developer account can do this, and the first two steps can
 6. Answer the question about encryption. Viareto makes HTTPS requests with the TLS of macOS and has no encryption of its own. [Apple says that this is typically exempt](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations). `ITSAppUsesNonExemptEncryption` is not in the property list, because this is a statement of the seller.
 7. Install the build from TestFlight, go through the open points of [#40](https://github.com/stokaro/viareto/issues/40), start the trial and buy the full version. TestFlight takes no money for it.
 
-The submission also needs the price and the terms from [#3](https://github.com/stokaro/viareto/issues/3), the texts and pictures for the store and the answers about privacy.
+[release/mac-app-store](../release/mac-app-store/README.md) has the texts, the pictures and the answers for the forms, in English and Russian. `cargo xtask listing` checks them against the limits of Apple, and `cargo xtask listing-pictures` takes the pictures again. The submission also needs the price and the terms from [#3](https://github.com/stokaro/viareto/issues/3).
 
 ### Browser access after a Mac build change
 
