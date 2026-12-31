@@ -455,6 +455,9 @@ fn reason<T>(answer: Availability<T>) -> Option<String> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
     pub edition: Edition,
+    /// The offer of the store that sells this edition.
+    #[cfg(any(test, sells))]
+    pub shop: Box<crate::shop::Shop>,
     pub browsers: Vec<viareto_core::target::Browser>,
     /// The apps that were looked for, with what was found.
     pub apps: Vec<(AppId, Option<App>)>,
@@ -848,6 +851,8 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         });
     Seen {
         edition: Edition::Full,
+        #[cfg(any(test, sells))]
+        shop: Box::default(),
         browsers,
         apps: apps.collect(),
         services: services.collect(),

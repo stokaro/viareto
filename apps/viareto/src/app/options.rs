@@ -40,7 +40,7 @@ use super::shortcuts::{self, Shortcuts};
 use super::{folder, launch, managed, place, several};
 use crate::work::{Job, Seen};
 
-#[cfg(test)]
+#[cfg(any(test, sells))]
 mod store;
 
 pub const GENERAL: &str = "general";
@@ -356,8 +356,8 @@ pub type Edit = Box<dyn FnOnce(&mut Settings)>;
 
 /// What the user wants beyond the window itself.
 pub enum Wish {
-    #[cfg(test)]
-    StartTrial,
+    #[cfg(any(test, sells))]
+    Store(crate::shop::Wish),
     Nothing,
     Change(Edit),
     BecomeDefault,
@@ -667,11 +667,9 @@ impl Window {
                         RULES if seen.edition.limited() => (
                             say!("page-rules"),
                             Symbol::Rule,
-                            vec![Section::new(vec![note(
+                            vec![Section::new(vec![free_mode(
                                 "license",
-                                say!("store-free"),
-                                Tone::Plain,
-                                &say!("store-rules-help"),
+                                say!("store-rules-help"),
                             )])],
                         ),
                         RULES => (
@@ -700,11 +698,9 @@ impl Window {
                             advanced(settings, desktop),
                         ),
                     };
-                    #[cfg(test)]
-                    if page == GENERAL
-                        && let Some(row) = store::trial(seen, moment)
-                    {
-                        sections.insert(0, Section::new(vec![row]));
+                    #[cfg(any(test, sells))]
+                    if page == GENERAL {
+                        store::add(&mut sections, seen, platform, moment);
                     }
                     managed::lock(&mut sections, settings);
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
@@ -788,12 +784,7 @@ impl Window {
                 say!("store-choices-help")
             };
             let text = [current, change].join(" ");
-            rows.push(note(
-                "store-choices",
-                say!("store-free"),
-                Tone::Plain,
-                text.trim(),
-            ));
+            rows.push(free_mode("store-choices", text.trim().to_owned()));
         }
         let list = ordered;
         let mut sections = vec![Section::new(rows)];
@@ -1038,6 +1029,15 @@ impl Window {
         if let Some(wish) = self.in_several(key, change, settings, seen) {
             return wish;
         }
+        #[cfg(any(test, sells))]
+        if matches!(change, Change::Pressed(_)) {
+            if store::shows_offer(key) {
+                return self.turn_to(GENERAL);
+            }
+            if let Some(wish) = store::pressed(key.as_str()) {
+                return Wish::Store(wish);
+            }
+        }
         match modes::used(key, change, &self.selected(modes::LIST), settings) {
             Some(modes::Used::Edit(draft)) => {
                 self.open = Some(Open::Mode(draft));
@@ -1052,8 +1052,6 @@ impl Window {
             None => {}
         }
         match change {
-            #[cfg(test)]
-            Change::Pressed(_) if key.as_str() == "start-trial" => Wish::StartTrial,
             Change::Pressed(_) if key.as_str() == FORGET_MISSING => {
                 let browsers = seen.browsers.clone();
                 self::change(move |settings| choice::forget_missing(settings, &browsers))
@@ -2036,6 +2034,17 @@ fn closed_containers(seen: &Seen, settings: &Settings) -> Option<Row> {
     let closed = browsers.find(|browser| browser.closed_containers && settings.links.extension)?;
     let text = say!("containers-text", browser = &closed.name);
     Some(note("containers", say!("containers"), Tone::Plain, &text))
+}
+
+/// Says what the free mode of a store edition leaves out, and leads to the
+/// offer.
+fn free_mode(key: &str, text: String) -> Row {
+    #[cfg(any(test, sells))]
+    let buttons = vec![store::show_offer(key)];
+    #[cfg(not(any(test, sells)))]
+    let buttons = Vec::new();
+    let text = super::shell::note(Tone::Plain, text, buttons);
+    Row::new(key, say!("store-free"), text)
 }
 
 fn note(key: &str, label: String, tone: Tone, text: &str) -> Row {

@@ -27,6 +27,15 @@ for program in "$inside"/MacOS/{viareto,viareto-cli} \
     found=$(/usr/bin/lipo -archs "$program" | tr ' ' '\n' | sort | paste -sd ' ' -)
     [[ $found == "arm64 x86_64" ]] || fail "$program has $found"
 done
+# Without the adapter nobody could buy anything, and without the free mode nobody
+# would have to. `bundle.rs` turns on both together.
+for architecture in arm64 x86_64; do
+    /usr/bin/lipo "$inside/MacOS/viareto" -thin "$architecture" -output "$work/program"
+    /usr/bin/otool -L "$work/program" | grep -q /StoreKit.framework/ || fail "No StoreKit in the $architecture part"
+    for product in full trial; do
+        grep -aq "com.stokaro.viareto.$product" "$work/program" || fail "The $architecture part has no product $product"
+    done
+done
 version=$(plutil -extract CFBundleShortVersionString raw "$inside/Info.plist")
 for bundle in "$app" "$inside"/PlugIns/*.appex; do
     info=$bundle/Contents/Info.plist
@@ -52,6 +61,9 @@ unreadable=$(find "$app" ! -perm -444)
 /usr/bin/iconutil -c iconset "$inside/Resources/Viareto.icns" -o "$work/icon.iconset"
 [[ $(sips -g pixelWidth "$work/icon.iconset/icon_512x512@2x.png" | awk '/pixelWidth/ {print $2}') == 1024 ]] \
     || fail "The icon has no picture of 1024 pixels"
+
+[[ $(plutil -extract NSPrivacyCollectedDataTypes raw "$inside/Resources/PrivacyInfo.xcprivacy") == 0 ]] \
+    || fail "The privacy manifest does not say that nothing is collected"
 
 about=$inside/Resources/About
 for file in LICENSE NOTICE THIRD_PARTY_NOTICES.md BUILD-INFO.json licenses/dependencies.md licenses/PolyForm-Strict-1.0.0.txt; do

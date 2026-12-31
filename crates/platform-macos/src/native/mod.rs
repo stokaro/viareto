@@ -16,6 +16,9 @@
 //!   event handler of ours, because each of them can call back.
 //! - The extension for the share menu is a program of its own without the
 //!   rules above. [`share`] has its own.
+//! - The adapter for the App Store is a class in Swift that is there only in
+//!   the build for the store. [`store`] looks for it by its name and calls it
+//!   with the signatures of `store/Store.swift`, on the main thread.
 //! - The functions of HIToolbox that AppKit has no words for are declared in
 //!   [`hot_keys`] and [`keyboard`], as the headers have them. They run on the
 //!   main thread only.
@@ -41,6 +44,8 @@ pub mod probe;
 mod recorder;
 mod selection;
 pub mod share;
+#[cfg(feature = "mac-app-store")]
+pub mod store;
 mod table;
 mod terminal;
 mod waiting;

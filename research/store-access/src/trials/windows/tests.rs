@@ -119,7 +119,7 @@ fn ownership_must_match_one_specific_add_on_and_sku() {
         change(&mut r);
         let app = restore(Ok(Some(r)), start());
         app.expect_access(false);
-        assert_eq!(app.edition().trial(), Trial::Unknown);
+        assert_eq!(app.edition().trial(), Trial::Unused);
     }
     restore(Ok(None), start()).expect_access(false);
     restore(Err(Error::empty()), start()).expect_access(false);

@@ -15,3 +15,7 @@ viareto-core = { path = "../../crates/core", features = ["fakes"] }
 windows = { version = "=0.101.0", default-features = false, features = ["std", "Foundation", "Services_Store"] }
 windows-collections = { version = "=0.101.0", default-features = false, features = ["std"] }
 windows-time = { version = "=0.101.0", default-features = false, features = ["std"] }
+
+# The files of the application know the edition for the store, see its build.rs.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(sells)"] }

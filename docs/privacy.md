@@ -10,9 +10,11 @@ While the Viareto menu is open on Mac, Viareto listens for a mouse button press 
 
 Viareto has no server. It has no account, no telemetry and no crash service, and it sends nobody your links, rules, history or settings.
 
-It makes one kind of network request on its own: when a link is from a shortening service such as bit.ly, Viareto asks that service where the link leads. The service sees the short link and your IP address, as it would when a browser opened the link. The request has no cookies and nothing that identifies Viareto or you. "Follow shortened links" on the page Links turns it off.
+It makes one kind of network request on its own while links open: when a link is from a shortening service such as bit.ly, Viareto asks that service where the link leads. The service sees the short link and your IP address, as it would when a browser opened the link. The request has no cookies and nothing that identifies Viareto or you. "Follow shortened links" on the page Links turns it off.
 
 Viareto does not contact an update server. The [update experiment](decisions/updates.md) runs separately and reads local files.
+
+The edition from the Mac App Store also [asks the store for its price](#the-purchase-in-the-mac-app-store) while you look at the settings without a purchase.
 
 Other things leave your computer only because you ask for them:
 
@@ -44,9 +46,11 @@ The sandboxed Mac application keeps a panel's temporary permission only while pr
 
 The [Mac sandbox build](development.md#try-the-macos-sandbox) has permission for [outgoing connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.client) to expand short links and [files you choose](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write) for import and export. It has no entitlement for incoming network connections. It reads browser profiles only in folders that you choose. It skips Slack workspace files and reading other applications' window titles.
 
-## Store experiments
+## The purchase in the Mac App Store
 
-The [test desktop](interface.md#free-mode-in-the-desktop-tests) uses a simulated offer and clock. The [local StoreKit tests](../research/store-access/README.md#observe-a-local-mac-purchase) use Xcode products. They do not need a real purchase, a Viareto account or any clicked URL. No store transaction, trial date or price is a field in the settings or a shared folder. Before releasing either store edition, document the actual requests and the data each store receives.
+Only the [edition from the Mac App Store](interface.md#free-mode) has a trial and a purchase. macOS handles both for it, with your Apple Account. Viareto gives the store the names of its two products and nothing else: no link, no browser and no setting. It asks for the price when you open the settings without a purchase, and sends a request only after you press a button in General. What Apple does with a purchase is in [its privacy policy](https://www.apple.com/legal/privacy/).
+
+Viareto gets back whether the account has the purchase and when the trial began. It keeps these two dates in its preferences on this computer, so that a link can open before the store has answered. They are no part of the settings, of an export or of a shared folder. "Delete Everything" leaves them, because it must not cost you a purchase. Removing the container `~/Library/Containers/com.stokaro.viareto` removes them, and the store has the purchase all the same.
 
 ## The report
 

@@ -1,6 +1,6 @@
 //! The installer package for the Mac App Store.
 //!
-//! It has the sandboxed application for both architectures. The command uploads
+//! It has the sandboxed application with the purchase, for both architectures. The command uploads
 //! nothing and registers nothing. Without credentials nobody has signed the
 //! package, and its name says so. These variables belong to it:
 //!
@@ -160,7 +160,7 @@ pub fn store(root: &Path) -> Result<()> {
     let mut built = Vec::new();
     let mut actions = None;
     for (target, architecture) in TARGETS.into_iter().zip(ARCHITECTURES) {
-        let (programs, resources) = bundle::sandboxed(root, target, architecture)?;
+        let (programs, resources) = bundle::sold(root, target, architecture)?;
         built.push(programs);
         // The description of the actions is the same for both.
         actions = Some(resources);
@@ -175,7 +175,7 @@ pub fn store(root: &Path) -> Result<()> {
     }
 
     let bundle = work.join("Viareto.app");
-    bundle::assemble(root, &both, &ARCHITECTURES, &bundle, Edition::Sandbox)?;
+    bundle::assemble(root, &both, &ARCHITECTURES, &bundle, Edition::Store)?;
     let actions = actions.ok_or("no architecture is named")?;
     bundle::add_actions(root, &actions, &bundle)?;
     let about = bundle.join("Contents/Resources/About");

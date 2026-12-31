@@ -1,5 +1,8 @@
 use super::*;
+use crate::edition::Edition;
+use crate::shop::News;
 
+mod buying;
 mod period;
 
 const TEST: &str = "https://docs.example/plan";
@@ -25,8 +28,23 @@ fn keys(bench: &Bench) -> Vec<&str> {
 }
 
 impl Bench {
-    fn preview(&mut self, free: bool) {
-        self.send(Message::Preview(free));
+    /// The edition of a store, without a purchase or with one. Nothing of it
+    /// exists on Linux.
+    pub(super) fn preview(&mut self, free: bool) {
+        if self.app.platform != Platform::Linux && self.app.seen.edition == Edition::Full {
+            self.app.sell();
+            self.app.choices_changed();
+            self.app.draw_tray();
+            self.app.draw_windows();
+        }
+        self.store(News::Access {
+            owns: !free,
+            trial: None,
+        });
+    }
+
+    pub(super) fn store(&mut self, news: News) {
+        self.send(Message::Store(news));
     }
 }
 
@@ -286,7 +304,7 @@ fn a_saved_primary_and_a_forced_third_target_wait_for_an_allowed_choice() {
 
 /// The store preview uses the same event path as a user opening these pages.
 /// Only these tests can supply a free desktop. No test product is required.
-pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 7] {
+pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 9] {
     viareto_core::text::english(|| {
         let mut bench = Bench::started(
             platform,
@@ -294,7 +312,8 @@ pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 7
             |system| {
                 *system.default_browser.borrow_mut() = stands(true, None);
                 if platform == Platform::Macos {
-                    // A store sandbox cannot launch a specific profile.
+                    // The user has not allowed the folder of a browser yet,
+                    // so the sandbox shows no profiles.
                     for browser in system.browsers.borrow_mut().iter_mut() {
                         let name = match browser.name.as_str() {
                             "Chrome" => "Google Chrome",
@@ -332,7 +351,7 @@ pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 7
         let browsers = bench.options.clone().unwrap();
         bench.set("rules", Change::Pressed(Vec::new()));
         let rules = bench.options.clone().unwrap();
-        let [offer, waiting, active, ended] = period::scenes(&mut bench, tag);
+        let [offer, waiting, active, ended, failed, owned] = period::scenes(&mut bench, tag);
         bench.click(&[TEST]);
         assert!(bench.opened().is_empty());
         assert_eq!(keys(&bench).len(), 2);
@@ -345,6 +364,8 @@ pub(crate) fn frames(platform: Platform, tag: &str) -> [(&'static str, Frame); 7
             waiting,
             active,
             ended,
+            failed,
+            owned,
         ]
     })
 }
@@ -372,7 +393,8 @@ fn the_store_preview_explains_the_limit_on_each_desktop_in_both_languages() {
                 let Control::Note { text, buttons, .. } = &row.control else {
                     panic!("no explanation")
                 };
-                assert!(buttons.is_empty());
+                assert_eq!(buttons.len(), 1);
+                assert_eq!(buttons[0].key, Key::from(key).part("show-offer"));
                 if key == "store-choices" {
                     let expected = match platform {
                         Platform::Macos => ["Firefox", "Chrome"],

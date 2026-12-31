@@ -441,7 +441,25 @@ store-choices-help = The first two checked browsers or profiles are active. Move
 store-none-checked = With no boxes checked, the first two available browsers or profiles are active. Private windows are skipped.
 store-primary-help = Opens links that do not go to an app.
 
-## In General, only after the store has confirmed the offer and price.
+## In General of the edition that a store sells.
+store-name-macos = App Store
+store-name-windows = Microsoft Store
+store-show-offer = Show Offer
+store-full-title = Full Version
+store-full-terms = Use your own rules and as many browsers and profiles as you like. One payment, no subscription.
+store-full-asks = Use your own rules and as many browsers and profiles as you like. Asking the { $store } for the price…
+# $store is the name of the store. $why comes from the system, in its language.
+store-full-no-price = The { $store } gave no price: { $why }
+store-full-not-offered = The { $store } does not offer the full version right now. Try again later.
+store-full-buy = Buy for { $price }
+store-full-restore = Restore Purchase
+store-full-again = Try Again
+store-full-waits = Waiting for the { $store }. You can keep opening links.
+store-approval = Somebody has to approve this first. All features turn on by themselves after that.
+store-nothing = The { $store } has no earlier purchase for your account.
+store-failed = The { $store } could not do this: { $why }
+store-failed-unknown = The { $store } could not do this. Try again later.
+store-owned = All features are available. Thank you for buying Viareto!
 store-trial-title = Try All Features Free for 14 Days
 store-trial-terms = After 14 days you can still choose two browsers or profiles. Your rules stay saved but stop running. A one-time purchase of { $price } keeps all features. There’s no automatic charge.
 store-trial-start = Start Free Trial

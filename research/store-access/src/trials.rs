@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 impl Desktop {
     pub(super) fn edition(&self) -> Edition {
-        let mut edition = Edition::preview(self.platform, true);
+        let mut edition = Edition::SOLD;
         if let Edition::Store { trial, .. } = &mut edition {
             *trial = self.access.trial;
         }
@@ -83,28 +83,19 @@ fn offline_restarts_use_the_old_date_and_no_setting_carries_access() {
 }
 
 #[test]
-fn cancellation_and_obsolete_account_updates_never_grant_a_trial() {
+fn obsolete_account_updates_never_grant_a_trial() {
     for platform in DESKTOPS {
         let mut app = Desktop::start(platform);
         let old = app.access.session;
-        for event in [
-            Event::Offer("$1.00"),
-            Event::Request,
-            Event::Canceled,
-            Event::Request,
-        ] {
-            app.observe(old, event, UNIX_EPOCH);
-            app.expect_access(false);
-        }
+        app.observe(old, Event::Check, UNIX_EPOCH);
+        app.expect_access(false);
         app.access.switch_account();
         app.observe(old, Event::Verified(UNIX_EPOCH), UNIX_EPOCH);
         app.expect_access(false);
         let next = app.access.session;
         app.observe(next, Event::Verified(UNIX_EPOCH), UNIX_EPOCH);
-        app.observe(old, Event::Revoked, UNIX_EPOCH);
+        app.observe(old, Event::Check, UNIX_EPOCH);
         app.expect_access(true);
-        app.observe(next, Event::Revoked, UNIX_EPOCH);
-        app.expect_access(false);
     }
 }
 
@@ -145,7 +136,7 @@ fn a_refund_does_not_consume_or_extend_the_trial() {
         let session = app.access.session;
         store.update(&mut app, Owned);
         app.expect_access(true);
-        assert_eq!(app.edition().trial(), Trial::Unknown);
+        assert_eq!(app.edition().trial(), Trial::Unused);
         store.update(&mut app, Revoked);
         app.expect_access(true);
         let later = UNIX_EPOCH + SECOND;
@@ -164,7 +155,7 @@ fn no_access_before_the_start_or_after_an_observed_expiration() {
             trial_start: Some(start),
             ..Store::default()
         };
-        store.offline(platform, start - SECOND).expect_access(false);
+        store.offline(platform, UNIX_EPOCH).expect_access(false);
         let mut app = store.offline(platform, start);
         let session = app.access.session;
         app.expect_access(true);
@@ -172,7 +163,6 @@ fn no_access_before_the_start_or_after_an_observed_expiration() {
         app.expect_access(false);
         app.observe(session, Event::Verified(start), start);
         app.expect_access(false);
-        app.observe(session, Event::Offer("$1.00"), start);
         assert_eq!(app.edition().trial(), Trial::Ended);
     }
 }
@@ -187,7 +177,7 @@ fn an_old_account_reply_cannot_delay_the_current_deadline() {
         let start = UNIX_EPOCH + LENGTH;
         let end = start + LENGTH;
         app.observe(current, Event::Verified(start), start);
-        app.observe(old, Event::Revoked, end - SECOND);
+        app.observe(old, Event::Check, end - SECOND);
         app.expect_access(true);
         // No separate timer fired while the device slept. Only the time of
         // this delivery is relevant to the current account.

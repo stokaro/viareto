@@ -73,8 +73,10 @@ use viareto_ui_model::{
     Signal, Surface, Tone,
 };
 
-#[cfg(test)]
+#[cfg(any(test, sells))]
 use crate::edition::{Edition, trial};
+#[cfg(any(test, sells))]
+use crate::shop;
 use crate::work::{Arrival, Asker, Job, Outcome, Routed, Seen, Standing};
 use each::Each;
 use editor::Editor;
@@ -113,12 +115,9 @@ const MOST_MESSAGES: usize = 20;
 /// Something the application has to react to.
 #[derive(Debug)]
 pub enum Message {
-    /// A disposable desktop can exercise both access states without a store.
-    #[cfg(test)]
-    Preview(bool),
-    /// A trial receipt or a change to an offer from the store fixture.
-    #[cfg(test)]
-    Trial(trial::Event),
+    /// From the store that sells this edition.
+    #[cfg(any(test, sells))]
+    Store(shop::News),
     /// From the shell, with the keys that were held then.
     Signal(Signal, Availability<Keys>),
     /// From a program that the system started for a click.
@@ -192,6 +191,9 @@ pub enum Effect {
     Say(Surface, String),
     /// For the log. The user sees it in the menu as well.
     Tell(String),
+    /// The answer is a [`Message::Store`].
+    #[cfg(any(test, sells))]
+    AskStore(shop::Wish),
     Quit,
 }
 
@@ -374,7 +376,13 @@ impl<S: Store> App<S> {
         self.shortcuts.leave_to_desktop();
     }
 
-    #[cfg(test)]
+    /// This edition is sold in a store. To be called before the first message.
+    #[cfg(any(test, sells))]
+    pub fn sell(&mut self) {
+        self.seen.edition = Edition::SOLD;
+    }
+
+    #[cfg(any(test, sells))]
     fn set_edition(&mut self, next: Edition) {
         let old = self.seen.edition;
         if old != next {
@@ -389,19 +397,52 @@ impl<S: Store> App<S> {
         }
     }
 
+    #[cfg(any(test, sells))]
+    fn store_says(&mut self, news: shop::News) {
+        let now = self.calendar.now();
+        let mut next = self.seen.edition;
+        if let shop::News::Access { owns, trial } = news {
+            next = next.purchased(owns);
+            if let Some(start) = trial {
+                next = next.step(trial::Event::Verified(start), now);
+            }
+        }
+        let next = next.step(trial::Event::Check, now);
+        self.seen.shop.hear(&news);
+        if self.seen.edition == next {
+            self.draw_options();
+            return;
+        }
+        // What the user was told about a request is over: it was approved, or
+        // done on another computer.
+        self.seen.shop.last = None;
+        self.set_edition(next);
+        // After a refund there is an offer again, and it needs a price.
+        if self.options.is_some() {
+            self.ask_store(shop::Wish::Price);
+        }
+    }
+
+    /// Only the settings call this, never a click.
+    #[cfg(any(test, sells))]
+    fn ask_store(&mut self, wish: shop::Wish) {
+        if matches!(self.seen.edition, Edition::Store { free: true, .. })
+            && self.seen.shop.ask(wish)
+        {
+            self.effects.push(Effect::AskStore(wish));
+        }
+    }
+
     /// Takes one message and returns what has to happen, in this order.
     pub fn handle(&mut self, message: Message) -> Vec<Effect> {
         // A scheduled wake can arrive late, for example after sleep.
         // Expire the trial before accepting a link or an old choice. A store
         // reply checks the clock as part of the same transition. Briefly
         // entering free mode before a purchase would erase pending choices.
-        #[cfg(test)]
+        #[cfg(any(test, sells))]
         if !matches!(
             message,
-            Message::Preview(_)
-                | Message::Trial(_)
-                | Message::WithToken(..)
-                | Message::Signal(Signal::WithToken(..), _)
+            Message::Store(_) | Message::WithToken(..) | Message::Signal(Signal::WithToken(..), _)
         ) {
             self.set_edition(
                 self.seen
@@ -417,19 +458,8 @@ impl<S: Store> App<S> {
                 return with_token(&token, self.handle(Message::Signal(*signal, keys)));
             }
             Message::Signal(signal, keys) => self.signal(signal, keys),
-            #[cfg(test)]
-            Message::Preview(free) => {
-                let current = self.seen.edition;
-                let next = match current {
-                    Edition::Full => Edition::preview(self.platform, free),
-                    Edition::Store { .. } => current.purchased(!free),
-                };
-                self.set_edition(next.step(trial::Event::Check, self.calendar.now()));
-            }
-            #[cfg(test)]
-            Message::Trial(event) => {
-                self.set_edition(self.seen.edition.step(event, self.calendar.now()));
-            }
+            #[cfg(any(test, sells))]
+            Message::Store(news) => self.store_says(news),
             Message::Arrived(arrival) => self.route(arrival),
             Message::SettingsChanged => self.refresh(),
             Message::Logged(events) => self.logged(events),
@@ -598,6 +628,10 @@ impl<S: Store> App<S> {
                 let standing = seen.standing.clone();
                 // A browser inventory has no say over store access.
                 seen.edition = self.seen.edition;
+                #[cfg(any(test, sells))]
+                {
+                    seen.shop = self.seen.shop.clone();
+                }
                 self.seen = seen;
                 self.refresh_access();
                 self.stands(standing);
@@ -807,7 +841,7 @@ impl<S: Store> App<S> {
     fn keep_time(&mut self) {
         let now = self.calendar.now();
         let next = self.settings().next_change(now, &*self.zone);
-        #[cfg(test)]
+        #[cfg(any(test, sells))]
         let next = next
             .into_iter()
             .chain(self.seen.edition.trial().deadline())
@@ -1229,6 +1263,8 @@ impl<S: Store> App<S> {
         self.refresh();
         self.look();
         self.look_for_keys();
+        #[cfg(any(test, sells))]
+        self.ask_store(shop::Wish::Price);
         if self.options.is_none() {
             let window = Window::new(self.memory.settings_page.as_deref());
             let (content, _) = window.describe(
@@ -1358,13 +1394,10 @@ impl<S: Store> App<S> {
         }
         match window.used(key, change, self.file.settings(), &self.seen) {
             options::Wish::Nothing => {}
-            #[cfg(test)]
-            options::Wish::StartTrial => {
-                let waiting = self
-                    .seen
-                    .edition
-                    .step(trial::Event::Request, self.calendar.now());
-                self.set_edition(waiting);
+            #[cfg(any(test, sells))]
+            options::Wish::Store(wish) => {
+                self.ask_store(wish);
+                self.draw_options();
             }
             options::Wish::Record(command, keys) => self.shortcuts.try_out(
                 command,

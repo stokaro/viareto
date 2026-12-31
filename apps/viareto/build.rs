@@ -9,7 +9,15 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     // A Mac bundle can follow a plain build in the same target directory.
     println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+    // Only the edition for the Mac App Store has a free mode. The feature alone
+    // is not enough: without the adapter nobody could buy the rest, and tests
+    // with all features need the ordinary application.
+    println!("cargo::rustc-check-cfg=cfg(sells)");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo::rerun-if-env-changed=VIARETO_STORE_KIT");
+        if cfg!(feature = "mac-app-store") && env::var_os("VIARETO_STORE_KIT").is_some() {
+            println!("cargo::rustc-cfg=sells");
+        }
         link_actions();
     }
     // CXX-Qt's initialization archives refer to one another. Its linker
@@ -29,8 +37,9 @@ fn main() {
     }
 }
 
-/// Only the sandbox bundle supplies an App Intents object. It must not
-/// reach the CLI, the tests or the ordinary application's extension.
+/// Only the sandbox bundle supplies an App Intents object, and only the one for
+/// the store the adapter for StoreKit. They must not reach the CLI, the tests or
+/// the ordinary application's extension.
 fn link_actions() {
     println!("cargo::rerun-if-env-changed=VIARETO_APP_INTENTS");
     println!("cargo::rerun-if-env-changed=VIARETO_SWIFT_RUNTIME");
@@ -44,6 +53,12 @@ fn link_actions() {
             "-Wl,-framework,AppIntents",
         ] {
             println!("cargo::rustc-link-arg-bin=viareto={argument}");
+        }
+        // It needs the same libraries of Swift.
+        if let Ok(object) = env::var("VIARETO_STORE_KIT") {
+            println!("cargo::rerun-if-changed={object}");
+            println!("cargo::rustc-link-arg-bin=viareto={object}");
+            println!("cargo::rustc-link-arg-bin=viareto=-Wl,-framework,StoreKit");
         }
     }
 }

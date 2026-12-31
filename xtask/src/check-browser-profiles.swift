@@ -17,7 +17,9 @@ else { stop("The driver requires an unused GitHub-hosted desktop.") }
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
 let (order, wanted) = (CommandLine.arguments[2], CommandLine.arguments[3])
 // It presses nothing in a browser, and only looks at its windows.
-guard bundle.path.hasPrefix("/Applications/ViaretoProfiles.") || ["title", "windows"].contains(order)
+let isOurs = ["/Applications/ViaretoProfiles.", "/Applications/ViaretoStore."]
+    .contains { bundle.path.hasPrefix($0) }
+guard isOurs || ["title", "windows"].contains(order)
 else { stop("Not the test copy.") }
 guard AXIsProcessTrusted() else { stop("The runner lacks accessibility access.") }
 

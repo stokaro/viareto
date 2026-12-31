@@ -12,6 +12,8 @@ repository.workspace = true
 default = ["gtk"]
 gtk = ["dep:viareto-platform-linux"]
 plasma = ["dep:viareto-platform-kde"]
+# The edition that the Mac App Store sells: a free mode, a trial and a purchase.
+mac-app-store = ["viareto-platform-macos/mac-app-store"]
 # Drives the application with its windows, for the tests and pictures.
 probe = [
     "viareto-platform-macos/probe",

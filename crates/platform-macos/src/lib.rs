@@ -18,6 +18,8 @@
 
 mod native;
 pub mod share;
+#[cfg(feature = "mac-app-store")]
+pub mod store;
 
 use std::fmt;
 use std::path::Path;

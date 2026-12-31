@@ -1,0 +1,46 @@
+{
+  "identifier": "CF68622A",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "1.00",
+      "familyShareable": false,
+      "internalID": "70001",
+      "localizations": [
+        {
+          "description": "Local test data for the one-time purchase.",
+          "displayName": "Full Version",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.stokaro.viareto.full",
+      "referenceName": "Full version",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0.00",
+      "familyShareable": false,
+      "internalID": "70002",
+      "localizations": [
+        {
+          "description": "Local test data for the 14-day trial.",
+          "displayName": "14-day Trial",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.stokaro.viareto.trial",
+      "referenceName": "14-day Trial",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}
