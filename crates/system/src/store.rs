@@ -109,7 +109,8 @@ impl FileStore {
             | Record::Waiting
             | Record::Shared
             | Record::Crash
-            | Record::Safari => &self.state,
+            | Record::Safari
+            | Record::Access => &self.state,
         };
         folder.join(record.file_name())
     }
@@ -322,6 +323,14 @@ impl Store for FileStore {
         if self.has_preferences && remove_preferences(OWN_IDS[0]) {
             removed.push(viareto_core::say!("system-preferences", name = OWN_IDS[0]));
         }
+        // They belong to the application, like its preferences.
+        #[cfg(target_os = "macos")]
+        if self.has_preferences {
+            let links = crate::macos::shortcut::folder();
+            if crate::macos::shortcut::remove(&links) {
+                removed.push(links.display().to_string());
+            }
+        }
         for folder in self.folders() {
             let entries = match fs::read_dir(folder) {
                 Ok(entries) => entries,
@@ -355,7 +364,8 @@ impl Folders for Shared {
         &self,
         folder: &Path,
     ) -> Result<Option<viareto_core::ports::FolderGrant>, PortError> {
-        crate::macos::bookmarks::remember(folder).map(Some)
+        use crate::macos::bookmarks::{Rights, remember};
+        remember(folder, Rights::Write).map(Some)
     }
 
     #[cfg(all(target_os = "macos", feature = "mac-app-sandbox"))]
@@ -715,6 +725,7 @@ mod tests {
             .collect();
         // Every kind of file that `docs/settings.md` lists.
         let expected = [
+            "access.json",
             "crash.json",
             "history.json",
             "history.json.tmp-1-1",

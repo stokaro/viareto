@@ -36,7 +36,7 @@ impl Bench {
         let Some(Dialog::File(panel)) = self.dialog() else {
             panic!("{:?}", self.dialog());
         };
-        assert_eq!(panel.purpose, FileUse::Folder);
+        assert_eq!(panel.purpose, FileUse::Folder { start: None });
         self.set("folder", Change::Files(vec!["/sync".into()]));
     }
 

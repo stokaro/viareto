@@ -49,6 +49,11 @@ pub struct Known {
     /// browser that does not know it loses the link, so somebody has tried it.
     #[serde(default, rename = "app-window")]
     app_window: bool,
+    /// Whether the browser opens a link from a file that names the profile too,
+    /// which Chromium has on macOS. Edge declares such files and downloads
+    /// them, so the link is lost there. Somebody has tried it.
+    #[serde(default, rename = "profile-file")]
+    profile_file: bool,
     #[serde(default)]
     macos: Vec<String>,
     #[serde(default)]
@@ -328,6 +333,11 @@ impl Known {
     /// The programs on Windows, when the name of the browser is not enough.
     pub fn programs(&self) -> &[String] {
         &self.programs
+    }
+
+    /// Whether a file can say which profile gets the link.
+    pub fn takes_profile_file(&self) -> bool {
+        self.profile_file
     }
 
     /// The exit status that means "the browser that runs has the link".

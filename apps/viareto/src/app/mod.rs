@@ -607,6 +607,12 @@ impl<S: Store> App<S> {
                 self.prepare_picker();
                 self.ask_again();
             }
+            Outcome::NotAllowed(why) => {
+                if let Some((window, _)) = &mut self.options {
+                    window.fail_with(say!("browsers-folder-refused"), why);
+                }
+                self.draw_options();
+            }
             Outcome::Access(access) => {
                 if access.language == text::language().tag && self.seen.access.needs_translation() {
                     self.seen.access = access;
@@ -1426,6 +1432,14 @@ impl<S: Store> App<S> {
             options::Wish::UseMenus => {
                 let apps = self.apps();
                 self.start(Job::UseMenus { apps });
+            }
+            options::Wish::AllowFolder { wanted, chosen } => {
+                let apps = self.apps();
+                self.start(Job::AllowFolder {
+                    wanted,
+                    chosen,
+                    apps,
+                });
             }
             options::Wish::Mode(wish) => self.mode_used(wish),
             options::Wish::Welcome => self.open_welcome(),

@@ -2281,10 +2281,10 @@ mod mac {
         };
         tray.visible = true;
         bench.show(surface, Content::Tray(tray.clone()));
-        // Give the menu bar host time to position the new item.
-        bench.probe.work(Duration::from_millis(500));
-        let [icon, outside] = bench.probe.status_points();
-        for (index, target) in [outside, icon].into_iter().enumerate() {
+        for index in 0..2 {
+            // An entry in the menu can give the item another place.
+            let [icon, outside] = bench.probe.settled_status_points();
+            let target = [outside, icon][index];
             tray.entries.push(Entry::Heading(format!("Update {index}")));
             let frame = Screen::new(surface, Content::Tray(tray.clone()))
                 .unwrap()

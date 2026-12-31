@@ -561,6 +561,7 @@ impl Catalog for System {
                 id: AppId::new(id),
                 path,
                 is_browser: entry.categories.iter().any(|name| name == "WebBrowser"),
+                declares_shortcuts: false,
             })
             .collect();
         let data = |found: &Found, known: &Known| {

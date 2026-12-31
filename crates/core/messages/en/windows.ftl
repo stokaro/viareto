@@ -303,6 +303,8 @@ command-search = terminal
 fix-login = Start at Login
 # A button that opens the page Browsers.
 fix-browser = Choose a Browser…
+# A button that opens the page Browsers, to allow access to profiles there.
+fix-browsers = Show Browsers
 # A button that opens the page Rules.
 fix-rules = Show Rules
 # A button that opens the options for copied links.

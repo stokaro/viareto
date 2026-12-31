@@ -21,6 +21,9 @@ pub struct Found {
     pub program: Option<PathBuf>,
     /// The app declares what browsers declare, beyond web links.
     pub is_browser: bool,
+    /// The app declares the files of Chromium that name a profile beside a
+    /// link. The system gives such a file to no other app.
+    pub declares_shortcuts: bool,
 }
 
 /// The list of browsers: without link routers, each identity once, by name.
@@ -42,8 +45,11 @@ pub fn list(
             let entry = browsers::entry_name(&found.id, &found.path, platform);
             let mut capabilities = browsers::capabilities(known, platform);
             if !can_pass_arguments {
+                // A file can name the profile instead of an argument.
+                let takes_file =
+                    found.declares_shortcuts && known.is_some_and(Known::takes_profile_file);
                 capabilities = Capabilities {
-                    profiles: false,
+                    profiles: capabilities.profiles && takes_file,
                     private_window: false,
                     new_window: false,
                     app_window: false,
@@ -94,6 +100,7 @@ mod tests {
             path: PathBuf::from(format!("/{name}")),
             program: None,
             is_browser,
+            declares_shortcuts: false,
         }
     }
 
@@ -190,6 +197,29 @@ mod tests {
                 let why = text::english(|| choice::why_no_profiles(&untested).unwrap());
                 assert!(why.contains("untested"), "{why}");
             }
+        }
+    }
+
+    #[test]
+    fn a_browser_that_takes_the_profile_from_a_file_needs_no_arguments() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chromium-156");
+        let mut chrome = found("com.google.Chrome", "Chrome", true);
+        chrome.declares_shortcuts = true;
+        // Edge declares the file and downloads it.
+        let mut edge = found("com.microsoft.edgemac", "Edge", true);
+        edge.declares_shortcuts = true;
+        // A version of Brave from before 2024 would not get it.
+        let brave = found("com.brave.Browser", "Old Brave", true);
+        let apps = vec![chrome, edge, brave];
+        let listed = list(apps, Platform::Macos, false, &|_, known| {
+            assert_eq!(known.key, "chrome");
+            vec![fixture.clone().into()]
+        });
+        assert!(listed[0].capabilities.profiles && !listed[0].profiles.is_empty());
+        assert!(!listed[1].capabilities.profiles && !listed[2].capabilities.profiles);
+        for browser in listed {
+            let can = browser.capabilities;
+            assert!(!can.private_window && !can.new_window && !can.app_window && !can.arguments);
         }
     }
 

@@ -167,6 +167,8 @@ pub enum Fix {
     AllowMenus,
     /// The page of the settings with the browsers.
     ChooseBrowser,
+    /// The same page, where the user gives access to profiles.
+    ShowBrowsers,
     /// The page of the settings with the rules.
     ShowRules,
     /// The options for what the user copies.
@@ -182,6 +184,7 @@ impl Fix {
             Fix::AllowTitles => "allow-titles",
             Fix::AllowMenus => "allow-menus",
             Fix::ChooseBrowser => "choose-browser",
+            Fix::ShowBrowsers => "show-browsers",
             Fix::ShowRules => "show-rules",
             Fix::ClipboardOptions => "clipboard-options",
         }
@@ -213,6 +216,9 @@ impl Fix {
                  message names."
             }
             (Fix::ChooseBrowser, _) => "Open Viareto and choose another browser in its settings.",
+            (Fix::ShowBrowsers, _) => {
+                "Open Viareto and allow it on the page Browsers of its settings."
+            }
             (Fix::ShowRules, _) => "Run: viareto-cli rules check",
             (Fix::ClipboardOptions, _) => {
                 "Open Viareto and switch off the options for copied links in its settings."
@@ -828,6 +834,12 @@ fn profiles(browsers: &Result<Vec<Browser>, PortError>, platform: Platform) -> F
         } else {
             refused
         };
+    }
+    let closed = names(Some(ProfilesUnknown::NotChosen));
+    if !closed.is_empty() {
+        let names = closed.join(word!("list-comma"));
+        return finding(Verdict::Failed, say!("profiles-not-chosen", name = names))
+            .fix(Fix::ShowBrowsers);
     }
     let unreadable = names(Some(ProfilesUnknown::Unreadable));
     if !unreadable.is_empty() {
@@ -1482,6 +1494,11 @@ mod tests {
         );
         unknown(ProfilesUnknown::Unreadable);
         assert_eq!(bench.verdict(Check::Profiles), (Verdict::Failed, None));
+        unknown(ProfilesUnknown::NotChosen);
+        assert_eq!(
+            bench.verdict(Check::Profiles),
+            (Verdict::Failed, Some(Fix::ShowBrowsers))
+        );
         unknown(ProfilesUnknown::NotPermitted);
         bench.platform = Platform::Macos;
         assert_eq!(
@@ -1688,6 +1705,7 @@ mod tests {
                 Fix::OpenPermissions(DataAccess::BrowserProfiles),
                 Fix::OpenPermissions(DataAccess::SlackWorkspaces),
                 Fix::ChooseBrowser,
+                Fix::ShowBrowsers,
                 Fix::ShowRules,
                 Fix::ClipboardOptions,
             ] {

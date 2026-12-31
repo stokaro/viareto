@@ -303,6 +303,8 @@ command-search = терминал
 fix-login = Запускать при входе
 # A button that opens the page Browsers.
 fix-browser = Выбрать браузер…
+# A button that opens the page Browsers, to allow access to profiles there.
+fix-browsers = Показать браузеры
 # A button that opens the page Rules.
 fix-rules = Показать правила
 # A button that opens the options for copied links.

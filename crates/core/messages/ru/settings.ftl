@@ -184,6 +184,16 @@ files-and-folders = Файлы и папки…
 open-system-settings = Открыть Системные настройки
 # The label of that text.
 browsers-refused = Доступ к профилям
+# A text above a button for each browser. Each opens a panel of the system.
+browsers-folder-how = Чтобы показать профили, Viareto нужно разрешение на чтение папки браузера. Менять в ней Viareto ничего не будет.
+# A button. $browsers: Google Chrome, or the editions that share a folder.
+browsers-folder-allow = Разрешить для { $browsers }…
+# The text in the panel, which shows the folder already. The button below it is
+# “Allow”.
+browsers-folder-title = Разрешите Viareto читать профили { $browsers } в этой папке. Выделять ничего не нужно.
+browsers-folder-accept = Разрешить
+# The title of an alert. Its text says why, such as after another folder.
+browsers-folder-refused = Не удалось прочитать профили
 # The label of the texts that follow. $name: Safari.
 browser-menu = Профили и приватные окна { $name }
 # Containers are tabs of Firefox with cookies of their own. The option is one

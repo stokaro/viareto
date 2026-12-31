@@ -17,7 +17,6 @@ mod tests;
 use std::path::{Path as FilePath, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -107,8 +106,7 @@ impl Local {
                 .grant
                 .as_ref()
                 .and_then(Value::as_str)
-                .and_then(|text| BASE64_STANDARD.decode(text).ok())
-                .map(FolderGrant),
+                .and_then(FolderGrant::from_text),
             computer: stored.computer,
             system: system.ok_or(word!("shared-other-system"))?,
             document,
@@ -125,7 +123,7 @@ impl Local {
             grant: self
                 .grant
                 .as_ref()
-                .map(|grant| Value::String(BASE64_STANDARD.encode(&grant.0))),
+                .map(|grant| Value::String(grant.to_text())),
             computer: self.computer.clone(),
             system: self.system.key().to_owned(),
             trouble: self.folder.trouble.clone(),

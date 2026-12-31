@@ -1,8 +1,11 @@
 //! macOS: Launch Services for the list of apps, `open` for starting them.
 
+#[cfg(feature = "mac-app-sandbox")]
+mod access;
 mod ffi;
 mod login;
 mod pasteboard;
+pub(crate) mod shortcut;
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -329,6 +332,7 @@ fn from_info(info: &Dictionary, bundle: &Path) -> Option<Found> {
         path: bundle.to_path_buf(),
         program: Some(bundle.to_path_buf()),
         is_browser: opens_html(info) && takes_handoff(info),
+        declares_shortcuts: shortcut::declared(info),
     })
 }
 
@@ -360,7 +364,75 @@ fn takes_handoff(info: &Dictionary) -> bool {
     strings(info, "NSUserActivityTypes").any(|kind| kind == "NSUserActivityTypeBrowsingWeb")
 }
 
+/// The home folder of the user. In the sandbox `HOME` is the container, which
+/// is `~/Library/Containers/ID/Data`.
+fn home_of_user(home: &Path) -> &Path {
+    let mut above = home.ancestors();
+    let containers = above.find(|folder| folder.ends_with("Library/Containers"));
+    let of_user = containers.and_then(|folder| folder.ancestors().nth(2));
+    of_user.unwrap_or(home)
+}
+
+/// Opens the folders that the user has chosen for this edition.
+#[cfg(feature = "mac-app-sandbox")]
+fn open_folders() {
+    if let Ok(store) = FileStore::standard() {
+        access::open(&store);
+    }
+}
+
+#[cfg(not(feature = "mac-app-sandbox"))]
+fn open_folders() {}
+
+/// Whether the user has chosen this folder already.
+#[cfg(feature = "mac-app-sandbox")]
+fn is_chosen(folder: &Path) -> bool {
+    access::is_open(folder)
+}
+
+#[cfg(not(feature = "mac-app-sandbox"))]
+fn is_chosen(_: &Path) -> bool {
+    false
+}
+
 impl System {
+    /// Opens links in a profile where no argument arrives. The browser has
+    /// nothing before the last line, so the router can still choose another
+    /// place.
+    fn open_in_profile(
+        &self,
+        browser: &Browser,
+        profile: &ProfileId,
+        links: &[Link],
+        background: bool,
+    ) -> Result<(), PortError> {
+        let info = Value::from_file(browser.path.join("Contents/Info.plist")).ok();
+        let info = info.as_ref().and_then(Value::as_dictionary);
+        let known = browsers::known(&browser.id, &browser.path, Platform::Macos);
+        // Another browser, or this one with another link, would lose it and
+        // tell nobody.
+        if !info.is_some_and(shortcut::declared)
+            || !known.is_some_and(Known::takes_profile_file)
+            || !links.iter().all(Link::is_web)
+        {
+            return Err(PortError::new(word!("mac-sandbox-arguments")));
+        }
+        let links: Vec<&str> = links.iter().map(Link::as_str).collect();
+        let files = shortcut::write(&shortcut::folder(), profile, &links)?;
+        let mut open = Vec::new();
+        if background {
+            open.push("-g".to_owned());
+        }
+        open.push("-a".to_owned());
+        open.push(browser.path.display().to_string());
+        open.extend(files.iter().map(|file| file.display().to_string()));
+        let starts = starts_of(&browser.path);
+        let _turn = starts.lock().unwrap_or_else(PoisonError::into_inner);
+        let result = run_open(&open);
+        shortcut::sweep_later();
+        result
+    }
+
     fn find(&self, id: &AppId) -> Option<Found> {
         ffi::apps_with_id(id.as_str())
             .iter()
@@ -382,7 +454,16 @@ impl Catalog for System {
                 }
             })
             .collect();
-        let support = std::env::home_dir().map(|home| home.join("Library/Application Support"));
+        let home = std::env::home_dir();
+        let home = home.as_deref().map(|home| match self.sandboxed {
+            true => home_of_user(home),
+            false => home,
+        });
+        let support = home.map(|home| home.join("Library/Application Support"));
+        if self.sandboxed {
+            shortcut::sweep_old();
+            open_folders();
+        }
         let data = |_: &Found, known: &Known| {
             known
                 .data(Platform::Macos)
@@ -392,6 +473,12 @@ impl Catalog for System {
         };
         let mut browsers = found::list(found, Platform::Macos, !self.sandboxed, &data);
         for browser in &mut browsers {
+            if self.sandboxed
+                && browser.profiles_unknown == Some(ProfilesUnknown::NotPermitted)
+                && !browser.data.as_deref().is_some_and(is_chosen)
+            {
+                browser.profiles_unknown = Some(ProfilesUnknown::NotChosen);
+            }
             // The preview of Safari has profiles of its own.
             if browser.id.as_str() == SAFARI && !self.sandboxed {
                 safari::complete(browser, note().as_ref(), ffi::element::is_allowed);
@@ -411,10 +498,17 @@ impl Catalog for System {
     }
 
     fn open_permissions(&self, access: DataAccess) -> Result<(), PortError> {
-        if self.sandboxed {
+        // A browser can still be off in Files & Folders after the user has
+        // chosen its folder.
+        if self.sandboxed && access != DataAccess::BrowserProfiles {
             return Err(PortError::new(word!("mac-sandbox-access")));
         }
         run_open(&[permission_page(access).to_owned()])
+    }
+
+    #[cfg(feature = "mac-app-sandbox")]
+    fn allow_folder(&self, wanted: &Path, chosen: &Path) -> Result<(), PortError> {
+        access::allow(&FileStore::standard()?, wanted, chosen)
     }
 
     fn use_menus(&self) -> Result<(), PortError> {
@@ -877,6 +971,16 @@ impl Launcher for System {
                 || options.app_window
                 || !options.arguments.is_empty())
         {
+            if let Place::Browser {
+                browser,
+                profile: Some(profile),
+            } = place
+                && !options.new_window
+                && !options.app_window
+                && options.arguments.is_empty()
+            {
+                return Ok(self.open_in_profile(browser, profile, links, options.background)?);
+            }
             return Err(PortError::new(word!("mac-sandbox-arguments")).into());
         }
         if let Some((container, around)) = place.in_container() {
@@ -1526,9 +1630,11 @@ mod tests {
         let system = System { sandboxed: true };
         assert!(matches!(system.access(), TitleAccess::Never(_)));
         assert!(system.ask_for_access().is_err());
-        for access in [DataAccess::BrowserProfiles, DataAccess::SlackWorkspaces] {
-            assert!(system.open_permissions(access).is_err());
-        }
+        assert!(
+            system
+                .open_permissions(DataAccess::SlackWorkspaces)
+                .is_err()
+        );
         assert!(system.use_menus().is_err());
         assert!(system.shortcuts().is_err());
         assert!(matches!(
@@ -1580,6 +1686,14 @@ mod tests {
             assert_eq!(error.opened, 0);
             assert!(error.error.0.contains("App Sandbox"), "{error:?}");
         }
+    }
+
+    #[test]
+    fn the_container_is_not_the_home_of_the_user() {
+        let home = Path::new("/Users/me/Library/Containers/com.stokaro.viareto/Data");
+        assert_eq!(home_of_user(home), Path::new("/Users/me"));
+        let plain = Path::new("/Volumes/Library/me");
+        assert_eq!(home_of_user(plain), plain);
     }
 
     #[test]
@@ -1661,9 +1775,11 @@ mod tests {
         if system.sandboxed {
             for browser in &browsers {
                 let can = browser.capabilities;
-                assert!(!can.profiles && !can.private_window && !can.new_window);
+                assert!(!can.private_window && !can.new_window);
                 assert!(!can.arguments && !can.app_window);
-                assert!(browser.profiles.is_empty() && browser.data.is_none());
+                // Nobody has chosen a folder for the test.
+                assert!(can.profiles || browser.data.is_none());
+                assert!(can.profiles || browser.profiles.is_empty());
             }
         }
         let safari = browsers

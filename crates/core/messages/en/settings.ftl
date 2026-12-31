@@ -184,6 +184,16 @@ files-and-folders = Files & Folders…
 open-system-settings = Open System Settings
 # The label of that text.
 browsers-refused = Browser profile access
+# A text above a button for each browser. Each opens a panel of the system.
+browsers-folder-how = To show the profiles, Viareto needs your permission to read the browser’s folder. It changes nothing there.
+# A button. $browsers: Google Chrome, or the editions that share a folder.
+browsers-folder-allow = Allow { $browsers }…
+# The text in the panel, which shows the folder already. The button below it is
+# “Allow”.
+browsers-folder-title = Allow Viareto to read the profiles of { $browsers } in this folder. You do not have to select anything.
+browsers-folder-accept = Allow
+# The title of an alert. Its text says why, such as after another folder.
+browsers-folder-refused = Viareto can’t read the profiles
 # The label of the texts that follow. $name: Safari.
 browser-menu = { $name } profiles and private windows
 # Containers are tabs of Firefox with cookies of their own. The option is one

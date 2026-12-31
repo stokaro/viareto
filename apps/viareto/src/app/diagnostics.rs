@@ -229,6 +229,7 @@ fn button(finding: &Finding) -> Option<Button> {
         Fix::AllowMenus => say!("allow"),
         Fix::AllowTitles => say!("allow"),
         Fix::ChooseBrowser => say!("fix-browser"),
+        Fix::ShowBrowsers => say!("fix-browsers"),
         Fix::ShowRules => say!("fix-rules"),
         Fix::ClipboardOptions => say!("fix-options"),
     };

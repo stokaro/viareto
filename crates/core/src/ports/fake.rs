@@ -129,6 +129,8 @@ pub struct FakeSystem {
     pub shortcuts: RefCell<Availability<Vec<String>>>,
     /// The last permission page opened in the system's settings.
     pub permissions: Cell<Option<DataAccess>>,
+    /// The profiles in the folder of a browser that the user has to choose.
+    pub behind_folder: RefCell<Vec<Profile>>,
     /// What Safari has in its menu, and whether the system lets Viareto look.
     pub menu: RefCell<(Vec<Profile>, bool)>,
     /// The menu of Safari does not answer a link.
@@ -200,6 +202,7 @@ impl Default for FakeSystem {
             no_automations: Cell::default(),
             shortcuts: RefCell::new(Availability::unavailable("a program is typed")),
             permissions: Cell::default(),
+            behind_folder: RefCell::default(),
             menu: RefCell::default(),
             no_menu: Cell::default(),
             locked: RefCell::new(Availability::Available(false)),
@@ -312,6 +315,21 @@ impl Catalog for FakeSystem {
 
     fn open_permissions(&self, access: DataAccess) -> Result<(), PortError> {
         self.permissions.set(Some(access));
+        Ok(())
+    }
+
+    fn allow_folder(&self, wanted: &Path, chosen: &Path) -> Result<(), PortError> {
+        if wanted != chosen {
+            return Err(PortError::new("another folder"));
+        }
+        let mut browsers = self.browsers.borrow_mut();
+        for browser in browsers.iter_mut().filter(|browser| {
+            browser.profiles_unknown == Some(ProfilesUnknown::NotChosen)
+                && browser.data.as_deref() == Some(wanted)
+        }) {
+            browser.profiles_unknown = None;
+            browser.profiles.clone_from(&self.behind_folder.borrow());
+        }
         Ok(())
     }
 

@@ -263,7 +263,7 @@ fn panel(file: &FileDialog) -> Panel {
         FileUse::Open => Use::Open,
         FileUse::Save { name } => Use::Save(name.clone()),
         FileUse::App => Use::App,
-        FileUse::Folder => Use::Folder,
+        FileUse::Folder { .. } => Use::Folder,
     };
     Panel {
         title: file.title.clone(),

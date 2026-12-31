@@ -563,6 +563,9 @@ pub enum ProfilesUnknown {
     /// The system keeps other apps out of the browser's data until the user
     /// allows it.
     NotPermitted,
+    /// The sandbox of this edition keeps Viareto out until the user chooses the
+    /// folder with the browser's data.
+    NotChosen,
     Unreadable,
     /// The browser shows its profiles only in its menu, and the user has not
     /// said that Viareto shall use that.

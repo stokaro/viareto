@@ -160,7 +160,7 @@ A signal of the shell can carry a token, and so can a message of a click. The ap
 
 ### The sandboxed Mac application
 
-The [development variant](development.md#try-the-macos-sandbox) builds the application and its helper in one Cargo invocation. The system crate selects the sandbox restrictions at compile time. The catalog removes browser options requiring launch arguments. The launcher checks again before delivery, because a saved destination can predate the current capabilities. The automation port distinguishes an edition that cannot run shortcuts from a temporary failure to list them. Only the former removes the choice for new rules.
+The [development variant](development.md#try-the-macos-sandbox) builds the application and its helper in one Cargo invocation. The system crate selects the sandbox restrictions at compile time. The catalog removes browser options requiring launch arguments. A profile of Chrome, Chromium or Brave stays, because [a file can name it](decisions/mac-browser-profiles.md). The launcher checks again before delivery, because a saved destination can predate the current capabilities. The catalog opens the browser folders that the user has chosen and keeps them open until the program ends, because a window reads the pictures of the profiles later. The automation port distinguishes an edition that cannot run shortcuts from a temporary failure to list them. Only the former removes the choice for new rules.
 
 The sandboxed program can still receive commands from Shortcuts or Focus. It hosts the [App Intents](shortcuts.md#how-it-works) in the desktop executable. The Swift code uses the private socket of the container and waits for the resident to start. The command crosses the same boundary as in the standard build. Only the resident starts the helper, and only the helper runs the requested CLI operation. Neither process needs a sandbox exception or a shared app group.
 
@@ -283,6 +283,7 @@ Viareto reads the clipboard when the user opens the copied link, and after each 
 | Links into the containers of Firefox | [decisions/firefox-containers.md](decisions/firefox-containers.md) |
 | Mail links and other files | [decisions/scope-beyond-web-links.md](decisions/scope-beyond-web-links.md) |
 | Safari's profiles and private windows | [decisions/safari-profiles.md](decisions/safari-profiles.md) |
+| Browser profiles in the sandboxed Mac application | [decisions/mac-browser-profiles.md](decisions/mac-browser-profiles.md) |
 | The texts of the interface | [decisions/translation.md](decisions/translation.md) |
 | Settings for several computers | [decisions/shared-settings.md](decisions/shared-settings.md) |
 | Crash reports | [decisions/crash-reports.md](decisions/crash-reports.md) |

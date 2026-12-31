@@ -49,6 +49,9 @@ system-not-found = путь { $path } не существует
 mac-folder-remember = Viareto не удалось сохранить разрешение на доступ к этой папке. Выберите папку ещё раз.
 mac-folder-denied = У Viareto нет доступа к этой папке. Проверьте, доступна ли она. Если нужно, отключите общие настройки и выберите папку заново.
 
+# The user has chosen another folder than the one of the browser.
+mac-other-folder = Профили находятся в другой папке: { $folder }. Откройте панель ещё раз и выберите её.
+
 ## Default browser
 
 mac-default-ask = macOS принимает запрос только от самого приложения. Используйте его меню

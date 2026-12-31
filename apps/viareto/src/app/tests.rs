@@ -1077,6 +1077,82 @@ fn a_browser_without_profiles_in_the_list_has_its_reason_there() {
 }
 
 #[test]
+fn a_sandboxed_edition_asks_for_the_folder_of_each_browser() {
+    use viareto_core::ports::fake::{browser, profile};
+    use viareto_core::target::{Family, ProfilesUnknown};
+
+    let prepare = |system: &FakeSystem| {
+        *system.behind_folder.borrow_mut() =
+            vec![profile("Default", "Home"), profile("Profile 1", "Work")];
+        let mut browsers = system.browsers.borrow_mut();
+        browsers.clear();
+        for (id, name, data) in [
+            ("chrome", "Google Chrome", "/data/Chrome"),
+            ("edge", "Microsoft Edge", "/data/Edge"),
+            ("edge-too", "Another Edge", "/data/Edge"),
+        ] {
+            let mut item = browser(id, name, Family::Chromium);
+            item.profiles_unknown = Some(ProfilesUnknown::NotChosen);
+            item.data = Some(data.into());
+            browsers.push(item);
+        }
+    };
+    let mut bench = Bench::started(Platform::Macos, true, prepare, |_| {});
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    let buttons = |bench: &Bench| {
+        let row = find_row(bench.form(), "profiles-folders")?;
+        let Control::Note { buttons, .. } = &row.control else {
+            panic!("{:?}", row.control);
+        };
+        let labels = buttons.iter().map(|button| button.label.clone());
+        Some(labels.collect::<Vec<_>>())
+    };
+    assert_eq!(
+        buttons(&bench).unwrap(),
+        [
+            "Allow Google Chrome…",
+            "Allow Microsoft Edge, Another Edge…"
+        ]
+    );
+    // No page of the system settings helps here, and no other note repeats it.
+    assert!(find_row(bench.form(), "profiles-refused").is_none());
+    assert!(find_row(bench.form(), "no-profiles").is_none());
+
+    let choose = |bench: &mut Bench, button: &str, folder: &str| {
+        bench.press(Surface::Settings, button, &[]);
+        let Some(Dialog::File(panel)) = bench.dialog() else {
+            panic!("{:?}", bench.dialog());
+        };
+        let start = match &panel.purpose {
+            viareto_ui_model::FileUse::Folder { start } => start.clone(),
+            other => panic!("{other:?}"),
+        };
+        bench.set("profiles-folder", Change::Files(vec![folder.into()]));
+        start.unwrap()
+    };
+    // The panel starts in the folder of the second button.
+    let start = choose(&mut bench, "allow-folder/1", "/somewhere");
+    assert_eq!(start, std::path::Path::new("/data/Edge"));
+    assert!(
+        matches!(bench.dialog(), Some(Dialog::Alert(alert)) if alert.text == "another folder"),
+        "{:?}",
+        bench.dialog()
+    );
+    bench.press(Surface::Settings, "close", &[]);
+    assert_eq!(buttons(&bench).unwrap().len(), 2);
+
+    choose(&mut bench, "allow-folder/0", "/data/Chrome");
+    assert_eq!(
+        buttons(&bench).unwrap(),
+        ["Allow Microsoft Edge, Another Edge…"]
+    );
+    let list = format!("{:?}", bench.row("shown").control);
+    assert!(list.contains("Work"), "{list}");
+    choose(&mut bench, "allow-folder/0", "/data/Edge");
+    assert_eq!(buttons(&bench), None);
+}
+
+#[test]
 fn the_menu_of_safari_is_used_when_the_user_wants_it() {
     use viareto_core::ports::TitleAccess;
     use viareto_core::ports::fake::profile;

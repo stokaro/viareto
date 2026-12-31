@@ -88,7 +88,7 @@ pub fn panel() -> FileDialog {
         key: FOLDER.into(),
         title: say!("folder-choose-title"),
         accept: say!("folder-choose-now"),
-        purpose: FileUse::Folder,
+        purpose: FileUse::Folder { start: None },
         kinds: Vec::new(),
     }
 }

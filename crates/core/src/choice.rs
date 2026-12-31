@@ -5,6 +5,7 @@
 //! and the settings, and it makes the user's changes to the list.
 
 use std::fmt;
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -196,6 +197,7 @@ impl ProfileProblem {
             Self::Unknown(ProfilesUnknown::NotPermitted) => {
                 say!("profiles-not-permitted", name = name)
             }
+            Self::Unknown(ProfilesUnknown::NotChosen) => say!("profiles-not-chosen", name = name),
             Self::Unknown(ProfilesUnknown::Unreadable) => say!("profiles-unreadable", name = name),
             Self::Unknown(ProfilesUnknown::MenuUnused) => say!("profiles-menu-unused", name = name),
             Self::Unknown(ProfilesUnknown::MenuNotPermitted) => {
@@ -241,6 +243,30 @@ pub fn denied_profile_names(browsers: &[Browser], platform: Platform) -> Option<
         }
     }
     (!names.is_empty()).then(|| names.join(word!("list-comma")))
+}
+
+/// The folders that the user can choose in this edition to get the profiles
+/// into the list, each with the names of its browsers. Editions of one browser
+/// can share a folder.
+pub fn folders_to_choose(browsers: &[Browser]) -> Vec<(String, &Path)> {
+    let mut folders: Vec<(String, &Path)> = Vec::new();
+    for browser in browsers.iter().filter(|browser| {
+        browser.is_browser
+            && browser.capabilities.profiles
+            && browser.profiles_unknown == Some(ProfilesUnknown::NotChosen)
+    }) {
+        let Some(data) = browser.data.as_deref() else {
+            continue;
+        };
+        match folders.iter_mut().find(|(_, folder)| *folder == data) {
+            Some((names, _)) => {
+                names.push_str(word!("list-comma"));
+                names.push_str(&browser.name);
+            }
+            None => folders.push((browser.name.clone(), data)),
+        }
+    }
+    folders
 }
 
 /// One line per reason, in order of first appearance in the list.
