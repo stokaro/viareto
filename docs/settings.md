@@ -10,7 +10,7 @@ Viareto keeps the settings and the rules in one JSON file, `settings.json`. The 
 | Windows | `%APPDATA%\Viareto\settings.json` | `history.json`, `memory.json` and `waiting.json` in the same folder |
 | Linux | `$XDG_CONFIG_HOME/viareto/settings.json`, by default in `~/.config` | `history.json`, `memory.json` and `waiting.json` in `$XDG_STATE_HOME/viareto`, by default in `~/.local/state` |
 
-The [sandboxed Mac build](development.md#try-the-macos-sandbox) uses the home directory of its own container. The settings and history are under `Library/Application Support/Viareto` there. The listener uses `.viareto` directly under the container home to keep the socket path short. The ordinary desktop and standalone CLI keep their existing paths.
+The [sandboxed Mac build](development.md#try-the-macos-sandbox) uses the home directory of its own container. The settings and history are under `Library/Application Support/Viareto` there. The listener uses `.viareto` directly under the container home to keep the socket path short. The ordinary desktop and standalone CLI keep their existing paths. `access.json` beside the history has the permissions to read the folders of [browsers with profiles](decisions/mac-browser-profiles.md). They are worth nothing on another computer and are not part of an export. Links for a profile are in files in `Viareto Links`, in the folder for temporary files of the container, for ten minutes.
 
 `VIARETO_DATA_DIR` names one folder for all files instead. Use it for tests and for trying a build without touching the real settings.
 
@@ -226,6 +226,7 @@ Every browser opens links. For profiles, private windows and new windows Viareto
 | `data` | The folder with `Local State` (Chromium) or `profiles.ini` (Firefox), relative to `~/Library/Application Support` on macOS, and to the folder for configuration on Linux, or to the home folder when it begins with `~/`. On Windows it is relative to `%LOCALAPPDATA%` for Chromium and to `%APPDATA%` for Firefox. The first folder that has the file counts |
 | `profiles`, `private-window` | `false` when the browser does not have them |
 | `private` | The switch for a private window of a Chromium browser that has its own, such as `--inprivate` |
+| `profile-file` | Only for the sandboxed Mac application: `true` when a Chromium browser opens [a file that names the profile](decisions/mac-browser-profiles.md). Try it first: Edge declares such files and downloads them, and the link is lost |
 | `app-window` | `true` when the switch `--app=` of a Chromium browser opens a page in a window without tabs. Try it first: a browser without the switch opens nothing |
 
 A field that Viareto does not know is a mistake here, so that a typing error shows. With a mistake nothing in the file counts. The page Diagnostics and `viareto-cli doctor` say what the mistake is, and otherwise which entries the file adds and replaces. The application reads the file when it starts, so start it again after a change. Viareto never writes this file, and it is not part of an export.

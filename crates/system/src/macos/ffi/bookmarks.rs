@@ -1,4 +1,4 @@
-//! A security-scoped bookmark for one user-selected settings folder.
+//! A security-scoped bookmark for one folder that the user has chosen.
 //! <https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox>
 
 use std::io::Cursor;
@@ -14,6 +14,16 @@ use objc2_core_foundation::{
 use plist::{Dictionary, Value};
 use viareto_core::ports::{FolderAccess, FolderGrant, PortError};
 use viareto_core::word;
+
+/// What Viareto may do in the folder.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Rights {
+    Read,
+    Write,
+}
+
+/// Marks a grant for reading. Its renewal must not ask for more.
+const READ_ONLY: &str = "read-only";
 
 fn denied() -> PortError {
     PortError::new(word!("mac-folder-denied"))
@@ -31,28 +41,27 @@ fn identity(folder: &Path) -> Option<String> {
     Some(format!("{}-{}", info.ino(), created.as_nanos()))
 }
 
-fn bookmark(url: &CFURL, folder: &Path) -> Result<FolderGrant, PortError> {
+fn bookmark(url: &CFURL, folder: &Path, rights: Rights) -> Result<FolderGrant, PortError> {
     let failed = || PortError::new(word!("mac-folder-remember"));
     let chosen = identity(folder).ok_or_else(failed)?;
+    let options = match rights {
+        Rights::Read => Create::WithSecurityScope | Create::SecurityScopeAllowOnlyReadAccess,
+        Rights::Write => Create::WithSecurityScope,
+    };
     // SAFETY: the URL is live. A null allocator selects the default. No
     // extra properties, relative URL or error are requested. With no
     // relative URL this is an app-scoped bookmark.
-    let bytes = unsafe {
-        CFURL::new_bookmark_data(
-            None,
-            Some(url),
-            Create::WithSecurityScope,
-            None,
-            None,
-            ptr::null_mut(),
-        )
-    };
+    let bytes =
+        unsafe { CFURL::new_bookmark_data(None, Some(url), options, None, None, ptr::null_mut()) };
     let mut record = Dictionary::new();
     record.insert("directory".into(), Value::String(chosen));
     record.insert(
         "bookmark".into(),
         Value::Data(bytes.ok_or_else(failed)?.to_vec()),
     );
+    if rights == Rights::Read {
+        record.insert(READ_ONLY.into(), Value::Boolean(true));
+    }
     let mut stored = Vec::new();
     Value::Dictionary(record)
         .to_writer_binary(&mut stored)
@@ -60,9 +69,9 @@ fn bookmark(url: &CFURL, folder: &Path) -> Result<FolderGrant, PortError> {
     Ok(FolderGrant(stored))
 }
 
-pub(crate) fn remember(folder: &Path) -> Result<FolderGrant, PortError> {
+pub(crate) fn remember(folder: &Path, rights: Rights) -> Result<FolderGrant, PortError> {
     let url = CFURL::from_directory_path(folder).ok_or_else(denied)?;
-    bookmark(&url, folder)
+    bookmark(&url, folder, rights)
 }
 
 struct Scope {
@@ -99,6 +108,10 @@ pub(crate) fn reopen(
         .get("bookmark")
         .and_then(Value::as_data)
         .ok_or_else(denied)?;
+    let rights = match record.contains_key(READ_ONLY) {
+        true => Rights::Read,
+        false => Rights::Write,
+    };
     let data = CFData::from_bytes(bytes);
     let options = Resolve::CFURLBookmarkResolutionWithSecurityScope
         | Resolve::CFURLBookmarkResolutionWithoutUIMask
@@ -139,7 +152,7 @@ pub(crate) fn reopen(
         return Err(denied());
     }
     if stale != 0 {
-        access.renewed = Some(bookmark(&access.url, folder)?);
+        access.renewed = Some(bookmark(&access.url, folder, rights)?);
     }
     Ok(Box::new(access))
 }
@@ -154,7 +167,7 @@ mod tests {
         let folder = area.path().canonicalize().unwrap();
         assert!(reopen(&folder, None).is_err());
         assert!(reopen(&folder, Some(&FolderGrant(vec![1, 2, 3]))).is_err());
-        let grant = remember(&folder).unwrap();
+        let grant = remember(&folder, Rights::Write).unwrap();
         let other = folder.join("other");
         std::fs::create_dir(&other).unwrap();
         assert!(reopen(&other, Some(&grant)).is_err());
@@ -162,7 +175,7 @@ mod tests {
             let _access = reopen(&folder, Some(&grant)).unwrap();
             std::fs::write(folder.join("viareto.json"), b"{}").unwrap();
         }
-        let grant = remember(&other).unwrap();
+        let grant = remember(&other, Rights::Read).unwrap();
         let alias = folder.join("alias");
         std::os::unix::fs::symlink(&other, &alias).unwrap();
         assert!(reopen(&alias, Some(&grant)).is_ok());

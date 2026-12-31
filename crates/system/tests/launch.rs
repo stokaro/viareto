@@ -205,6 +205,68 @@ mod on {
         assert!(error.error.0.contains("does not exist"), "{error:?}");
     }
 
+    /// Without an argument the profile comes in a file, one for each link.
+    #[cfg(feature = "mac-app-sandbox")]
+    #[test]
+    fn a_profile_arrives_in_a_file_that_the_browser_declares() {
+        use viareto_core::target::ProfileId;
+
+        if !has_windows() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("log");
+        let bundle = takes_events(folder.path(), &log);
+        let place = |id: &str| {
+            let mut browser = browser(id, "Fake", Family::Chromium);
+            browser.path = bundle.path.clone();
+            Place::Browser {
+                browser,
+                profile: Some(ProfileId::new("Profile 1")),
+            }
+        };
+        let give = |id, links: &[Link]| System::default().open(&place(id), links, &BEHIND);
+        let open = |links: &[Link]| give("com.google.Chrome", links);
+
+        // This version of the browser knows nothing about such files.
+        let error = open(&links(AWKWARD)).unwrap_err();
+        assert_eq!(error.opened, 0);
+        assert!(error.error.0.contains("App Sandbox"), "{error:?}");
+
+        let kinds = r#"[{"CFBundleTypeRole": "Viewer", "LSHandlerRank": "None",
+            "LSItemContentTypes": ["org.chromium.shortcut"]}]"#;
+        run(Command::new("/usr/bin/plutil")
+            .args(["-replace", "CFBundleDocumentTypes", "-json", kinds])
+            .arg(bundle.path.join("Contents/Info.plist")));
+        run(Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&bundle.path));
+
+        // Edge would download the file, and nobody has tried the other one.
+        for id in ["com.microsoft.edgemac", "com.example.fake"] {
+            assert_eq!(give(id, &links(AWKWARD)).unwrap_err().opened, 0);
+        }
+        // The browser would pass over this one, and the link would be lost.
+        let page = Link::parse("file:///tmp/page.html").unwrap();
+        assert_eq!(open(&[page]).unwrap_err().opened, 0);
+        assert!(!log.exists());
+
+        let sent = links(AWKWARD);
+        open(&sent).unwrap();
+        let mut arrived = Vec::new();
+        for line in lines(&log, sent.len()) {
+            let file = line.strip_prefix("file ").expect("a file");
+            let content = plist::Value::from_file(file).unwrap();
+            let fields = content.as_dictionary().unwrap();
+            assert_eq!(fields["CrProfile"].as_string(), Some("Profile 1"));
+            arrived.push(fields["URL"].as_string().unwrap().to_owned());
+            // The test does not leave them for the next one to sweep.
+            fs::remove_file(file).unwrap();
+        }
+        let expected: Vec<_> = sent.iter().map(Link::to_string).collect();
+        assert_eq!(arrived, expected);
+    }
+
     #[test]
     fn links_arrive_as_events_in_one_launch() {
         if !has_windows() {

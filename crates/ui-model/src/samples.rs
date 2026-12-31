@@ -129,7 +129,7 @@ pub fn dialogs() -> Vec<(Surface, Dialog)> {
                 key: "folder".into(),
                 title: "Choose a Folder".into(),
                 accept: "Use This Folder".into(),
-                purpose: FileUse::Folder,
+                purpose: FileUse::Folder { start: None },
                 kinds: Vec::new(),
             }),
         ),

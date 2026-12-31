@@ -4,6 +4,7 @@
 //! `tests::NOT_IN_THE_WINDOW` names. A row that needs something the platform
 //! does not have is left out; the feature ledger knows which.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use viareto_core::catalog::is_built;
@@ -25,9 +26,9 @@ use viareto_core::sync::{Folder, Renamed};
 use viareto_core::target::{AppId, Browser, Launch, ProfilesUnknown, Target};
 use viareto_core::text::{self, LANGUAGES};
 use viareto_ui_model::{
-    Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, Form, Icon,
-    Item, Items, Key, Page, Reorder, Row, Search, Section, SelectedPath, Sheet, Symbol, TextField,
-    TextKind, Tone,
+    Alert, Button, ButtonLook, ButtonRole, Change, Choice, Content, Control, Dialog, FileDialog,
+    FileUse, Form, Icon, Item, Items, Key, Page, Reorder, Row, Search, Section, SelectedPath,
+    Sheet, Symbol, TextField, TextKind, Tone,
 };
 
 use super::diagnostics::{CHECK_AGAIN, DIAGNOSTICS, Diagnostics, SEND_TEST_LINK};
@@ -78,6 +79,9 @@ const FOR_EXTENSION: &str = "for-extension";
 const FORGET_MISSING: &str = "forget-missing";
 const USE_MENUS: &str = "use-menus";
 const OPEN_PERMISSIONS: &str = "open-permissions";
+const ALLOW_FOLDER: &str = "allow-folder";
+/// The panel for the folder of a browser.
+const PROFILES_FOLDER: &str = "profiles-folder";
 const ADD_HOST: &str = "add-host";
 /// In the menu of a browser.
 const LAUNCH: &str = "arguments";
@@ -369,6 +373,11 @@ pub enum Wish {
     AskForTitles,
     /// Uses the menu of Safari, where its profiles are.
     UseMenus,
+    /// Reads the profiles of a browser in the folder that the user has chosen.
+    AllowFolder {
+        wanted: PathBuf,
+        chosen: SelectedPath,
+    },
     /// Shows the window of the first start.
     Welcome,
     /// Opens the editor for the rule with this identity, or for a new one.
@@ -426,6 +435,11 @@ enum Open {
     Report(String),
     /// The panel for the folder of several computers.
     ChooseFolder,
+    /// The panel for the folder with the profiles of these browsers.
+    ChooseProfiles {
+        names: String,
+        folder: PathBuf,
+    },
     /// It has settings already.
     Folder(folder::Chosen),
     ImportFile,
@@ -1039,6 +1053,7 @@ impl Window {
             Change::Pressed(_) => match rules::setup(key, seen) {
                 Some(wish) => wish,
                 None if self.launch_pressed(key, settings, seen) => Wish::Nothing,
+                None if self.folder_pressed(key, seen) => Wish::Nothing,
                 None if key.as_str() == SAVE_LAUNCH => self.save_launch(seen),
                 None => self.pressed(key.as_str(), settings),
             },
@@ -1143,7 +1158,15 @@ impl Window {
                 None => Wish::Nothing,
             },
             Change::Files(files) => {
-                if let Some(Open::AppFor(service)) = self.open.take()
+                let open = self.open.take();
+                if let Some(Open::ChooseProfiles { folder, .. }) = open {
+                    let chosen = files.first().cloned();
+                    return chosen.map_or(Wish::Nothing, |chosen| Wish::AllowFolder {
+                        wanted: folder,
+                        chosen,
+                    });
+                }
+                if let Some(Open::AppFor(service)) = open
                     && let Some(file) = files.first()
                 {
                     self.naming = Some(service);
@@ -1208,7 +1231,7 @@ impl Window {
             Some(Fix::OpenPermissions(access)) => return Wish::Job(Job::OpenPermissions(access)),
             Some(Fix::AllowTitles) => return Wish::AskForTitles,
             Some(Fix::AllowMenus) => return Wish::UseMenus,
-            Some(Fix::ChooseBrowser) => return self.turn_to(BROWSERS),
+            Some(Fix::ChooseBrowser | Fix::ShowBrowsers) => return self.turn_to(BROWSERS),
             Some(Fix::ShowRules) => return self.turn_to(RULES),
             Some(Fix::ClipboardOptions) => return self.turn_to(LINKS),
             None => {}
@@ -1304,6 +1327,19 @@ impl Window {
             _ => {}
         }
         Wish::Nothing
+    }
+
+    /// Opens the panel for the folder of a browser. `false` for the key of
+    /// anything else.
+    fn folder_pressed(&mut self, key: &Key, seen: &Seen) -> bool {
+        let folders = choice::folders_to_choose(&seen.browsers);
+        let mut folders = folders.into_iter().enumerate();
+        let Some((_, (names, folder))) = folders.find(|(at, _)| allow_folder(*at) == *key) else {
+            return false;
+        };
+        let folder = folder.to_owned();
+        self.open = Some(Open::ChooseProfiles { names, folder });
+        true
     }
 
     /// Opens the arguments of a browser. `false` for the key of anything else.
@@ -1744,6 +1780,15 @@ fn dialog(open: &Open, settings: &Settings, seen: &Seen, desktop: Desktop<'_>) -
             })
         }
         Open::ChooseFolder => Dialog::File(folder::panel()),
+        Open::ChooseProfiles { names, folder } => Dialog::File(FileDialog {
+            key: PROFILES_FOLDER.into(),
+            title: say!("browsers-folder-title", browsers = names),
+            accept: say!("browsers-folder-accept"),
+            purpose: FileUse::Folder {
+                start: Some(folder.clone()),
+            },
+            kinds: Vec::new(),
+        }),
         Open::Folder(chosen) => chosen.alert(settings.rules.len(), cancel()),
         Open::ImportFile => Dialog::File(rules::import_panel()),
         Open::ExportFile => Dialog::File(rules::export_panel()),
@@ -1816,12 +1861,21 @@ fn missing(settings: &Settings, seen: &Seen) -> Option<Row> {
     Some(Row::new("missing", say!("browsers-missing"), control))
 }
 
+/// The button for one of [`choice::folders_to_choose`].
+fn allow_folder(at: usize) -> Key {
+    Key::from(ALLOW_FOLDER).part(&at.to_string())
+}
+
 /// Says which browsers are without their profiles in the list, and why.
 fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
     let mut others = Vec::new();
     let mut safari = None;
     for browser in seen.browsers.iter().filter(|browser| {
-        browser.is_browser && browser.profiles_unknown != Some(ProfilesUnknown::NotPermitted)
+        let has_row = matches!(
+            browser.profiles_unknown,
+            Some(ProfilesUnknown::NotPermitted | ProfilesUnknown::NotChosen)
+        );
+        browser.is_browser && !has_row
     }) {
         if let Some(row) = menu(browser, seen) {
             safari.get_or_insert(row);
@@ -1830,6 +1884,22 @@ fn without_profiles(seen: &Seen, platform: Platform) -> Vec<Row> {
         }
     }
     let mut rows = Vec::new();
+    let folders = choice::folders_to_choose(&seen.browsers);
+    if !folders.is_empty() {
+        let folders = folders.into_iter().enumerate();
+        let buttons = folders.map(|(at, (names, _))| {
+            Button::new(
+                allow_folder(at),
+                say!("browsers-folder-allow", browsers = names),
+            )
+        });
+        let text = say!("browsers-folder-how");
+        rows.push(Row::new(
+            "profiles-folders",
+            say!("browsers-refused"),
+            super::shell::note(Tone::Info, text, buttons.collect()),
+        ));
+    }
     if let Some(names) = choice::denied_profile_names(&seen.browsers, platform) {
         let (text, buttons) = if platform == Platform::Macos {
             (
@@ -1886,7 +1956,9 @@ fn menu(browser: &Browser, seen: &Seen) -> Option<Row> {
             say!("browser-menu-unseen", browser = name),
             Button::new(USE_MENUS, say!("browser-menu-look")),
         ),
-        ProfilesUnknown::NotPermitted | ProfilesUnknown::Unreadable => return None,
+        ProfilesUnknown::NotPermitted
+        | ProfilesUnknown::NotChosen
+        | ProfilesUnknown::Unreadable => return None,
     };
     let control = super::shell::note(tone, text, vec![button]);
     let label = say!("browser-menu", name = name);

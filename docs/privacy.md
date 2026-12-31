@@ -27,6 +27,8 @@ Other things leave your computer only because you ask for them:
 | --- | --- | --- |
 | Your settings and rules | [The settings file](settings.md#locations) | With "Delete Everything" |
 | Permission to reuse a shared settings folder in the sandboxed Mac application | The local [`shared.json`](settings.md#several-computers) only. The permission stays out of exports and the shared folder | Stopping sharing removes the active file. "Delete Everything" also removes local copies left by a damaged file or an interrupted write |
+| Permission to read the folder of a browser in the sandboxed Mac application | `access.json`, only after "Allow…" on the page Browsers. Viareto reads the names and pictures of the profiles there and writes nothing | With "Delete Everything" |
+| A link for a browser profile in the sandboxed Mac application | A file in the temporary folder of the container, which [tells the browser the profile](decisions/mac-browser-profiles.md) | After ten minutes, or with the next start of Viareto after that |
 | The last 100 links | `history.json`, only while "Keep a history of opened links" is on. Links in private windows are left out | With "Clear History…" or "Delete Everything" |
 | The last choice for a site | `memory.json`, only while "Mark the last choice for a site" is on | When you turn it off, or with the history |
 | Links that wait for your answer | `waiting.json` | When you have answered |
@@ -37,9 +39,9 @@ On macOS and Linux only your account can read these files. The log shows links w
 
 The [browser extension](browser-extension.md) reads no page. For the sites that you name, it hands the address of a clicked link to Viareto on the same computer.
 
-The sandboxed Mac application keeps a panel's temporary permission only while processing the selection. This includes reading or writing a rules file, identifying an application and checking a shared folder. It releases access when the operation finishes or is canceled. The [saved permission for a shared folder](settings.md#several-computers) is separate.
+The sandboxed Mac application keeps a panel's temporary permission only while processing the selection. This includes reading or writing a rules file, identifying an application and checking a shared folder. It releases access when the operation finishes or is canceled. The saved permissions for a [shared folder](settings.md#several-computers) and for the folder of a browser are separate.
 
-The [Mac sandbox build](development.md#try-the-macos-sandbox) has permission for [outgoing connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.client) to expand short links and [files you choose](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write) for import and export. It has no entitlement for incoming network connections. It skips browser profiles, Slack workspace files and reading other applications' window titles.
+The [Mac sandbox build](development.md#try-the-macos-sandbox) has permission for [outgoing connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.client) to expand short links and [files you choose](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write) for import and export. It has no entitlement for incoming network connections. It reads browser profiles only in folders that you choose. It skips Slack workspace files and reading other applications' window titles.
 
 ## Store experiments
 

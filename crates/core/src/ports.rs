@@ -9,6 +9,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::Serialize;
 
 use crate::automation::Context;
@@ -115,6 +116,14 @@ pub trait Catalog {
     /// Opens the relevant page in System Settings without granting access.
     fn open_permissions(&self, _access: DataAccess) -> Result<(), PortError> {
         Err(PortError::new(word!("port-no-settings")))
+    }
+
+    /// The user has chosen a folder in a panel of the system, so that Viareto
+    /// can read the profiles of a browser. `wanted` is the folder with the
+    /// browser's data. Only an edition in a sandbox needs that, see
+    /// [`ProfilesUnknown::NotChosen`](crate::target::ProfilesUnknown).
+    fn allow_folder(&self, _wanted: &Path, _chosen: &Path) -> Result<(), PortError> {
+        Err(PortError::new(word!("port-no-folder")))
     }
 
     /// The user wants the profiles that a browser shows only in its menu. The
@@ -808,6 +817,9 @@ pub enum Record {
     /// The profiles that Safari had in its menu the last time. It is there
     /// when the user wants them.
     Safari,
+    /// The folders of browsers that the user lets a sandboxed edition read, see
+    /// [`Catalog::allow_folder`]. It is worth nothing on another computer.
+    Access,
     /// Browsers that Viareto does not know, see
     /// [`add_local`](crate::browsers::add_local). Only the user writes it.
     Browsers,
@@ -815,7 +827,7 @@ pub enum Record {
 
 impl Record {
     /// The files that Viareto writes.
-    pub const ALL: [Record; 7] = [
+    pub const ALL: [Record; 8] = [
         Record::Settings,
         Record::History,
         Record::Memory,
@@ -823,6 +835,7 @@ impl Record {
         Record::Shared,
         Record::Crash,
         Record::Safari,
+        Record::Access,
     ];
 
     pub const fn file_name(self) -> &'static str {
@@ -835,6 +848,7 @@ impl Record {
             Record::Managed => "managed.json",
             Record::Crash => "crash.json",
             Record::Safari => "safari.json",
+            Record::Access => "access.json",
             Record::Browsers => "browsers.json",
         }
     }
@@ -950,6 +964,18 @@ pub trait Store {
 /// the document for other computers, an export or a diagnostic.
 #[derive(Clone, Eq, PartialEq)]
 pub struct FolderGrant(pub Vec<u8>);
+
+impl FolderGrant {
+    /// The form for a file.
+    pub fn to_text(&self) -> String {
+        BASE64_STANDARD.encode(&self.0)
+    }
+
+    /// `None` when a file has something else there.
+    pub fn from_text(text: &str) -> Option<FolderGrant> {
+        BASE64_STANDARD.decode(text).ok().map(FolderGrant)
+    }
+}
 
 impl fmt::Debug for FolderGrant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

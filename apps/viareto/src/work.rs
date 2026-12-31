@@ -2,7 +2,7 @@
 //! browser. None of it runs on the thread of the windows.
 
 use crate::edition::{Choices, Edition};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -267,6 +267,13 @@ pub enum Job {
     UseMenus {
         apps: Vec<AppId>,
     },
+    /// The user has chosen the folder with the profiles of a browser. Afterward
+    /// it looks at everything again.
+    AllowFolder {
+        wanted: PathBuf,
+        chosen: SelectedPath,
+        apps: Vec<AppId>,
+    },
     /// Asks the system to make Viareto the default browser.
     Register,
     /// Takes Viareto out of the system's list of browsers. These get the
@@ -337,6 +344,8 @@ impl Job {
 #[derive(Debug)]
 pub enum Outcome {
     Seen(Seen),
+    /// Why the folder that the user has chosen does not help.
+    NotAllowed(String),
     Access(Access),
     Routed(Routed),
     /// The app that opens links now.
@@ -647,6 +656,14 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
         Job::UseMenus { apps } => match desk.ports.catalog.use_menus() {
             Ok(()) => Outcome::Seen(look(apps, desk)),
             Err(error) => Outcome::Done(Err(say!("did-not-work", error = error.to_string()))),
+        },
+        Job::AllowFolder {
+            wanted,
+            chosen,
+            apps,
+        } => match desk.ports.catalog.allow_folder(&wanted, &chosen) {
+            Ok(()) => Outcome::Seen(look(apps, desk)),
+            Err(error) => Outcome::NotAllowed(error.to_string()),
         },
         Job::Register => Outcome::Registered(
             desk.registration

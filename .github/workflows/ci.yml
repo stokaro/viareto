@@ -184,6 +184,8 @@ jobs:
         run: |
           cargo xtask sandbox
           bash xtask/src/check-sandbox.sh target/sandbox/Viareto.app
+      - name: Open links in the profiles of Chrome from the App Sandbox
+        run: bash xtask/src/check-browser-profiles.sh target/sandbox/Viareto.app
       - name: Choose an external settings folder in a disposable App Sandbox
         run: bash xtask/src/check-folder-panel.sh
       - name: Keep what explains a failure

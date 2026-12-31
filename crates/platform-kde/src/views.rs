@@ -331,7 +331,7 @@ fn dialog(dialog: &Dialog) -> Value {
                 FileUse::Open => ("open", ""),
                 FileUse::App => ("app", ""),
                 FileUse::Save { name } => ("save", name.as_str()),
-                FileUse::Folder => ("folder", ""),
+                FileUse::Folder { .. } => ("folder", ""),
             };
             #[cfg(feature = "qt")]
             let apps = if file.purpose == FileUse::App {

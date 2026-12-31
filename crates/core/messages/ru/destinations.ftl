@@ -3,6 +3,7 @@
 ## The profiles of a browser called $name
 
 profiles-not-permitted = Нет доступа к профилям { $name }.
+profiles-not-chosen = Viareto пока не может прочитать профили { $name }. Разрешить это можно в настройках на странице «Браузеры».
 profiles-unreadable = Не удалось прочитать профили { $name }.
 profiles-menu-unused = Профили { $name } доступны в меню браузера. Разрешить Viareto использовать его можно в настройках на странице «Браузеры».
 profiles-menu-forbidden = Система не разрешает этой программе использовать меню { $name }.
@@ -90,6 +91,7 @@ name-workspace = { $name } ({ $workspace })
 ## Reasons from the system or a script
 
 port-no-settings = в системе нет такой настройки
+port-no-folder = этой версии не нужно разрешение на доступ к папке
 port-no-menu = здесь ни один браузер не предоставляет профили через меню
 port-no-automations = в системе нет списка автоматизаций
 port-no-run = в этой сборке нельзя запускать автоматизации

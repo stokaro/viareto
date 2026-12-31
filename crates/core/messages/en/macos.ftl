@@ -49,6 +49,9 @@ system-not-found = { $path } does not exist
 mac-folder-remember = Viareto could not save permission to use this folder. Choose the folder again.
 mac-folder-denied = Viareto cannot access this folder. Check that it is available. If necessary, stop sharing settings and choose the folder again.
 
+# The user has chosen another folder than the one of the browser.
+mac-other-folder = The profiles are in another folder: { $folder }. Open the panel again and choose that one.
+
 ## Default browser
 
 mac-default-ask = macOS asks for this only in the name of the application: use its menu

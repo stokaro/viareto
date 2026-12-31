@@ -22,11 +22,17 @@ pub fn describe(wanted: &FileDialog, mtm: MainThreadMarker) -> Retained<NSSavePa
             panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&text(APPS))));
             panel.into_super()
         }
-        FileUse::Folder => {
+        FileUse::Folder { start } => {
             let panel = open(mtm);
             panel.setCanChooseFiles(false);
             panel.setCanChooseDirectories(true);
-            panel.setCanCreateDirectories(true);
+            panel.setCanCreateDirectories(start.is_none());
+            if let Some(start) = start {
+                // It can be in the Library, which the panel does not list.
+                let start =
+                    NSURL::fileURLWithPath_isDirectory(&text(&start.to_string_lossy()), true);
+                panel.setDirectoryURL(Some(&start));
+            }
             // AppKit only accepts the initial directory before presentation.
             #[cfg(feature = "probe")]
             if let Some(start) = super::with(|state| state.next_folder.take()) {
