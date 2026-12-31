@@ -23,7 +23,8 @@ register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServ
 cleanup() {
     /usr/bin/pkill -f "^$work/" || true
     for bundle in "$work"/*.app; do "$register" -u "$bundle" || true; done
-    rm -rf "$data" "$work"
+    # The store can leave a receipt that belongs to root.
+    rm -rf "$data" "$work" 2>/dev/null || sudo -n rm -rf "$work"
 }
 trap cleanup EXIT
 
@@ -50,8 +51,6 @@ browser third
 # takes only one that a debugger may look into.
 VIARETO_STORE_HOST=com.stokaro.viareto bash xtask/src/check-store.sh
 ditto "$app" "$installed"
-# The store writes a receipt as root. In a folder of ours it can be deleted.
-mkdir -p "$installed/Contents/_MASReceipt"
 cp apps/viareto/macos/Sandbox.entitlements "$work/debug.entitlements"
 plutil -insert 'com\.apple\.security\.get-task-allow' -bool true "$work/debug.entitlements"
 codesign --force --sign - --options runtime --entitlements "$work/debug.entitlements" "$installed"

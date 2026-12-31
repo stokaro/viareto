@@ -13,14 +13,19 @@ from="$root/xtask/src/check-store"
 target_folder=${CARGO_TARGET_DIR:-$root/target}
 mkdir -p "$target_folder"
 work=$(mktemp -d "$target_folder/check-store.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+# The store writes a receipt into the host that belongs to root. A runner may
+# delete it. On another Mac the folder stays in `target`, and this says so.
+cleanup() {
+    rm -rf "$work" 2>/dev/null || sudo -n rm -rf "$work" 2>/dev/null \
+        || echo "The receipt of the local store stays in $work"
+}
+trap cleanup EXIT
 
 platform=$(xcrun --sdk macosx --show-sdk-platform-path)
 target="$(uname -m)-apple-macosx14.0"
 host="$work/StoreHost.app/Contents"
 tests="$host/PlugIns/StoreTests.xctest/Contents"
-# The store writes a receipt as root. In a folder of ours it can be deleted.
-mkdir -p "$host/MacOS" "$host/_MASReceipt" "$tests/MacOS" "$tests/Resources"
+mkdir -p "$host/MacOS" "$tests/MacOS" "$tests/Resources"
 identifier=${VIARETO_STORE_HOST:-org.example.viareto.store.$(uuidgen | tr -d - | cut -c1-12)}
 
 info() {
