@@ -19,7 +19,8 @@ platform=$(xcrun --sdk macosx --show-sdk-platform-path)
 target="$(uname -m)-apple-macosx14.0"
 host="$work/StoreHost.app/Contents"
 tests="$host/PlugIns/StoreTests.xctest/Contents"
-mkdir -p "$host/MacOS" "$tests/MacOS" "$tests/Resources"
+# The store writes a receipt as root. In a folder of ours it can be deleted.
+mkdir -p "$host/MacOS" "$host/_MASReceipt" "$tests/MacOS" "$tests/Resources"
 identifier=${VIARETO_STORE_HOST:-org.example.viareto.store.$(uuidgen | tr -d - | cut -c1-12)}
 
 info() {
