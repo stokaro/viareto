@@ -575,6 +575,8 @@ struct Bench {
     menus: usize,
     /// What the application wants of a desktop that assigns the keys.
     wishes: Vec<KeysWish>,
+    /// What it wants of the store.
+    asked_store: Vec<crate::shop::Wish>,
     claims: usize,
     /// The notices that the user can see.
     notices: Vec<Notice>,
@@ -655,6 +657,7 @@ impl Bench {
             passed: Vec::new(),
             menus: 0,
             wishes: Vec::new(),
+            asked_store: Vec::new(),
             claims: 0,
             notices: Vec::new(),
             asked_for_notices: 0,
@@ -743,6 +746,7 @@ impl Bench {
                 Effect::Listen(shortcuts) => listened = Some(shortcuts),
                 Effect::OpenMenu => self.menus += 1,
                 Effect::AskDesktop(wish) => self.wishes.push(wish),
+                Effect::AskStore(wish) => self.asked_store.push(wish),
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
                 Effect::Size(_) => {}

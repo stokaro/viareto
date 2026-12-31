@@ -14,6 +14,9 @@ probe = ["dep:objc2-core-graphics"]
 # Balance the temporary access that a sandboxed file panel grants.
 mac-app-sandbox = []
 
+# Asks the App Store about the purchase. The adapter is in the folder `store`.
+mac-app-store = []
+
 # The crate is empty on the other systems.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true

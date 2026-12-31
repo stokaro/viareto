@@ -1,7 +1,8 @@
 //! The macOS application bundle. macOS hands links only to a bundle that
 //! declares them, so a bare executable cannot be tried.
 //!
-//! `cargo xtask bundle` and `cargo xtask sandbox` make bundles for this Mac.
+//! `cargo xtask bundle`, `cargo xtask sandbox` and `cargo xtask store-app` make
+//! bundles for this Mac.
 //! The universal disk image uses the standard bundle.
 
 use std::fs;
@@ -9,12 +10,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::{
-    Options, Result, cargo_command, cargo_with_options, extension, read, run, shortcuts,
+    Options, Result, cargo_command, cargo_with_options, extension, read, run, shortcuts, storekit,
     target_folder,
 };
 
 const INFO: &str = "apps/viareto/macos/Info.plist";
 const ICON: &str = "apps/viareto/macos/Viareto.icns";
+/// What the application collects: nothing.
+const PRIVACY: &str = "apps/viareto/macos/PrivacyInfo.xcprivacy";
 const SAFARI_INFO: &str = "apps/viareto/macos/Safari.plist";
 const SHARE_INFO: &str = "apps/viareto/macos/Share.plist";
 const SHORTCUTS_INFO: &str = "apps/viareto/macos/Shortcuts.plist";
@@ -35,6 +38,9 @@ const SHORTCUTS: &str = "Contents/Extensions/ViaretoShortcuts.appex";
 pub const PROGRAMS: [&str; 2] = ["viareto", "viareto-cli"];
 const SANDBOX_FEATURES: &str =
     "viareto-system/mac-app-sandbox,viareto-platform-macos/mac-app-sandbox";
+/// Without the last one everything is free of charge.
+const STORE_FEATURES: &str =
+    "viareto-system/mac-app-sandbox,viareto-platform-macos/mac-app-sandbox,viareto/mac-app-store";
 /// The ordinary development bundle and the disk image share this minimum.
 pub const OLDEST: &str = "12.0";
 
@@ -42,7 +48,10 @@ pub const OLDEST: &str = "12.0";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Edition {
     Standard,
+    /// The same application in the App Sandbox.
     Sandbox,
+    /// The one that the App Store sells: the sandbox, a free mode and a purchase.
+    Store,
 }
 
 impl Edition {
@@ -51,7 +60,7 @@ impl Edition {
     fn minimum(self) -> &'static str {
         match self {
             Self::Standard => OLDEST,
-            Self::Sandbox => shortcuts::OLDEST,
+            Self::Sandbox | Self::Store => shortcuts::OLDEST,
         }
     }
 }
@@ -75,12 +84,16 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     let separate = target.join("sandbox-build");
     let mut built = match edition {
         Edition::Standard => target.clone(),
-        Edition::Sandbox => {
+        Edition::Sandbox | Edition::Store => {
             args.extend([
                 "-p",
                 "viareto-system",
                 "--features",
-                SANDBOX_FEATURES,
+                if edition == Edition::Store {
+                    STORE_FEATURES
+                } else {
+                    SANDBOX_FEATURES
+                },
                 "--target-dir",
                 separate.to_str().ok_or("the path is not UTF-8")?,
             ]);
@@ -97,12 +110,16 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     cargo.env("MACOSX_DEPLOYMENT_TARGET", edition.minimum());
     cargo
         .env_remove("VIARETO_APP_INTENTS")
-        .env_remove("VIARETO_SWIFT_RUNTIME");
-    let actions = if edition == Edition::Sandbox {
-        Some(shortcuts::hosted(root, architecture, &mut cargo)?)
-    } else {
+        .env_remove("VIARETO_SWIFT_RUNTIME")
+        .env_remove("VIARETO_STORE_KIT");
+    let actions = if edition == Edition::Standard {
         None
+    } else {
+        Some(shortcuts::hosted(root, architecture, &mut cargo)?)
     };
+    if edition == Edition::Store {
+        storekit::adapter(root, architecture, &mut cargo)?;
+    }
     run(root, &mut cargo)?;
     if let Some(triple) = &options.target {
         built.push(triple);
@@ -112,6 +129,7 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     let bundle = target.join(match edition {
         Edition::Standard => "bundle/Viareto.app",
         Edition::Sandbox => "sandbox/Viareto.app",
+        Edition::Store => "store/Viareto.app",
     });
     assemble(root, &built, &[architecture], &bundle, edition)?;
     if let Some(resources) = actions {
@@ -120,7 +138,7 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     verify_targets(&bundle, edition)?;
     match edition {
         Edition::Standard => sign(root, &bundle, &Signature::Local, edition)?,
-        Edition::Sandbox => {
+        Edition::Sandbox | Edition::Store => {
             sign(root, &bundle, &Signature::Limited, edition)?;
             run(
                 root,
@@ -144,19 +162,20 @@ pub fn add_actions(root: &Path, resources: &Path, bundle: &Path) -> Result<()> {
     )
 }
 
-/// Builds the sandboxed programs of one architecture for the store. Returns the
-/// folder with them and the one with the description of the actions.
-pub fn sandboxed(root: &Path, target: &str, architecture: &str) -> Result<(PathBuf, PathBuf)> {
+/// Builds the programs of one architecture for the store. Returns the folder
+/// with them and the one with the description of the actions.
+pub fn sold(root: &Path, target: &str, architecture: &str) -> Result<(PathBuf, PathBuf)> {
     let folder = target_folder(root).join("sandbox-build");
     let mut cargo = cargo_command();
     cargo
         .args(["build", "--locked", "--release", "--target", target])
         .args(["-p", "viareto", "-p", "viareto-cli", "-p", SHARE_CRATE])
-        .args(["-p", "viareto-system", "--features", SANDBOX_FEATURES])
+        .args(["-p", "viareto-system", "--features", STORE_FEATURES])
         .arg("--target-dir")
         .arg(&folder)
-        .env("MACOSX_DEPLOYMENT_TARGET", Edition::Sandbox.minimum());
+        .env("MACOSX_DEPLOYMENT_TARGET", Edition::Store.minimum());
     let actions = shortcuts::hosted(root, architecture, &mut cargo)?;
+    storekit::adapter(root, architecture, &mut cargo)?;
     run(root, &mut cargo)?;
     Ok((folder.join(target).join("release"), actions))
 }
@@ -183,6 +202,10 @@ pub fn assemble(
     write_info(root, INFO, &contents, minimum)?;
     fs::create_dir_all(contents.join("Resources"))?;
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
+    fs::copy(
+        root.join(PRIVACY),
+        contents.join("Resources/PrivacyInfo.xcprivacy"),
+    )?;
     crate::texts::apple::services(root, &contents)?;
     share(root, programs, &bundle.join(SHARE), minimum)?;
     // The sandboxed build links the actions into the application instead.
@@ -207,7 +230,7 @@ fn verify_targets(bundle: &Path, edition: Edition) -> Result<()> {
         (SAFARI, SAFARI_PROGRAM, minimum),
         (SHORTCUTS, shortcuts::PROGRAM, shortcuts::OLDEST),
     ] {
-        if folder == SHORTCUTS && edition == Edition::Sandbox {
+        if folder == SHORTCUTS && edition != Edition::Standard {
             continue;
         }
         let file = bundle.join(folder).join("Contents/MacOS").join(program);
@@ -343,7 +366,7 @@ pub fn sign_with(root: &Path, bundle: &Path, signature: &Signature, rights: &Rig
 
 /// Signs from the inside to the outside.
 pub fn sign(root: &Path, bundle: &Path, signature: &Signature, edition: Edition) -> Result<()> {
-    if edition == Edition::Sandbox {
+    if edition != Edition::Standard {
         return sign_with(root, bundle, signature, &Rights::sandbox(root));
     }
     let with_rights =
@@ -531,6 +554,28 @@ mod tests {
         for rights in [APP_RIGHTS, HELPER_RIGHTS, RIGHTS, SHORTCUTS_RIGHTS] {
             let text = fs::read_to_string(root.join(rights)).unwrap();
             assert_eq!(text.contains(scoped), rights == APP_RIGHTS, "{rights}");
+        }
+    }
+
+    #[test]
+    fn what_the_store_sells_is_the_sandboxed_application_with_a_purchase() {
+        let more = STORE_FEATURES.strip_prefix(SANDBOX_FEATURES).unwrap();
+        assert_eq!(more, ",viareto/mac-app-store");
+        // The names of the class and of its products are the same everywhere.
+        let root = crate::workspace_root().unwrap();
+        let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
+        let adapter = read("crates/platform-macos/store/Store.swift");
+        assert!(adapter.contains("@objc(ViaretoStore)"));
+        let shell = read("crates/platform-macos/src/native/store.rs");
+        assert!(shell.contains("c\"ViaretoStore\""));
+        for product in ["com.stokaro.viareto.full", "com.stokaro.viareto.trial"] {
+            for file in [
+                "crates/platform-macos/store/Store.swift",
+                "xtask/src/check-store/Local.storekit",
+                "docs/development.md",
+            ] {
+                assert!(read(file).contains(product), "{product} in {file}");
+            }
         }
     }
 

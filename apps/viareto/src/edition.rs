@@ -1,19 +1,18 @@
 //! Which browser destinations the desktop can offer right now. The ordinary
-//! application is unrestricted. A test desktop can supply the free edition.
+//! application is unrestricted. The one that a store sells has a free mode, and
+//! only its build and the tests have that code (`sells`, see `build.rs`).
 //! No receipt or access state forms part of the user's settings.
 
 use std::borrow::Cow;
 
 use viareto_core::browsers;
 use viareto_core::choice::{self, Choice};
-#[cfg(test)]
-use viareto_core::feature::Platform;
 use viareto_core::request::Request;
 use viareto_core::route::{Question, Report, Router};
 use viareto_core::settings::{Settings, Use};
 use viareto_core::target::{Browser, Target};
 
-#[cfg(test)]
+#[cfg(any(test, sells))]
 #[path = "trial.rs"]
 pub(crate) mod trial;
 
@@ -21,26 +20,23 @@ pub(crate) mod trial;
 pub(crate) enum Edition {
     #[default]
     Full,
-    #[cfg(test)]
+    #[cfg(any(test, sells))]
     Store { free: bool, trial: trial::Trial },
 }
 
 impl Edition {
-    #[cfg(test)]
-    pub(crate) fn preview(platform: Platform, free: bool) -> Self {
-        match (platform, free) {
-            (Platform::Macos | Platform::Windows, free) => Self::Store {
-                free,
-                trial: trial::Trial::Unknown,
-            },
-            (Platform::Linux, _) => Self::Full,
-        }
-    }
+    /// Before the store has said anything. A purchase of an earlier day is
+    /// known at once, see the adapter in `crates/platform-macos/store`.
+    #[cfg(any(test, sells))]
+    pub(crate) const SOLD: Edition = Edition::Store {
+        free: true,
+        trial: trial::Trial::Unused,
+    };
 
     pub(crate) fn limited(self) -> bool {
         match self {
             Self::Full => false,
-            #[cfg(test)]
+            #[cfg(any(test, sells))]
             Self::Store { free, trial } => free && trial.deadline().is_none(),
         }
     }

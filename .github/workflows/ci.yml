@@ -164,6 +164,8 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
+      # The check buys the application in the local store and opens links.
+      VIARETO_TEST_SCREEN: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -176,6 +178,12 @@ jobs:
       # Nobody signs it here. The checkout has one commit, so this is build 1.
       - name: Make and check the package
         run: cargo xtask store-package
+      - name: Try the adapter with the local store of Xcode
+        run: bash xtask/src/check-store.sh
+      - name: Start the trial, buy the application and open links
+        run: |
+          cargo xtask store-app
+          bash xtask/src/check-store-app.sh target/store/Viareto.app
   macos-package:
     name: Package for macOS
     runs-on: macos-15

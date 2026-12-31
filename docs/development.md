@@ -113,7 +113,9 @@ cargo test --locked --manifest-path research/store-access/Cargo.toml
 
 The [14-day trial cases](../apps/viareto/src/app/tests/edition/period.rs) use a simulated clock. They start in General and cover the offer, cancellation, a delayed answer, the end time, a sleeping computer, a pending picker and a purchase at the deadline. The screenshots use January 2, 2027 at 10:00 UTC as the start and the local Xcode fixture's sample price. The deadline is January 16 at the same time. Neither value sets a public price or a date in the application.
 
-The [purchase experiment](../research/store-access/README.md) and the desktop use the same choice policy and trial dates. Only tests can supply a simulated change of access. There is no command-line option, environment variable or settings field for that change. The [native pictures](../screenshots/README.md) use the application's real frames and the test browser list. No step above contacts either store.
+The [offer](../apps/viareto/src/app/tests/edition/buying.rs) has cases for each answer of the store. The [purchase experiment](../research/store-access/README.md) and the desktop use the same choice policy and trial dates. Only tests can supply a simulated change of access. There is no command-line option, environment variable or settings field for that change. The [native pictures](../screenshots/README.md) use the application's real frames and the test browser list. No step above contacts either store.
+
+`bash xtask/src/check-store.sh` tries [the adapter for StoreKit](../crates/platform-macos/store/Store.swift) with the local store of Xcode, without an account and without money. Do not run a part of it by hand: macOS sends the first purchase of a new program to the App Store, where a window asks for an account, and the script prepares the local store in a run of its own to prevent that. `cargo xtask store-app` makes the edition for the store in `target/store`, for `xtask/src/check-store-app.sh`. That one presses the buttons in the settings and sends links, and only a disposable Mac runs it.
 
 ### The endings of sites
 
@@ -328,9 +330,9 @@ iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 
 ## Package for the Mac App Store
 
-`cargo xtask store-package` builds the [sandboxed application](#try-the-macos-sandbox) for Apple silicon and Intel and puts it into an installer package, `target/package/mac-app-store/Viareto-VERSION-BUILD-unsigned.pkg` with its SHA-256. It needs Xcode and both Rust targets. It uploads nothing and registers nothing. CI makes the unsigned package for each pull request.
+`cargo xtask store-package` builds the [sandboxed application](#try-the-macos-sandbox) with the [free mode and the purchase](interface.md#free-mode) for Apple silicon and Intel and puts it into an installer package, `target/package/mac-app-store/Viareto-VERSION-BUILD-unsigned.pkg` with its SHA-256. It needs Xcode and both Rust targets. It uploads nothing and registers nothing. CI makes the unsigned package for each pull request.
 
-[The check](../xtask/src/verify-store.sh) unpacks the finished package. It looks at the architectures, the identifiers, the entitlements, the oldest macOS, the version and build of the application and its extensions, the icon, the licenses and the rights of the files. It refuses a file with the attribute `com.apple.quarantine`, because App Store Connect does too.
+[The check](../xtask/src/verify-store.sh) unpacks the finished package. It looks at the architectures, the identifiers, the entitlements, the oldest macOS, the version and build of the application and its extensions, the icon, the licenses, the rights of the files and whether both parts have the purchase. It refuses a file with the attribute `com.apple.quarantine`, because App Store Connect does too.
 
 | Variable | Value |
 | --- | --- |
@@ -350,11 +352,12 @@ Only the owner of the developer account can do this, and the first two steps can
 1. Choose the account that sells Viareto. Its certificates sign the package, and the store shows its name.
 2. In the developer portal, register `com.stokaro.viareto`, `com.stokaro.viareto.safari` and `com.stokaro.viareto.share` for macOS. In App Store Connect, make the record of the application with the name and the first identifier.
 3. Make a distribution profile for the Mac App Store for each of the three and download them into one folder under the names above.
-4. Run `cargo xtask store-package` with the four variables and upload the package with Transporter.
-5. Answer the question about encryption. Viareto makes HTTPS requests with the TLS of macOS and has no encryption of its own. [Apple says that this is typically exempt](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations). `ITSAppUsesNonExemptEncryption` is not in the property list, because this is a statement of the seller.
-6. Install the build from TestFlight and go through the open points of [#40](https://github.com/stokaro/viareto/issues/40).
+4. Make the two In-App Purchases of the application. Both are non-consumable, and the identifiers have to be exactly these, because the application asks for them: `com.stokaro.viareto.full` with the price, and `com.stokaro.viareto.trial` for free. [Apple wants the name "14-day Trial"](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase) for the second one. An identifier cannot be used again after a deletion. Selling needs the Paid Apps Agreement with the bank and tax data.
+5. Run `cargo xtask store-package` with the four variables and upload the package with Transporter.
+6. Answer the question about encryption. Viareto makes HTTPS requests with the TLS of macOS and has no encryption of its own. [Apple says that this is typically exempt](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations). `ITSAppUsesNonExemptEncryption` is not in the property list, because this is a statement of the seller.
+7. Install the build from TestFlight, go through the open points of [#40](https://github.com/stokaro/viareto/issues/40), start the trial and buy the full version. TestFlight takes no money for it.
 
-The submission also needs [the purchase](https://github.com/stokaro/viareto/issues/47), the price and the terms from [#3](https://github.com/stokaro/viareto/issues/3), the texts and pictures for the store and the answers about privacy.
+The submission also needs the price and the terms from [#3](https://github.com/stokaro/viareto/issues/3), the texts and pictures for the store and the answers about privacy.
 
 ### Browser access after a Mac build change
 

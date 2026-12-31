@@ -178,23 +178,59 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     viareto_system::watch_focus_sessions(move |is_on| {
         let _ = watcher.send(Message::FocusSession(is_on));
     });
+    // What was bought earlier is in the queue before the first click is.
+    #[cfg(sells)]
+    sale::open(sender.clone());
     thread::spawn(move || {
-        serve(
-            App::new(
-                store.clone(),
-                Box::new(calendar()),
-                Box::new(System::default()),
-                platform,
-            ),
-            &store,
+        #[cfg_attr(not(sells), expect(unused_mut, reason = "nobody sells this build"))]
+        let mut app = App::new(
+            store.clone(),
+            Box::new(calendar()),
+            Box::new(System::default()),
             platform,
-            &shell,
-            &door,
-            &sender,
-            &receiver,
-        )
+        );
+        #[cfg(sells)]
+        app.sell();
+        serve(app, &store, platform, &shell, &door, &sender, &receiver)
     });
     inbox
+}
+
+/// The App Store, for the edition that it sells.
+#[cfg(sells)]
+mod sale {
+    use std::sync::mpsc::Sender;
+
+    use viareto_platform_macos::store::{self, Heard};
+
+    use crate::app::Message;
+    use crate::shop::{Answer, News, Wish};
+
+    pub fn open(sender: Sender<Message>) {
+        store::open(move |heard| {
+            let news = match heard {
+                Heard::Access { owns, trial } => News::Access { owns, trial },
+                Heard::Price(price) => News::Price(price),
+                Heard::NoPrice(why) => News::NoPrice(why),
+                Heard::Done => News::Answer(Answer::Done),
+                Heard::Canceled => News::Answer(Answer::Canceled),
+                Heard::Approval => News::Answer(Answer::Approval),
+                Heard::Nothing => News::Answer(Answer::Nothing),
+                Heard::Failed(why) => News::Answer(Answer::Failed(why)),
+            };
+            // The application has ended when nobody listens.
+            let _ = sender.send(Message::Store(news));
+        });
+    }
+
+    pub fn ask(wish: Wish) {
+        store::ask(match wish {
+            Wish::Price => store::Wish::Price,
+            Wish::Trial => store::Wish::Trial,
+            Wish::Buy => store::Wish::Buy,
+            Wish::Restore => store::Wish::Restore,
+        });
+    }
 }
 
 /// Lets the application look when another app may have become the default
@@ -365,6 +401,11 @@ fn serve<S: Shell>(
                 Effect::Size(sizes) => shell.size(&sizes),
                 Effect::Say(surface, words) => shell.say(surface, &words),
                 Effect::Tell(message) => crate::report(&[message]),
+                #[cfg(sells)]
+                Effect::AskStore(wish) => sale::ask(wish),
+                // Only this build has a store. The tests have none.
+                #[cfg(all(test, not(sells)))]
+                Effect::AskStore(_) => {}
                 Effect::Quit => {
                     is_over = true;
                     // From now on a click starts a program of its own. One

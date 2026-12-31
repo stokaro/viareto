@@ -22,6 +22,8 @@ mod leave;
 mod pages;
 #[cfg(target_os = "linux")]
 mod share;
+#[cfg(any(test, sells))]
+mod shop;
 mod start;
 mod work;
 

@@ -1,6 +1,6 @@
-//! A store test gets the trial's original start from a verified transaction.
-//! Keep it separate from settings. Reopening Viareto and restoring settings
-//! must never start a fresh period.
+//! The 14 days with everything. The store has the date on which they began, and
+//! no setting has it: starting Viareto again or restoring the settings must
+//! never begin another period.
 
 use std::time::{Duration, SystemTime};
 
@@ -8,13 +8,15 @@ use super::Edition;
 
 pub(crate) const LENGTH: Duration = Duration::from_hours(14 * 24);
 
+/// The date is from a computer of the store. A clock here that is slow by less
+/// than this must not end the period in the moment in which it begins.
+const SLOW: Duration = Duration::from_hours(24);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Trial {
+    /// Not begun, as far as the store has said.
     #[default]
-    Unknown,
-    /// The one-time price comes from the store fixture in its own currency.
-    Available(&'static str),
-    Waiting(&'static str),
+    Unused,
     Active {
         start: SystemTime,
         end: SystemTime,
@@ -22,16 +24,11 @@ pub(crate) enum Trial {
     Ended,
 }
 
-/// Only events of the current account. A confirmed change of account starts
-/// a fresh preview and invalidates the previous listener.
+/// Only events of the current account.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Event {
-    Offer(&'static str),
-    Request,
-    Canceled,
-    /// The original verified transaction, including on an offline restart.
+    /// The original date, also from a restart without a network.
     Verified(SystemTime),
-    Revoked,
     Check,
 }
 
@@ -44,45 +41,33 @@ impl Trial {
     }
 
     fn step(self, event: Event, now: SystemTime) -> Self {
+        let check = |start: SystemTime| match start.checked_add(LENGTH) {
+            Some(end) if now < end && start <= now + SLOW => Self::Active { start, end },
+            _ => Self::Ended,
+        };
         match (self, event) {
-            (Self::Ended, _) | (_, Event::Revoked) => Self::Ended,
-            (Self::Active { start, end }, _) => {
-                // A late offer, a repeated receipt or a clock moving back
-                // past the start cannot reset the original term.
-                if (start..end).contains(&now) {
-                    self
-                } else {
-                    Self::Ended
-                }
+            (Self::Ended, _) => Self::Ended,
+            // A repeated receipt cannot give a period another beginning.
+            (Self::Active { start, .. }, _) | (Self::Unused, Event::Verified(start)) => {
+                check(start)
             }
-            (_, Event::Verified(start)) => match start.checked_add(LENGTH) {
-                Some(end) if (start..end).contains(&now) => Self::Active { start, end },
-                _ => Self::Ended,
-            },
-            (Self::Unknown | Self::Available(_), Event::Offer(price))
-                if !price.trim().is_empty() =>
-            {
-                Self::Available(price)
-            }
-            (Self::Available(price), Event::Request) => Self::Waiting(price),
-            (Self::Waiting(price), Event::Canceled) => Self::Available(price),
-            _ => self,
+            (Self::Unused, Event::Check) => self,
         }
     }
 }
 
 impl Edition {
+    /// Nothing to say with a purchase: it counts, whatever the trial does.
     pub fn trial(self) -> Trial {
         match self {
             Self::Store { free: true, trial } => trial,
-            _ => Trial::Unknown,
+            _ => Trial::Unused,
         }
     }
 
     pub fn step(self, event: Event, now: SystemTime) -> Self {
         match self {
             Self::Full => Self::Full,
-            Self::Store { free: false, .. } if matches!(event, Event::Request) => self,
             Self::Store { free, trial } => Self::Store {
                 free,
                 trial: trial.step(event, now),

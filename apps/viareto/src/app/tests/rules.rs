@@ -1940,11 +1940,11 @@ fn a_refund_during_an_edit_keeps_the_draft_until_access_returns() {
     let key = bench.items(LIST)[0].key.clone();
     bench.set(LIST, Change::Opened(key));
     bench.edit("name", typed("Team"));
-    bench.send(Message::Preview(true));
+    bench.preview(true);
     bench.edit("save", pressed());
     assert_eq!(bench.stored(), [original]);
     assert!(bench.editor.is_some());
-    bench.send(Message::Preview(false));
+    bench.preview(false);
     if bench.editor.as_ref().unwrap().dialog.is_some() {
         bench.edit("close", pressed());
     }
@@ -1966,7 +1966,7 @@ fn an_import_that_finishes_in_free_mode_cannot_install_a_rule() {
             .iter()
             .any(|job| matches!(job, Job::ReadRules { .. }))
     );
-    bench.send(Message::Preview(true));
+    bench.preview(true);
     bench.hold = false;
     for job in std::mem::take(&mut bench.held) {
         bench.run(job);
@@ -1974,7 +1974,7 @@ fn an_import_that_finishes_in_free_mode_cannot_install_a_rule() {
     assert!(bench.stored().is_empty());
     assert!(!matches!(bench.dialog(), Some(Dialog::Sheet(_))));
     assert!(find_row(bench.form(), "rule-list").is_none());
-    bench.send(Message::Preview(false));
+    bench.preview(false);
     assert!(!matches!(bench.dialog(), Some(Dialog::Sheet(_))));
     assert!(bench.stored().is_empty());
 }

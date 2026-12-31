@@ -1,6 +1,21 @@
 # Checking a trial or a one-time purchase
 
-In [both store editions](editions.md#free-mode-in-the-two-stores), a user can choose two browsers or profiles in total for free. A user can try all features for 14 days. A one-time purchase unlocks more choices and custom rules permanently. This is a technical proposal for [#47](https://github.com/stokaro/viareto/issues/47). The [experiments](../../research/store-access/README.md) run separately from Viareto. No build currently asks a store about a purchase.
+In [both store editions](editions.md#free-mode-in-the-two-stores), a user can choose two browsers or profiles in total for free. A user can try all features for 14 days. A one-time purchase unlocks more choices and custom rules permanently. The Mac App Store edition is built ([#457](https://github.com/stokaro/viareto/issues/457)). For the Microsoft Store this is a proposal for [#47](https://github.com/stokaro/viareto/issues/47).
+
+## What is built
+
+The [adapter](../../crates/platform-macos/store/Store.swift) is a small class in Swift, because StoreKit 2 has no other interface. StoreKit 1 could be called from Rust, but Apple has deprecated it, and its receipts need code of our own that reads and verifies them. The application looks for the class by its name, so no other build has to link it. `cargo xtask store-package` turns on the feature `mac-app-store`. It sets `cfg(sells)`, and the code for the free mode exists only with it and in the tests.
+
+What the account may use and what the settings show are separate. [`Edition`](../../apps/viareto/src/edition.rs) decides about links. [`Shop`](../../apps/viareto/src/shop.rs) has the price and the last answer.
+
+- **The first moments.** A link can be the reason of the start. The adapter remembers when the store confirmed the purchase the last time and when the trial began, and says so before the first link. This is in the preferences of the application, not in the settings. Then it asks the store.
+- **An empty answer proves nothing.** The store can come back without the purchase, for example while nobody is signed in or right after the sale. Only a transaction with a date of revocation takes the access away at once. Without any answer it ends after 30 days.
+- **One question for both products.** `Transaction.latest(for:)` has the refund too, so a refund while Viareto did not run counts at the next start. `currentEntitlements` only leaves it out.
+- **The date of the trial** is from a computer of Apple. A clock that is up to a day slow does not end the trial at its beginning. Somebody can still get more days by setting the clock back within the 14 days. That is accepted.
+- **An approval** by a parent can take days. While Viareto runs there is no second offer. After a restart the offer is there again, because the store does not tell about a waiting request. Buying again costs nothing twice: the App Store sells a non-consumable once for each account.
+- **The command-line program** and the actions for Shortcuts that it carries out do not know the purchase. They apply the rules of the user in the free mode too.
+
+`xtask/src/check-store.sh` tries the adapter with the local store of Xcode, and `xtask/src/check-store-app.sh` the application with it. The products are `com.stokaro.viareto.full` and `com.stokaro.viareto.trial`. [The test configuration](../../xtask/src/check-store/Local.storekit) has them with a price for the test.
 
 ## Keep a click independent of the store
 
@@ -24,7 +39,7 @@ The [account and clock tests](../../research/store-access/src/trials.rs) use a s
 
 ## Apply access to a click
 
-Use the current result immediately. The [routing experiment](../../research/store-access/README.md#two-free-choices) treats the first two distinct visible choices in the user's order as the free pair. Two supported profiles in the same browser can fill both places. Count a saved application that resolves to a browser as that browser's default profile. When the saved destination is outside the pair, including a destination for a specific service, ask where to open the link. A work link could otherwise open silently in a personal profile. In the [desktop preview](../interface.md#free-mode-in-the-desktop-tests) the user can reorder or uncheck a saved choice to change the pair. Do not write a filtered configuration to the settings file.
+Use the current result immediately. The [routing experiment](../../research/store-access/README.md#two-free-choices) treats the first two distinct visible choices in the user's order as the free pair. Two supported profiles in the same browser can fill both places. Count a saved application that resolves to a browser as that browser's default profile. When the saved destination is outside the pair, including a destination for a specific service, ask where to open the link. A work link could otherwise open silently in a personal profile. In the [desktop preview](../interface.md#free-mode) the user can reorder or uncheck a saved choice to change the pair. Do not write a filtered configuration to the settings file.
 
 In free mode, suspend the user's rules while preserving managed policy and built-in services. Restrict selection before applying search and check the result again if the user answers an older picker. When a purchase is restored the application can use the existing choices and rules again.
 
@@ -32,7 +47,7 @@ The choice limit must leave the router's ordinary fallback intact. Two profiles 
 
 ## Mac App Store
 
-For a trial in a non-subscription app, [App Review Guideline 3.1.1](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase) describes a separate free non-consumable and the terms to show before activation. The [Xcode test configuration](../../research/store-access/apple/Local.storekit) uses `14-day Trial` for that product. Read the verified transaction's [original purchase date](https://developer.apple.com/documentation/storekit/transaction/originalpurchasedate). This is separate from the date of the application download and the paid product.
+For a trial in a non-subscription app, [App Review Guideline 3.1.1](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase) describes a separate free non-consumable and the terms to show before activation. The [first experiment](../../research/store-access/apple/Local.storekit) uses `14-day Trial` for that product. Read the verified transaction's [original purchase date](https://developer.apple.com/documentation/storekit/transaction/originalpurchasedate). This is separate from the date of the application download and the paid product.
 
 Use a non-consumable product. Check [current entitlements](https://developer.apple.com/documentation/storekit/transaction/currententitlements) for a verified transaction for the right product and environment. Refunded and revoked purchases drop out of that sequence. Listen for [transaction updates](https://developer.apple.com/documentation/storekit/transaction/updates) while the application is open, including approvals that arrive later. Deliver the unlock before finishing a verified purchase. The [local trial](../reference/platforms.md#checking-a-purchase-in-a-running-application) found that even a running observer could miss an immediate purchase. Reconcile current ownership at launch and handle both sources idempotently.
 

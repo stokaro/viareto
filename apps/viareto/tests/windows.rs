@@ -34,12 +34,14 @@ fn main() {
 #[allow(dead_code, unused_imports, reason = "the program uses more of it")]
 #[path = "../src/app/mod.rs"]
 mod app;
+#[path = "../src/edition.rs"]
+mod edition;
 #[expect(
     dead_code,
     reason = "the window harness only sends the store replies it displays"
 )]
-#[path = "../src/edition.rs"]
-mod edition;
+#[path = "../src/shop.rs"]
+mod shop;
 #[allow(dead_code, unused_imports, reason = "the program uses more of it")]
 #[path = "../src/work.rs"]
 mod work;
@@ -255,7 +257,8 @@ mod mac {
                     | Effect::LookLater
                     | Effect::Tick(..)
                     | Effect::Tidy(_)
-                    | Effect::AskDesktop(_) => {}
+                    | Effect::AskDesktop(_)
+                    | Effect::AskStore(_) => {}
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
                     Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),

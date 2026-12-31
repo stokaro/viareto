@@ -2,20 +2,28 @@
 //! picker events with a clock we can move across the boundary.
 
 use super::*;
-use crate::edition::trial::{Event as Update, LENGTH, Trial};
+use crate::edition::trial::{LENGTH, Trial};
+use crate::shop::{Answer, News, Wish};
 
 const PLATFORMS: [Platform; 2] = [Platform::Macos, Platform::Windows];
 
 impl Bench {
-    fn trial(&mut self, update: Update) {
-        self.send(Message::Trial(update));
+    /// The store has the verified date of a trial.
+    fn trial_from(&mut self, start: SystemTime) {
+        let owns =
+            !self.app.seen.edition.limited() && self.app.seen.edition.trial().deadline().is_none();
+        self.store(News::Access {
+            owns,
+            trial: Some(start),
+        });
+        self.store(News::Answer(Answer::Done));
     }
 
-    fn with_offer(&mut self, price: &'static str) {
+    pub(super) fn with_offer(&mut self, price: &str) {
         self.preview(true);
-        self.trial(Update::Offer(price));
         self.press(Surface::TrayMenu, "settings", &[]);
         self.set("general", Change::Pressed(Vec::new()));
+        self.store(News::Price(price.into()));
     }
 }
 
@@ -25,7 +33,7 @@ fn the_offer_requires_a_price_and_only_a_receipt_unlocks_the_trial() {
         let mut bench = fixture(platform);
         bench.with_offer("");
         assert!(find_row(bench.form(), "trial").is_none());
-        bench.trial(Update::Offer("$1.00"));
+        bench.store(News::Price("$1.00".into()));
         let Control::Note { text, buttons, .. } = &bench.row("trial").control else {
             panic!("expected the store terms")
         };
@@ -34,17 +42,15 @@ fn the_offer_requires_a_price_and_only_a_receipt_unlocks_the_trial() {
         bench.calendar.pass(LENGTH);
         assert!(bench.app.seen.edition.limited());
         bench.set("start-trial", Change::Pressed(Vec::new()));
-        assert!(matches!(bench.app.seen.edition.trial(), Trial::Waiting(_)));
+        assert_eq!(bench.asked_store, [Wish::Price, Wish::Trial]);
+        assert!(bench.app.seen.edition.limited());
         bench.click(&[TEST]);
         assert_eq!(keys(&bench), ["browser:firefox", "browser:chrome"]);
         bench.choose("browser:chrome");
-        bench.trial(Update::Canceled);
-        assert!(matches!(
-            bench.app.seen.edition.trial(),
-            Trial::Available(_)
-        ));
+        bench.store(News::Answer(Answer::Canceled));
+        assert_eq!(bench.app.seen.edition.trial(), Trial::Unused);
         bench.set("start-trial", Change::Pressed(Vec::new()));
-        bench.trial(Update::Verified(bench.calendar.now()));
+        bench.trial_from(bench.calendar.now());
         assert!(
             bench
                 .ticks
@@ -66,7 +72,7 @@ fn expiration_is_checked_before_a_click_even_if_the_wake_is_late() {
         let before = write(bench.app.file.own());
         bench.preview(true);
         let start = bench.calendar.now();
-        bench.trial(Update::Verified(start));
+        bench.trial_from(start);
         let tick = bench.ticks.last().unwrap().0;
         bench.calendar.pass(LENGTH - Duration::from_secs(1));
         bench.click(&[TEST]);
@@ -75,9 +81,9 @@ fn expiration_is_checked_before_a_click_even_if_the_wake_is_late() {
         bench.click(&[TEST]);
         assert_eq!(keys(&bench), ["browser:firefox", "browser:chrome"]);
         bench.send(Message::Ticked(tick));
-        bench.trial(Update::Offer("$1.00"));
-        bench.trial(Update::Verified(bench.calendar.now()));
-        bench.trial(Update::Verified(start));
+        bench.store(News::Price("$1.00".into()));
+        bench.trial_from(bench.calendar.now());
+        bench.trial_from(start);
         assert_eq!(bench.app.seen.edition.trial(), Trial::Ended);
         assert!(bench.options.is_none() && bench.told.is_empty());
         bench.choose("browser:chrome");
@@ -97,9 +103,7 @@ fn a_timer_reduces_the_open_picker_without_dropping_the_link() {
     for platform in PLATFORMS {
         let mut bench = fixture(platform);
         bench.preview(true);
-        bench.trial(Update::Verified(
-            bench.calendar.now() - LENGTH + Duration::from_secs(3),
-        ));
+        bench.trial_from(bench.calendar.now() - LENGTH + Duration::from_secs(3));
         let &(tick, delay) = bench.ticks.last().unwrap();
         assert_eq!(delay, Duration::from_secs(3));
         bench.click(&[LATER]);
@@ -124,7 +128,7 @@ fn a_purchase_at_the_deadline_keeps_destinations_chosen_for_waiting_links() {
     for platform in PLATFORMS {
         let mut bench = fixture(platform);
         bench.preview(true);
-        bench.trial(Update::Verified(bench.calendar.now()));
+        bench.trial_from(bench.calendar.now());
         let other = "https://another.example/next";
         bench.click(&[LATER, other]);
         bench.choose("each");
@@ -145,7 +149,7 @@ fn the_permanent_purchase_outlives_the_trial() {
     for platform in PLATFORMS {
         let mut bench = fixture(platform);
         bench.with_offer("$1.00");
-        bench.trial(Update::Verified(bench.calendar.now()));
+        bench.trial_from(bench.calendar.now());
         let tick = bench.ticks.last().unwrap().0;
         bench.preview(false);
         bench.calendar.pass(LENGTH);
@@ -161,32 +165,16 @@ fn the_permanent_purchase_outlives_the_trial() {
 }
 
 #[test]
-fn revoking_the_trial_cannot_revoke_a_purchase_or_reopen_the_offer() {
-    for platform in PLATFORMS {
-        let mut bench = fixture(platform);
-        bench.preview(true);
-        bench.trial(Update::Verified(bench.calendar.now()));
-        bench.preview(false);
-        bench.trial(Update::Revoked);
-        bench.click(&[TEST]);
-        assert_eq!(bench.opened(), [to("Safari", &[TEST])]);
-        bench.preview(true);
-        bench.trial(Update::Offer("$1.00"));
-        assert_eq!(bench.app.seen.edition.trial(), Trial::Ended);
-    }
-}
-
-#[test]
 fn a_store_event_cannot_add_payment_controls_to_other_editions() {
     for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
         let mut bench = fixture(platform);
         if platform == Platform::Linux {
             bench.preview(true);
         }
-        bench.trial(Update::Offer("$1.00"));
+        bench.store(News::Price("$1.00".into()));
         bench.press(Surface::TrayMenu, "settings", &[]);
         assert!(find_row(bench.form(), "trial").is_none());
-        bench.trial(Update::Verified(bench.calendar.now()));
+        bench.trial_from(bench.calendar.now());
         bench.calendar.pass(LENGTH);
         bench.click(&[TEST]);
         assert_eq!(bench.opened(), [to("Safari", &[TEST])]);
@@ -219,7 +207,7 @@ impl Calendar for TrialClock {
     }
 }
 
-pub(super) fn scenes(bench: &mut Bench, tag: &str) -> [(&'static str, Frame); 4] {
+pub(super) fn scenes(bench: &mut Bench, tag: &str) -> [(&'static str, Frame); 6] {
     bench.calendar.0.set(Duration::from_secs(1_798_884_000));
     let now = bench.calendar.now();
     let (price, date) = match tag {
@@ -232,21 +220,36 @@ pub(super) fn scenes(bench: &mut Bench, tag: &str) -> [(&'static str, Frame); 4]
         day: date,
     });
     bench.set("general", Change::Pressed(Vec::new()));
-    bench.trial(Update::Offer(price));
+    bench.store(News::Price(price.into()));
     let offer = bench.options.clone().unwrap();
     bench.set("start-trial", Change::Pressed(Vec::new()));
     let waiting = bench.options.clone().unwrap();
-    bench.trial(Update::Verified(now));
+    bench.trial_from(now);
     let active = bench.options.clone().unwrap();
     let tick = bench.ticks.last().unwrap().0;
     bench.calendar.pass(LENGTH);
     bench.send(Message::Ticked(tick));
     let ended = bench.options.clone().unwrap();
+    bench.set("buy", Change::Pressed(Vec::new()));
+    let why = match tag {
+        "ru" => "Сетевое соединение потеряно.",
+        _ => "The network connection was lost.",
+    };
+    bench.store(News::Answer(Answer::Failed(Some(why.into()))));
+    let failed = bench.options.clone().unwrap();
+    bench.set("buy", Change::Pressed(Vec::new()));
+    bench.preview(false);
+    bench.store(News::Answer(Answer::Done));
+    let owned = bench.options.clone().unwrap();
+    // The rest of the pictures shows the free mode.
+    bench.preview(true);
     [
         ("offer", offer),
         ("starting", waiting),
         ("trial", active),
         ("ended", ended),
+        ("failed", failed),
+        ("owned", owned),
     ]
 }
 
@@ -254,7 +257,7 @@ pub(super) fn scenes(bench: &mut Bench, tag: &str) -> [(&'static str, Frame); 4]
 fn settings_show_the_terms_deadline_and_expiration_in_both_languages() {
     for platform in PLATFORMS {
         for tag in ["en", "ru"] {
-            let [_, _, _, offer, waiting, active, ended] = frames(platform, tag);
+            let [_, _, _, offer, waiting, active, ended, ..] = frames(platform, tag);
             let expected = match tag {
                 "ru" => [
                     "1,00 $",

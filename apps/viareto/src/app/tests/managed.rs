@@ -247,7 +247,7 @@ fn free_mode_keeps_the_organization_rule_and_suspends_only_the_users_rule() {
     let before = write(bench.app.file.own());
     let mine = "https://own.example/plan";
     let work = "https://corp.example/team";
-    bench.send(Message::Preview(true));
+    bench.preview(true);
     bench.click(&[work, mine]);
     assert_eq!(bench.opened(), [to("Chrome", &[work])]);
     bench.choose("browser:chrome");
@@ -255,7 +255,7 @@ fn free_mode_keeps_the_organization_rule_and_suspends_only_the_users_rule() {
         bench.opened(),
         [to("Chrome", &[work]), to("Chrome", &[mine])]
     );
-    bench.send(Message::Preview(false));
+    bench.preview(false);
     bench.click(&[mine]);
     assert_eq!(bench.opened().last(), Some(&to("Firefox", &[mine])));
     assert_eq!(bench.opened().len(), 3);

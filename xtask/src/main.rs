@@ -11,6 +11,7 @@ mod policies;
 mod runtime;
 mod shortcuts;
 mod skills;
+mod storekit;
 mod suffixes;
 mod texts;
 
@@ -48,6 +49,8 @@ Usage: cargo xtask <command> [options]
   test         Run workspace tests (requires a runnable target)
   bundle       Make Viareto.app for development in target/bundle (macOS only)
   sandbox      Build and check the App Sandbox variant in target/sandbox (macOS only)
+  store-app    The same with the free mode and the purchase of the Mac App Store, in
+               target/store (macOS only)
   package      Make the packages for users in target/package
   msix         Make and check an unsigned MSIX in target/msix for development (Windows only)
   verify-package
@@ -64,7 +67,7 @@ Usage: cargo xtask <command> [options]
                Bring the WinUI files for the Windows shell to target/windows-runtime
   ci-matrix    Print the native target/runner matrix from release/targets.json
 
-check/build/test/bundle/sandbox: [--target TARGET] [--release]
+check/build/test/bundle/sandbox/store-app: [--target TARGET] [--release]
 package/verify-package/windows-runtime/msix: [--target TARGET]
 Other commands take no options.
 
@@ -101,7 +104,7 @@ fn execute() -> Result<()> {
     let options = parse_options(args)?;
     let takes_profile = matches!(
         command.as_str(),
-        "check" | "build" | "test" | "bundle" | "sandbox"
+        "check" | "build" | "test" | "bundle" | "sandbox" | "store-app"
     );
     let takes_target = takes_profile
         || matches!(
@@ -128,6 +131,7 @@ fn execute() -> Result<()> {
         "test" => test(&root, &options),
         "bundle" => bundle::bundle(&root, &options, bundle::Edition::Standard),
         "sandbox" => bundle::bundle(&root, &options, bundle::Edition::Sandbox),
+        "store-app" => bundle::bundle(&root, &options, bundle::Edition::Store),
         "package" => package::package(&root, &options),
         "store-package" => package::store(&root),
         "msix" => package::msix(&root, &options),
@@ -189,18 +193,37 @@ fn check(root: &Path, options: &Options) -> Result<()> {
         arguments.extend(["--", "-D", "warnings"]);
         cargo(root, options, &arguments)?;
     }
+    if is_mac(options) {
+        // The edition that the App Store sells. Clippy links nothing, so any
+        // file can stand for the adapter.
+        let arguments = [
+            "clippy",
+            "-p",
+            "viareto",
+            "--features",
+            "mac-app-store",
+            "--",
+            "-D",
+            "warnings",
+        ];
+        let mut clippy = cargo_with_options(options, &arguments)?;
+        run(root, clippy.env("VIARETO_STORE_KIT", "/dev/null"))?;
+    }
     test(root, options)?;
     cargo(root, options, &["build", "--workspace", "--all-targets"])
 }
 
-fn test(root: &Path, options: &Options) -> Result<()> {
-    let mac = options
+fn is_mac(options: &Options) -> bool {
+    options
         .target
         .as_deref()
         .map_or(cfg!(target_os = "macos"), |target| {
             target.ends_with("-apple-darwin")
-        });
-    if !mac {
+        })
+}
+
+fn test(root: &Path, options: &Options) -> Result<()> {
+    if !is_mac(options) {
         return cargo(root, options, TESTS);
     }
     // Cargo unifies the features of the selected packages. The desktop
