@@ -332,7 +332,7 @@ iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 
 `cargo xtask store-package` builds the [sandboxed application](#try-the-macos-sandbox) with the [free mode and the purchase](interface.md#free-mode) for Apple silicon and Intel and puts it into an installer package, `target/package/mac-app-store/Viareto-VERSION-BUILD-unsigned.pkg` with its SHA-256. It needs Xcode and both Rust targets. It uploads nothing and registers nothing. CI makes the unsigned package for each pull request.
 
-[The check](../xtask/src/verify-store.sh) unpacks the finished package. It looks at the architectures, the identifiers, the entitlements, the oldest macOS, the version and build of the application and its extensions, the icon, the licenses, the rights of the files and whether both parts have the purchase. It refuses a file with the attribute `com.apple.quarantine`, because App Store Connect does too.
+[The check](../xtask/src/verify-store.sh) unpacks the finished package. It looks at the architectures, the identifiers, the entitlements, the oldest macOS, the version and build of the application and its extensions, the icon, the licenses, the rights of the files, whether both parts have the purchase, and the fields about the SDK and Xcode. Xcode writes those fields itself, and [App Store Connect takes a build without them for one of a beta version](https://developer.apple.com/forums/thread/725737). It refuses a file with the attribute `com.apple.quarantine`, because App Store Connect does too.
 
 | Variable | Value |
 | --- | --- |

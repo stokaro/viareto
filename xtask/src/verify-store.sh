@@ -42,6 +42,15 @@ for bundle in "$app" "$inside"/PlugIns/*.appex; do
     # App Store Connect compares the extensions with the application.
     [[ $(plutil -extract CFBundleVersion raw "$info") == "$number" ]] || fail "Another build number in $info"
     [[ $(plutil -extract CFBundleShortVersionString raw "$info") == "$version" ]] || fail "Another version in $info"
+    # Xcode writes these. Without them App Store Connect takes the build for one
+    # of a beta version.
+    [[ $(plutil -extract CFBundleSupportedPlatforms.0 raw "$info") == MacOSX ]] || fail "No platform in $info"
+    [[ $(plutil -extract DTPlatformName raw "$info") == macosx ]] || fail "Another platform in $info"
+    [[ $(plutil -extract DTSDKName raw "$info") == macosx[0-9]* ]] || fail "No SDK in $info"
+    [[ $(plutil -extract DTXcode raw "$info") =~ ^[0-9]{4}$ ]] || fail "No version of Xcode in $info"
+    for field in BuildMachineOSBuild DTCompiler DTPlatformBuild DTPlatformVersion DTSDKBuild DTXcodeBuild; do
+        [[ -n $(plutil -extract "$field" raw "$info") ]] || fail "No $field in $info"
+    done
     if [[ -n $rights ]]; then
         [[ -s $bundle/Contents/embedded.provisionprofile ]] || fail "No provisioning profile in $bundle"
     elif [[ -e $bundle/Contents/embedded.provisionprofile ]]; then

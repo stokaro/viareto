@@ -67,6 +67,72 @@ fn is_release(version: &str) -> bool {
     !version.contains(['-', '+'])
 }
 
+/// What Xcode writes into each property list that it builds. App Store Connect
+/// takes a bundle without these fields for one of a beta version of Xcode.
+struct Tools {
+    /// Such as `Xcode 27.2`.
+    xcode: String,
+    xcode_build: String,
+    sdk: String,
+    sdk_build: String,
+    system: String,
+}
+
+impl Tools {
+    fn read() -> Result<Tools> {
+        let answer = |program: &str, arguments: &[&str]| -> Result<String> {
+            Ok(read(Command::new(program).args(arguments))?
+                .trim()
+                .to_owned())
+        };
+        let sdk = |what: &str| answer("xcrun", &["--sdk", "macosx", what]);
+        let (xcode, xcode_build) = xcode(&answer("xcodebuild", &["-version"])?)
+            .ok_or("xcodebuild does not say its version")?;
+        Ok(Tools {
+            xcode,
+            xcode_build,
+            sdk: sdk("--show-sdk-version")?,
+            sdk_build: sdk("--show-sdk-build-version")?,
+            system: answer("/usr/bin/sw_vers", &["-buildVersion"])?,
+        })
+    }
+
+    fn fields(&self) -> [(&'static str, String); 9] {
+        [
+            ("BuildMachineOSBuild", self.system.clone()),
+            (
+                "DTCompiler",
+                "com.apple.compilers.llvm.clang.1_0".to_owned(),
+            ),
+            ("DTPlatformBuild", self.sdk_build.clone()),
+            ("DTPlatformName", "macosx".to_owned()),
+            ("DTPlatformVersion", self.sdk.clone()),
+            ("DTSDKBuild", self.sdk_build.clone()),
+            ("DTSDKName", format!("macosx{}", self.sdk)),
+            ("DTXcode", self.xcode.clone()),
+            ("DTXcodeBuild", self.xcode_build.clone()),
+        ]
+    }
+}
+
+/// Reads `Xcode 27.2` and `Build version 27B52`. Xcode writes its own version
+/// as four digits: 27.2 is 2720, and 26.0.1 is 2601.
+fn xcode(said: &str) -> Option<(String, String)> {
+    let mut lines = said.lines();
+    let version = lines.next()?.strip_prefix("Xcode ")?;
+    let build = lines.next()?.strip_prefix("Build version ")?;
+    let mut numbers = version.trim().split('.').map(str::parse::<u32>);
+    let major = numbers.next()?.ok()?;
+    let mut next = || numbers.next().map_or(Some(0), |number| number.ok());
+    let (minor, patch) = (next()?, next()?);
+    Some((format!("{major:02}{minor}{patch}"), build.trim().to_owned()))
+}
+
+/// The build of a beta version ends with a small letter.
+fn is_beta(build: &str) -> bool {
+    build.ends_with(|letter: char| letter.is_ascii_lowercase())
+}
+
 /// What the store calls a program: the team and the identifier.
 fn application_identifier(profile: &str) -> Option<&str> {
     let after = profile
@@ -76,15 +142,32 @@ fn application_identifier(profile: &str) -> Option<&str> {
     value.split("</string>").next()
 }
 
-/// Reads a profile and says for which team it is. One for development, or for
-/// another program, is refused here and not by Apple after the upload.
-fn team(profile: &Path, identifier: &str) -> Result<String> {
+/// Reads a profile and says for which team it is. One for development, for
+/// another program or for another certificate is refused here and not by Apple
+/// after the upload.
+fn team(profile: &Path, identifier: &str, certificate: &str) -> Result<String> {
     let text = read(
         Command::new("/usr/bin/security")
             .args(["cms", "-D", "-i"])
             .arg(profile),
     )?;
-    team_of(&text, identifier).map_err(|why| format!("{}: {why}", profile.display()).into())
+    let team = team_of(&text, identifier);
+    team.and_then(|team| match names(&text, certificate) {
+        true => Ok(team),
+        false => Err("it does not name the certificate that signs the package".to_owned()),
+    })
+    .map_err(|why| format!("{}: {why}", profile.display()).into())
+}
+
+/// Whether the profile has this certificate. Both have it in Base64, with
+/// other breaks of the lines.
+fn names(profile: &str, certificate: &str) -> bool {
+    let content: String = certificate
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .collect();
+    let profile: String = profile.split_whitespace().collect();
+    !content.is_empty() && profile.contains(&content)
 }
 
 fn team_of(profile: &str, identifier: &str) -> std::result::Result<String, String> {
@@ -113,11 +196,24 @@ fn with_identifiers(rights: &str, team: &str, identifier: &str) -> Result<String
 
 /// The files with the rights of each program, with the identifiers when there
 /// are profiles, and the profiles in their places.
-fn rights(root: &Path, bundle: &Path, work: &Path, profiles: Option<&Path>) -> Result<Rights> {
+fn rights(
+    root: &Path,
+    bundle: &Path,
+    work: &Path,
+    credentials: Option<&Credentials>,
+) -> Result<Rights> {
     let mut rights = Rights::sandbox(root);
-    let Some(profiles) = profiles else {
+    let Some((credentials, profiles)) =
+        credentials.and_then(|all| Some((all, all.profiles.as_deref()?)))
+    else {
         return Ok(rights);
     };
+    let certificate = read(Command::new("/usr/bin/security").args([
+        "find-certificate",
+        "-p",
+        "-c",
+        &credentials.identity,
+    ]))?;
     let to = work.join("rights");
     fs::create_dir_all(&to)?;
     let mut teams = Vec::new();
@@ -126,7 +222,7 @@ fn rights(root: &Path, bundle: &Path, work: &Path, profiles: Option<&Path>) -> R
         .zip(rights.with_profiles())
     {
         let profile = profiles.join(format!("{identifier}.provisionprofile"));
-        let team = team(&profile, identifier)?;
+        let team = team(&profile, identifier, &certificate)?;
         let text = with_identifiers(&fs::read_to_string(&*file)?, &team, identifier)?;
         *file = to.join(format!("{name}.entitlements"));
         fs::write(&*file, text)?;
@@ -150,6 +246,10 @@ pub fn store(root: &Path) -> Result<()> {
     }
     let credentials = Credentials::read(|name| std::env::var(name).ok())?;
     let build = Build::read(root, TARGET)?;
+    let tools = Tools::read()?;
+    if credentials.is_some() && is_beta(&tools.xcode_build) {
+        return Err("the store takes nothing from a beta version of Xcode".into());
+    }
     if credentials.is_some() && build.is_dirty {
         return Err("commit the changes first: a signed package names its commit".into());
     }
@@ -197,17 +297,21 @@ pub fn store(root: &Path) -> Result<()> {
         build.info()?.as_bytes(),
         false,
     )?;
-    let profiles = credentials
-        .as_ref()
-        .and_then(|credentials| credentials.profiles.as_deref());
-    let rights = rights(root, &bundle, &work, profiles)?;
+    let rights = rights(root, &bundle, &work, credentials.as_ref())?;
     for part in rights.parts() {
-        run(
-            root,
-            Command::new("/usr/bin/plutil")
-                .args(["-replace", "CFBundleVersion", "-string", &number])
-                .arg(bundle.join(part).join("Contents/Info.plist")),
-        )?;
+        let info = bundle.join(part).join("Contents/Info.plist");
+        let set = |name: &str, kind: &str, value: &str| {
+            let mut plutil = Command::new("/usr/bin/plutil");
+            run(
+                root,
+                plutil.args(["-replace", name, kind, value]).arg(&info),
+            )
+        };
+        set("CFBundleVersion", "-string", &number)?;
+        set("CFBundleSupportedPlatforms", "-json", r#"["MacOSX"]"#)?;
+        for (name, value) in tools.fields() {
+            set(name, "-string", &value)?;
+        }
     }
     let signature = match &credentials {
         Some(credentials) => Signature::Identity(credentials.identity.clone()),
@@ -234,7 +338,7 @@ pub fn store(root: &Path) -> Result<()> {
         .arg("xtask/src/verify-store.sh")
         .arg(&package)
         .arg(&number);
-    if profiles.is_some() {
+    if has_profiles {
         check.arg(work.join("rights"));
     }
     run(root, &mut check)?;
@@ -268,6 +372,25 @@ mod tests {
         assert!(is_release("1.0.0"));
         assert!(!is_release("1.1.0-dev"));
         assert!(!is_release("1.0.0+local"));
+    }
+
+    #[test]
+    fn a_profile_must_name_the_certificate_of_the_signature() {
+        let pem = "-----BEGIN CERTIFICATE-----\nQUJD\nREVG\n-----END CERTIFICATE-----\n";
+        assert!(names("<data>\n\tQUJDRE\n\tVG\n</data>", pem));
+        assert!(!names("<data>QUJDREVH</data>", pem));
+        assert!(!names("<data>QUJD</data>", ""));
+    }
+
+    #[test]
+    fn the_version_of_xcode_is_written_as_xcode_does_it() {
+        let read = |version: &str| xcode(&format!("Xcode {version}\nBuild version 27B52\n"));
+        for (version, digits) in [("27.2", "2720"), ("26.0.1", "2601"), ("16", "1600")] {
+            assert_eq!(read(version).unwrap(), (digits.into(), "27B52".into()));
+        }
+        assert_eq!(xcode("xcode-select: error"), None);
+        assert!(is_beta("27C5012e"));
+        assert!(!is_beta("27B52"));
     }
 
     #[test]
