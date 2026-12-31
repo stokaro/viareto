@@ -232,8 +232,8 @@ pub(super) fn scenes(bench: &mut Bench, tag: &str) -> [(&'static str, Frame); 6]
     let ended = bench.options.clone().unwrap();
     bench.set("buy", Change::Pressed(Vec::new()));
     let why = match tag {
-        "ru" => "Не удалось подключиться к App Store.",
-        _ => "Cannot connect to the App Store.",
+        "ru" => "Сетевое соединение потеряно.",
+        _ => "The network connection was lost.",
     };
     bench.store(News::Answer(Answer::Failed(Some(why.into()))));
     let failed = bench.options.clone().unwrap();
