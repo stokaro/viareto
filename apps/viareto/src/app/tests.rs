@@ -30,6 +30,7 @@ pub(crate) mod edition;
 mod folder;
 mod history;
 pub(crate) mod layout;
+pub(crate) mod listing;
 mod log;
 mod managed;
 mod modes;

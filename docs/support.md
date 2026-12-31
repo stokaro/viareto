@@ -1,0 +1,23 @@
+# Help with Viareto
+
+## First steps
+
+- **A link does not arrive.** Open the settings and look at the page Diagnostics. It says whether Viareto is the default browser and what is missing.
+- **A link went to the wrong place.** The menu shows where the last links went and which rule decided. The log on the page Advanced explains each step.
+- **A link inside a browser.** A browser opens the links on its own pages itself. Copy the link and choose "Open Copied Link" from the menu, or use the [extension](browser-extension.md).
+- **Profiles are missing on the Mac.** The page Browsers has a button for each browser whose folder macOS keeps closed.
+- **You want the old browser back.** "Give the Links Back…" on the page Advanced does that before you delete Viareto.
+
+[rules.md](rules.md) and [scripts.md](scripts.md) describe the rules and the scripts.
+
+## The purchase in the Mac App Store
+
+- **Another Mac, or a new one.** Sign in to the App Store with the same Apple Account and press "Restore Purchase" on the page General.
+- **A refund.** Apple handles payments and refunds, at [reportaproblem.apple.com](https://reportaproblem.apple.com).
+- **The trial has ended.** Your rules and your list of browsers are still there. They work again with the full version.
+
+## Ask or report
+
+Open an [issue](https://github.com/stokaro/viareto/issues/new). Everybody can read it, so leave out private links. "Show Report…" on the page Advanced makes a text about your computer without links, rules or names, which you can read before you copy it.
+
+[privacy.md](privacy.md) says what Viareto stores and what leaves your computer.

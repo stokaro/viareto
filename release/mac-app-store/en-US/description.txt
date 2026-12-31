@@ -1,0 +1,34 @@
+Viareto becomes your default browser and sends every link to the right one. You click a link in a mail, a chat or a document, and it opens in the browser, the browser profile or the app that you have chosen for it.
+
+CHOOSE WHERE A LINK GOES
+• Set one browser for everyday links, and hold a key to use another.
+• Let the picker ask. It shows your browsers and profiles next to the pointer, and one key opens the link.
+• Treat browser profiles as separate places, for example one for work and one for home.
+• Open links for meetings, chats and design files in their apps.
+
+LET RULES DECIDE
+• Match a site, a part of an address or the app that the link comes from.
+• Switch between modes for work and for free time, by hand, by schedule or with a Focus.
+• Change addresses with your own small scripts.
+
+GET CLEANER LINKS
+• Remove tracking parameters.
+• Follow shortened links to the real address.
+• Skip the redirect pages that mail and chat services put in front of a link.
+
+KNOW WHAT HAPPENED
+• The menu shows where the last links went.
+• An optional history finds a link again.
+• A live log explains each step.
+
+MADE FOR THE MAC
+Viareto lives in the menu bar and uses the controls of macOS. It works with Shortcuts, Focus, the share menu and the Services menu, and it has an extension for Safari. The interface is in English and Russian.
+
+PRIVATE
+Your links, rules and history stay on your Mac. There is no account, no advertising and no analytics. Viareto asks a server only to find out where a shortened link leads, and you can turn that off.
+
+FREE AND FULL VERSION
+Viareto is free with two browsers or browser profiles. The full version adds your own rules and any number of browsers and profiles. It is a single purchase without a subscription. You can try everything free for 14 days. The trial starts only when you ask for it and ends without a charge.
+
+GOOD TO KNOW
+Links that you click inside a browser stay in that browser. To see the profiles of a browser, macOS asks you once for access to its folder. Some browsers can open a profile only with a small script, which Viareto adds when you allow it.

@@ -1,0 +1,2 @@
+com.stokaro.viareto.full = Full Version | Your own rules and any number of browsers
+com.stokaro.viareto.trial = 14-day Trial | All features for 14 days, free of charge

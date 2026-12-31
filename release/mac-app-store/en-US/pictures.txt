@@ -1,0 +1,5 @@
+picker = Choose a browser for each link
+rules = Or your rules decide
+rule = One rule for all sites of your company
+browsers = Work and private links stay apart
+links = Clean links without trackers

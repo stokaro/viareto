@@ -1,0 +1,1 @@
+Click a link in any app, and it opens in the browser or the browser profile where it belongs. Work links at work, private links at home, and the rest where you like.
