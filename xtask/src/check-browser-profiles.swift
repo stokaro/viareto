@@ -16,7 +16,9 @@ guard environment["RUNNER_OS"] == "macOS",
 else { stop("The driver requires an unused GitHub-hosted desktop.") }
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
 let (order, wanted) = (CommandLine.arguments[2], CommandLine.arguments[3])
-guard bundle.path.hasPrefix("/Applications/ViaretoProfiles.") else { stop("Not the test copy.") }
+// It presses nothing in a browser, and only looks at its windows.
+guard bundle.path.hasPrefix("/Applications/ViaretoProfiles.") || ["title", "windows"].contains(order)
+else { stop("Not the test copy.") }
 guard AXIsProcessTrusted() else { stop("The runner lacks accessibility access.") }
 
 func value(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
@@ -50,6 +52,15 @@ func find(_ accepts: (AXUIElement) -> Bool) -> AXUIElement? {
     return found
 }
 
+/// The titles of the windows. A browser can run more than once.
+func titles() -> [String] {
+    NSWorkspace.shared.runningApplications
+        .filter { $0.bundleURL?.standardizedFileURL.path == bundle.path }
+        .map { AXUIElementCreateApplication($0.processIdentifier) }
+        .flatMap { value($0, kAXWindowsAttribute) as? [AXUIElement] ?? [] }
+        .map { value($0, kAXTitleAttribute) as? String ?? "" }
+}
+
 func isThere(_ element: AXUIElement) -> Bool {
     names(element).contains { $0 == wanted }
 }
@@ -75,6 +86,16 @@ while Date() < until {
     case "see":
         if find({ names($0).contains { $0.contains(wanted) } }) != nil {
             print("There is “\(wanted)”.")
+            exit(0)
+        }
+    case "title":
+        if titles().contains(where: { $0.contains(wanted) }) {
+            print("A window has “\(wanted)” in its title.")
+            exit(0)
+        }
+    case "windows":
+        if let least = Int(wanted), titles().count >= least {
+            print(titles().count)
             exit(0)
         }
     case "scroll":
@@ -103,7 +124,7 @@ while Date() < until {
     Thread.sleep(forTimeInterval: 0.2)
 }
 guard order == "missing" else {
-    var seen: [String] = []
+    var seen = titles()
     _ = find { seen += names($0); return false }
     stop("No “\(wanted)” among: \(Set(seen).sorted().joined(separator: " | "))")
 }

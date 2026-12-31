@@ -12,7 +12,7 @@ The owner chose the store channels and the price model on December 28, 2026 and 
 
 ### Free mode in the two stores
 
-A user can choose up to two browsers or profiles in total. For example, a personal profile and a work profile in one browser use both places. A user can also choose two different browsers. Only choices the platform supports are available. The [sandboxed Mac build](../development.md#try-the-macos-sandbox) opens profiles of [Chrome, Chromium and Brave](mac-browser-profiles.md), and those of Firefox and Edge once the user has added a script.
+A user can choose up to two browsers or profiles in total. For example, a personal profile and a work profile in one browser use both places. A user can also choose two different browsers. Only choices the platform supports are available. The [sandboxed Mac build](../development.md#try-the-macos-sandbox) opens profiles of [Chrome, Chromium, Brave and Vivaldi](mac-browser-profiles.md), and those of Firefox and Edge once the user has added a script.
 
 A user can start 14 days of full access in Settings. Settings shows the end date and says when the trial has ended. Without a purchase, the two-choice limit returns and custom rules become inactive. Links open without trial reminders.
 

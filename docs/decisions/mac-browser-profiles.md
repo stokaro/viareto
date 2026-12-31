@@ -8,8 +8,8 @@ The Mac App Store takes only applications in the App Sandbox. There the system d
 
 ## Decision
 
-1. **Chrome, Chromium and Brave get the link in a file that names the profile.** Nothing has to be installed. The user allows Viareto to read the folder of the browser, so that the list has the names and the pictures.
-2. **Firefox, Edge and Vivaldi need a script that the user adds.** No other way was found that works while Firefox runs. The script also brings back private windows, new windows and launch arguments. It stays optional, and a link without it opens in the browser as before.
+1. **Chrome, Chromium, Brave and Vivaldi get the link in a file that names the profile.** Nothing has to be installed. The user allows Viareto to read the folder of the browser, so that the list has the names and the pictures.
+2. **Firefox and Edge need a script that the user adds.** No other way was found that works while Firefox runs. The script also brings back private windows, new windows and launch arguments. It stays optional, and a link without it opens in the browser as before.
 3. **No separate helper application.** It would need a signed download outside the store.
 
 ## The file
@@ -44,8 +44,10 @@ A small program in the App Sandbox sent ten links to three profiles on new machi
 | Brave 159, Beta 159 and Nightly 160 | 26.7.3 | 9 of 9 each |
 | ungoogled-chromium 159 | 26.7.3 | 9 of 9 |
 | Edge 159 | 26.7.3 | None. It downloads the file |
-| Vivaldi 8.3 | 26.7.3 | 4 of 9. Only the profile that is open gets its links |
+| Vivaldi 8.3 | 26.7.3 | 8 of 8 to two profiles, after each had shown its welcome page |
 | Opera 142 | 26.7.3 | Not sent. It does not declare the file |
+
+Vivaldi shows a welcome page in each new profile and forgets the link that came with it, with a file and with launch arguments alike. A first run with new profiles therefore opened only 4 of 9. Whoever has used a profile has seen that page.
 
 A running Chrome for Testing asked for the page about 0.1 seconds after the click on macOS 27.3.
 
@@ -69,12 +71,12 @@ A running Chrome for Testing asked for the page about 0.1 seconds after the clic
 exec /usr/bin/open "$@"
 ```
 
-That is all it does, apart from a comment for whoever finds it. The system runs a script from the folder `~/Library/Application Scripts/com.stokaro.viareto` outside the sandbox. An application can read that folder and not write to it. After the user had confirmed the folder in an open panel, a sandboxed test program could save a script there and make it executable. The script then ran and passed on every argument unchanged, among them one with quotes and `$(id)`. Tried on macOS 15.8.3 and 26.7.3. The installed sandbox build then opened links in two profiles of Firefox and in one of Edge on both systems, each once, [with the real browsers](../../xtask/src/check-browser-profiles.sh). Vivaldi was not tried with the script. So the user needs neither the Finder nor a terminal: "Add Script…" on the page Browsers opens the panel in the right folder.
+That is all it does, apart from a comment for whoever finds it. The system runs a script from the folder `~/Library/Application Scripts/com.stokaro.viareto` outside the sandbox. An application can read that folder and not write to it. After the user had confirmed the folder in an open panel, a sandboxed test program could save a script there and make it executable. The script then ran and passed on every argument unchanged, among them one with quotes and `$(id)`. Tried on macOS 15.8.3 and 26.7.3. The installed sandbox build then opened links in two profiles of Firefox and in one of Edge on both systems, each once, [with the real browsers](../../xtask/src/check-browser-profiles.sh). Private windows of Chrome and Firefox, a new window and an argument of the user went through the script as well. So the user needs neither the Finder nor a terminal: "Add Script…" on the page Browsers opens the panel in the right folder.
 
 - Viareto runs only its own script. It compares the whole file before each start, and one that was changed counts as missing.
 - Each argument stays one argument. The shell reads none of them, so a link cannot become a command.
 - Viareto waits a minute for the script. After that the browser can have the link, so it does not open a second time.
-- Chrome, Chromium and Brave keep the file for a plain link to a profile, also when the script is there. That way is faster and takes no rights.
+- Chrome, Chromium, Brave and Vivaldi keep the file for a plain link to a profile, also when the script is there. That way is faster and takes no rights.
 - The user removes the script in the Finder. Viareto cannot delete it, because it can write to that folder only right after the panel.
 
 An earlier trial on macOS 27.3 sent eight links to two running profiles of Firefox 162 this way. Each came once and in the right profile. The median time to the first request was 0.6 seconds, and 0.3 seconds without the script.
@@ -88,5 +90,4 @@ Why it is optional:
 ## What is open
 
 - A build with the signature of the store, and what App Review says.
-- macOS 27 has a switch for each browser under Files & Folders. Whether it asks once more after the panel was not seen.
 - macOS 13 and 14 were not tried.

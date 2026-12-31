@@ -253,8 +253,18 @@ mod on {
 
         let sent = links(AWKWARD);
         open(&sent).unwrap();
+        let came = lines(&log, sent.len());
+        // It has disappeared before it got anything, and nobody knows why.
+        assert!(
+            !came.is_empty(),
+            "nothing arrived; the processes of the fake browser: {:?}",
+            Command::new("/usr/bin/pgrep")
+                .args(["-fl"])
+                .arg(&bundle.path)
+                .output()
+        );
         let mut arrived = Vec::new();
-        for line in lines(&log, sent.len()) {
+        for line in came {
             let file = line.strip_prefix("file ").expect("a file");
             let content = plist::Value::from_file(file).unwrap();
             let fields = content.as_dictionary().unwrap();

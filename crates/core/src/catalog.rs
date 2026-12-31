@@ -516,7 +516,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "Profiles of Chromium-family browsers and new-style profiles of Firefox-family browsers appear as browsers of their own, with their pictures. A missing profile falls back to the browser without one.",
         platforms: everywhere(each(
             21,
-            "Profile data in Application Support; a sandboxed build needs the user's grant for the folder, and a script of the user for browsers other than Chrome, Chromium and Brave",
+            "Profile data in Application Support; a sandboxed build needs the user's grant for the folder, and a script of the user for browsers other than Chrome, Chromium, Brave and Vivaldi",
             "Profile data under the user's local application data",
             "Profile data under the configuration folder, with Flatpak and Snap locations",
         )),

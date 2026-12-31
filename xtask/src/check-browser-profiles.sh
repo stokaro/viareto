@@ -25,6 +25,9 @@ edge="/Applications/Microsoft Edge.app"
 [[ -d $edge ]] || { echo "Edge is not installed" >&2; exit 1; }
 edges="$HOME/Library/Application Support/Microsoft Edge"
 [[ ! -e "$edges/Local State" ]] || { echo "Somebody uses this Edge" >&2; exit 1; }
+vivaldi=/Applications/Vivaldi.app
+vivaldis="$HOME/Library/Application Support/Vivaldi"
+if [[ -d $vivaldi && -e "$vivaldis/Local State" ]]; then echo "Somebody uses this Vivaldi" >&2; exit 1; fi
 scripts="$HOME/Library/Application Scripts/com.stokaro.viareto"
 [[ ! -e "$scripts/viareto-open" ]] || { echo "The script is there already" >&2; exit 1; }
 container="$HOME/Library/Containers/com.stokaro.viareto/Data"
@@ -40,6 +43,10 @@ cleanup() {
     /usr/bin/pkill -f "^$chrome/Contents/MacOS/" || true
     /usr/bin/pkill -f "^$firefox/Contents/MacOS/" || true
     /usr/bin/pkill -f "^$edge/Contents/MacOS/" || true
+    if [[ -d $vivaldi ]]; then
+        /usr/bin/pkill -f "^$vivaldi/Contents/MacOS/" || true
+        rm -rf "$vivaldis"
+    fi
     if [[ -n $server ]]; then kill "$server" 2>/dev/null || true; fi
     if [[ -d $installed ]]; then "$register" -u "$installed" || true; fi
     rm -rf "$data" "$profiles" "$foxes" "$edges" "$work"
@@ -62,6 +69,14 @@ touch "$edges/First Run"
 echo '{"profile":{"info_cache":{"Default":{"name":"North"},"Profile 1":{"name":"South"}},"last_used":"Default"}}' >"$edges/Local State"
 echo '{"intl":{"accept_languages":"nl","selected_languages":"nl"}}' >"$edges/Default/Preferences"
 echo '{"intl":{"accept_languages":"es","selected_languages":"es"}}' >"$edges/Profile 1/Preferences"
+if [[ -d $vivaldi ]]; then
+    sudo xattr -dr com.apple.quarantine "$vivaldi" || true
+    mkdir -p "$vivaldis/Default" "$vivaldis/Profile 1"
+    touch "$vivaldis/First Run"
+    echo '{"profile":{"info_cache":{"Default":{"name":"East"},"Profile 1":{"name":"West"}},"last_used":"Default"},"browser":{"show_picker_on_startup":false}}' >"$vivaldis/Local State"
+    echo '{"intl":{"accept_languages":"pl","selected_languages":"pl"}}' >"$vivaldis/Default/Preferences"
+    echo '{"intl":{"accept_languages":"pt","selected_languages":"pt"}}' >"$vivaldis/Profile 1/Preferences"
+fi
 
 printf '[General]\nStartWithLastProfile=1\nVersion=2\n' >"$work/profiles.ini"
 number=0
@@ -117,6 +132,28 @@ cat >"$data/settings.json" <<END
   "primary": { "type": "browser", "browser": "com.google.Chrome", "profile": "Default" },
   "links": { "expand": false },
   "rules": [{
+    "id": "incognito", "name": "Chrome in private",
+    "matchers": [{ "type": "domain", "values": ["incognito.localhost"] }],
+    "target": { "type": "private", "app": "com.google.Chrome" }
+  }, {
+    "id": "private", "name": "Firefox in private",
+    "matchers": [{ "type": "domain", "values": ["private.localhost"] }],
+    "target": { "type": "private", "app": "org.mozilla.firefox" }
+  }, {
+    "id": "window", "name": "A window of its own",
+    "matchers": [{ "type": "domain", "values": ["window.localhost"] }],
+    "target": { "type": "browser", "browser": "com.google.Chrome", "profile": "Profile 1" },
+    "new_window": true
+  }, {
+    "id": "arguments", "name": "An argument of the user",
+    "matchers": [{ "type": "domain", "values": ["arguments.localhost"] }],
+    "target": { "type": "browser", "browser": "com.google.Chrome" },
+    "launch": { "arguments": ["--profile-directory=Profile 1"], "confirmed": true }
+  }, {
+    "id": "vivaldi", "name": "Links for Vivaldi",
+    "matchers": [{ "type": "domain", "values": ["vivaldi.localhost"] }],
+    "target": { "type": "browser", "browser": "com.vivaldi.Vivaldi", "profile": "Profile 1" }
+  }, {
     "id": "office", "name": "Links from work",
     "matchers": [{ "type": "domain", "values": ["office.localhost"] }],
     "target": { "type": "browser", "browser": "com.google.Chrome", "profile": "Profile 1" }
@@ -241,6 +278,25 @@ send de "http://garden.localhost:$port/running-too"
 open -g -a "$edge" --args --no-first-run about:blank
 sleep 10
 send es "http://south.localhost:$port/edge"
+# What else needs an argument. The language says that Chrome got the one of the
+# user, because the rule names no profile.
+send fr "http://arguments.localhost:$port/argument"
+before=$("$work/driver" "$chrome" windows 1)
+send fr "http://window.localhost:$port/window"
+"$work/driver" "$chrome" windows $((before + 1))
+send any "http://incognito.localhost:$port/incognito"
+"$work/driver" "$chrome" title "Incognito"
+send any "http://private.localhost:$port/private"
+"$work/driver" "$firefox" title "Private Browsing"
+# The machines of GitHub do not have Vivaldi. Install it before for this part.
+if [[ -d $vivaldi ]]; then
+    # A new profile shows its own page first and forgets the link.
+    open -g -a "$vivaldi" --args --no-first-run about:blank
+    sleep 15
+    open -g -n -a "$vivaldi" --args "--profile-directory=Profile 1" about:blank
+    sleep 10
+    send pt "http://vivaldi.localhost:$port/vivaldi"
+fi
 # Chrome keeps the way that needs no script.
 send fr "http://office.localhost:$port/beside"
 
@@ -257,4 +313,4 @@ links="$container/tmp/Viareto Links"
 [[ $(find "$links" -name '*.crwebloc' | wc -l) -gt 0 ]]
 [[ -z $(find "$links" -name '*localhost*') ]]
 [[ -z $(find "$links" -type f ! -perm 600) ]]
-echo "The sandboxed application opened each link once in its profile of Chrome, Firefox and Edge. A changed script did not run."
+echo "The sandboxed application opened each link once in its profile of Chrome, Firefox and Edge, also in private and new windows and with an argument of the user. A changed script did not run."

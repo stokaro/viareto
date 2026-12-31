@@ -156,7 +156,7 @@ Opening in the background is a request, and the browser has the last word. On ma
 
 When a destination cannot be used, because it was removed or does not start, the link opens in the primary browser and a message says why. If the primary browser fails, the first other browser in the list gets the link. There is one such step. After it the message says that the link did not open.
 
-The [Mac sandbox build](development.md#try-the-macos-sandbox) can open links in the profiles of [Chrome, Chromium and Brave](decisions/mac-browser-profiles.md). It can use profiles of other browsers, private windows and browser switches only with [the script that the user adds](decisions/mac-browser-profiles.md#the-script). The same rules for unavailable destinations and ignored options apply to settings from the standard edition. A missing profile opens the browser without the profile and reports why. Viareto never passes a link to a Chromium web app that needs unsupported launch arguments.
+The [Mac sandbox build](development.md#try-the-macos-sandbox) can open links in the profiles of [Chrome, Chromium, Brave and Vivaldi](decisions/mac-browser-profiles.md). It can use profiles of other browsers, private windows and browser switches only with [the script that the user adds](decisions/mac-browser-profiles.md#the-script). The same rules for unavailable destinations and ignored options apply to settings from the standard edition. A missing profile opens the browser without the profile and reports why. Viareto never passes a link to a Chromium web app that needs unsupported launch arguments.
 
 ### Rules from another system
 
