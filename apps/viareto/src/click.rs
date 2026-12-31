@@ -13,7 +13,9 @@ use viareto_core::say;
 use viareto_core::settings::{Settings, SettingsFile};
 use viareto_core::trial;
 use viareto_script::Scripts;
-use viareto_system::handover::{self, About, Click, Resident, Sent};
+use viareto_system::handover::{self, Click, Sent};
+#[cfg(not(sells))]
+use viareto_system::handover::{About, Resident};
 use viareto_system::store::FileStore;
 use viareto_system::{BriefClipboard, Surroundings, System, Web};
 
@@ -64,6 +66,7 @@ pub fn settle(click: &Click, sent: Sent) -> Outcome {
 }
 
 /// Stays and opens the links of every click. Returns why it ended.
+#[cfg(not(sells))]
 pub fn stay(report: fn(&[String])) -> String {
     let started = handover::folder().and_then(|folder| Resident::start(&folder));
     match started {
@@ -143,7 +146,7 @@ fn open(click: &Click) -> Outcome {
         ports,
         platform,
         None,
-        crate::edition::Edition::Full,
+        edition(),
     );
     messages.append(&mut routed.messages);
     let mut is_complete = routed.is_complete() && rules.is_empty();
@@ -165,6 +168,17 @@ fn open(click: &Click) -> Outcome {
         messages,
         is_complete,
     }
+}
+
+/// No application runs that could know it.
+#[cfg(not(sells))]
+fn edition() -> crate::edition::Edition {
+    crate::edition::Edition::Full
+}
+
+#[cfg(sells)]
+fn edition() -> crate::edition::Edition {
+    crate::desktop::sale::known(SystemTime::now())
 }
 
 fn settings(messages: &mut Vec<String>) -> Settings {

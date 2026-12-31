@@ -56,6 +56,8 @@ Both senders check the complete reply before handing over a command. The first l
 
 The sandbox lets the extension reach the socket of the running application and nothing else of the user. The [steps](architecture.md#entry-on-each-platform) are those of a click, so a command is not run twice. Viareto runs only the commands that the actions need.
 
+The [edition for the Mac App Store](interface.md#free-mode) has a free mode with two browsers or profiles. There Viareto looks at a command before it runs it. A link for another browser goes to the picker, and the action does not start another browser.
+
 In the sandboxed build the Swift code runs in the application. It waits for the listener to start and uses the same exchange inside the application's container. There is no second process to start Viareto or reach through another sandbox. The command-line helper inherits the application's sandbox.
 
 The [development checks](development.md#try-the-macos-sandbox) test the packaged metadata, translated labels and calls to the action code. Discovery by Shortcuts, a saved shortcut after an upgrade and a real change of Focus still need testing with a signed store build.

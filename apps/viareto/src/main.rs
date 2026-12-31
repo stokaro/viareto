@@ -32,11 +32,13 @@ use std::process::ExitCode;
 use std::sync::OnceLock;
 
 use viareto_core::link::Link;
+use viareto_core::ports::OPEN_SWITCH;
+#[cfg(not(sells))]
+use viareto_core::ports::STAY_SWITCH;
 #[cfg(target_os = "linux")]
 use viareto_core::ports::{BUS_SWITCH, SHARE_SWITCH};
 #[cfg(windows)]
 use viareto_core::ports::{LEAVE_SWITCH, UPDATE_SWITCH};
-use viareto_core::ports::{OPEN_SWITCH, STAY_SWITCH};
 use viareto_core::{PRODUCT_NAME, VERSION, say};
 
 /// The command to register, as it was at the start. On Linux a
@@ -83,7 +85,10 @@ fn finish(outcome: &click::Outcome) -> ExitCode {
     }
 }
 
-/// Starts with the session, without a window.
+/// Starts with the session, without a window. The edition that a store sells
+/// has no such way: macOS starts the application itself, and this one would
+/// take the clicks without asking what the user has bought.
+#[cfg(not(sells))]
 fn stay() -> ExitCode {
     #[cfg(not(target_os = "macos"))]
     if start::has_display() {
@@ -135,6 +140,7 @@ fn main() -> ExitCode {
         // Whatever follows is a link, never a switch.
         Some((first, links)) if first == OPEN_SWITCH => open(links),
         Some((first, _)) if Link::from_argument(first).is_ok() => open(&arguments),
+        #[cfg(not(sells))]
         Some((first, [])) if first == STAY_SWITCH => stay(),
         #[cfg(target_os = "linux")]
         Some((first, [])) if first == BUS_SWITCH => start::by_bus(),

@@ -97,10 +97,72 @@ send() {
     diff -u "$work/expected" "$work/links"
 }
 
+# Asks as an action of Shortcuts does, over the socket of the application.
+cat >"$work/act.py" <<'END'
+import json, socket, sys
+line = socket.socket(socket.AF_UNIX)
+line.settimeout(60)
+line.connect(sys.argv[1])
+reader = line.makefile()
+line.sendall((json.dumps({"version": 5, "command": sys.argv[2:], "input": ""}) + "\n").encode())
+ready = reader.readline()
+assert ready.startswith("ready "), ready
+line.sendall(b"yours\n")
+answer = json.loads(reader.readline())
+print(answer["status"], answer["problem"])
+sys.exit(answer["status"])
+END
+act() { python3 -I "$work/act.py" "$container/.viareto/links.sock" "$@"; }
+third=(--app com.example.viareto.store-third)
+# The link has to wait in the picker, which offers the two browsers only.
+chosen() {
+    number=$((number + 1))
+    local link="https://rule.example/$number" browser=$1
+    shift
+    act open "$@" --json -- "$link"
+    drive see "$browser"
+    drive missing third
+    drive press "$browser"
+    for _ in {1..100}; do
+        if grep -qF " $link" "$work/links"; then break; fi
+        sleep 0.2
+    done
+    sleep 1
+    echo "$browser $link" >>"$work/expected"
+    diff -u "$work/expected" "$work/links"
+}
+
 send first
 echo "The free mode opens a link and leaves the rule out."
 open -a "$installed"
 drive press Done
+chosen second "${third[@]}"
+chosen first
+if act start "${third[@]}" --json; then echo "An action started the third browser" >&2; exit 1; fi
+echo "An action of Shortcuts has the same two browsers and no rule."
+
+# A terminal is no way around it either.
+quit() {
+    /usr/bin/pkill -f "^$program" || true
+    for _ in {1..50}; do pgrep -f "^$program" >/dev/null || break; sleep 0.1; done
+}
+if "$installed/Contents/MacOS/viareto-cli" --version 2>/dev/null; then
+    echo "The command-line program runs outside its sandbox" >&2
+    exit 1
+fi
+quit
+if "$program" --resident; then echo "The program stayed without its application" >&2; exit 1; fi
+typed() {
+    number=$((number + 1))
+    "$program" "https://rule.example/$number" || true
+    sleep 2
+    echo "$1 https://rule.example/$number" >>"$work/expected"
+    diff -u "$work/expected" "$work/links"
+}
+typed first
+echo "A terminal has the same limit."
+open -a "$installed"
+sleep 2
 open -a "$installed"
 drive press General
 drive see "One payment, no subscription."
@@ -113,8 +175,13 @@ drive press "Buy for \$1.00"
 drive see "Thank you for buying Viareto!"
 shoot owned
 send third
-/usr/bin/pkill -f "^$program" || true
-for _ in {1..50}; do pgrep -f "^$program" >/dev/null || break; sleep 0.1; done
+number=$((number + 1))
+act open "${third[@]}" --json -- "https://plain.example/$number"
+sleep 2
+echo "third https://plain.example/$number" >>"$work/expected"
+diff -u "$work/expected" "$work/links"
+quit
+typed third
 # The link itself starts the application now.
 send third
 open -a "$installed"

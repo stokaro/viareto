@@ -217,6 +217,44 @@ fn somebody_who_bought_it_is_never_asked_and_the_store_is_left_alone() {
 }
 
 #[test]
+fn an_action_of_shortcuts_has_the_same_offer_as_a_click() {
+    let ask = |bench: &mut Bench, target: Option<Target>| {
+        let (answer, answered) = std::sync::mpsc::channel();
+        bench.send(Message::MayOpen(target, answer));
+        answered.try_recv().unwrap()
+    };
+    for platform in PLATFORMS {
+        let mut bench = fixture(platform);
+        bench.with_offer(PRICE);
+        assert!(!ask(&mut bench, None));
+        for (place, allowed) in [
+            (Target::browser("firefox"), true),
+            (Target::browser("chrome"), true),
+            (Target::browser("safari"), false),
+            (Target::app("SAFARI"), false),
+            (Target::private("chrome"), false),
+            (Target::profile("chrome", "Profile 1"), false),
+            (Target::app("com.example.mail"), true),
+        ] {
+            assert_eq!(ask(&mut bench, Some(place.clone())), allowed, "{place:?}");
+        }
+        // The trial ends while Viareto runs, and the next question comes from
+        // an action.
+        bench.store(News::Access {
+            owns: false,
+            trial: Some(bench.calendar.now()),
+        });
+        assert!(ask(&mut bench, None));
+        bench.calendar.pass(LENGTH);
+        assert!(!ask(&mut bench, Some(Target::browser("safari"))));
+        bench.preview(false);
+        assert!(ask(&mut bench, None));
+    }
+    let mut bench = fixture(Platform::Linux);
+    assert!(ask(&mut bench, None));
+}
+
+#[test]
 fn a_reset_and_an_import_of_the_settings_change_no_purchase() {
     for platform in PLATFORMS {
         for owns in [true, false] {
