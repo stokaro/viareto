@@ -574,7 +574,8 @@ impl Probe {
 
     /// The center of our status item and a point clear of its menu on a
     /// dedicated single-display test desktop. Quartz uses a top-left origin.
-    pub fn status_points(&self) -> [[f64; 2]; 2] {
+    /// A new item is somewhere else until the menu bar has given it a place.
+    fn status_points(&self) -> Option<[[f64; 2]; 2]> {
         assert!(!super::is_hidden());
         let button = menu::status_button(self.mtm).expect("a visible status item");
         let window = button.window().expect("a menu bar window");
@@ -585,11 +586,33 @@ impl Probe {
             .firstObject()
             .expect("a display");
         let size = display.frame().size;
-        assert!(point.x > size.width / 2.0 && point.x < size.width);
-        [
-            [point.x, size.height - point.y],
-            [size.width / 8.0, size.height / 2.0],
-        ]
+        let has_place = point.x > size.width / 2.0 && point.x < size.width;
+        has_place.then(|| {
+            [
+                [point.x, size.height - point.y],
+                [size.width / 8.0, size.height / 2.0],
+            ]
+        })
+    }
+
+    /// The same after the item has stayed in its place for a while. A click on an
+    /// earlier one would go beside it.
+    pub fn settled_status_points(&self) -> [[f64; 2]; 2] {
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut last = self.status_points();
+        let mut same = 0;
+        loop {
+            if let Some(points) = last
+                && same >= 10
+            {
+                return points;
+            }
+            assert!(Instant::now() < until, "the item has no place: {last:?}");
+            self.work(Duration::from_millis(50));
+            let now = self.status_points();
+            same = if now == last { same + 1 } else { 0 };
+            last = now;
+        }
     }
 
     /// Drives the two ends of AppKit's tracking loop without a real menu bar.
@@ -1847,6 +1870,7 @@ pub fn click_status(point: [f64; 2], opens: bool) {
     send(CGEventType::MouseMoved, point);
     send(CGEventType::LeftMouseDown, point);
     send(CGEventType::LeftMouseUp, point);
+    eprintln!("clicked at {point:?}, the menu has to be open: {opens}");
     wait_for_menu(opens);
 }
 
