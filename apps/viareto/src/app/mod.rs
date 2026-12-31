@@ -118,6 +118,10 @@ pub enum Message {
     /// From the store that sells this edition.
     #[cfg(any(test, sells))]
     Store(shop::News),
+    /// An action of Shortcuts wants to send links there. Without a destination
+    /// the question is whether everything is unlocked.
+    #[cfg(any(test, sells))]
+    MayOpen(Option<Target>, std::sync::mpsc::Sender<bool>),
     /// From the shell, with the keys that were held then.
     Signal(Signal, Availability<Keys>),
     /// From a program that the system started for a click.
@@ -460,6 +464,14 @@ impl<S: Store> App<S> {
             Message::Signal(signal, keys) => self.signal(signal, keys),
             #[cfg(any(test, sells))]
             Message::Store(news) => self.store_says(news),
+            #[cfg(any(test, sells))]
+            Message::MayOpen(target, answer) => {
+                let allowed = !self.seen.edition.limited()
+                    || target
+                        .is_some_and(|target| self.seen.choices(self.settings()).allows(&target));
+                // The action has waited long enough when nobody listens.
+                let _ = answer.send(allowed);
+            }
             Message::Arrived(arrival) => self.route(arrival),
             Message::SettingsChanged => self.refresh(),
             Message::Logged(events) => self.logged(events),

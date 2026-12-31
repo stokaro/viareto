@@ -168,8 +168,15 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     let platform = viareto_system::host().expect("a shell is for one of the platforms");
     let (sender, receiver) = channel();
     let inbox = Inbox(sender.clone());
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(sells)))]
     let resident = resident.answering(crate::calls::answer);
+    #[cfg(sells)]
+    let resident = {
+        let sender = sender.clone();
+        resident.answering(move |call| {
+            crate::calls::answer_within(call, |target| sale::may_open(&sender, target))
+        })
+    };
     let door = resident.door();
     inbox.listen(resident);
     watch_role(sender.clone());
@@ -198,13 +205,36 @@ pub fn start<S: Shell + Clone + Send + 'static>(
 
 /// The App Store, for the edition that it sells.
 #[cfg(sells)]
-mod sale {
-    use std::sync::mpsc::Sender;
+pub mod sale {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::mpsc::{Sender, channel};
+    use std::time::{Duration, SystemTime};
 
+    use viareto_core::target::Target;
     use viareto_platform_macos::store::{self, Heard};
 
     use crate::app::Message;
+    use crate::edition::Edition;
+    use crate::edition::trial::Event;
     use crate::shop::{Answer, News, Wish};
+
+    /// What the store said the last time, for a program that only opens one link
+    /// and does not wait for it. To be called on the main thread.
+    pub fn known(now: SystemTime) -> Edition {
+        let edition = Rc::new(Cell::new(Edition::SOLD));
+        let heard = Rc::clone(&edition);
+        store::open(move |news| {
+            if let Heard::Access { owns, trial } = news {
+                let next = heard.get().purchased(owns);
+                heard.set(match trial {
+                    Some(start) => next.step(Event::Verified(start), now),
+                    None => next,
+                });
+            }
+        });
+        edition.get()
+    }
 
     pub fn open(sender: Sender<Message>) {
         store::open(move |heard| {
@@ -221,6 +251,16 @@ mod sale {
             // The application has ended when nobody listens.
             let _ = sender.send(Message::Store(news));
         });
+    }
+
+    /// The application never waits for the store, so it answers at once. Without
+    /// an answer it is about to end, and the free mode is the careful one.
+    const SOON: Duration = Duration::from_secs(5);
+
+    pub fn may_open(sender: &Sender<Message>, target: Option<Target>) -> bool {
+        let (answer, answered) = channel();
+        sender.send(Message::MayOpen(target, answer)).is_ok()
+            && answered.recv_timeout(SOON).unwrap_or(false)
     }
 
     pub fn ask(wish: Wish) {
