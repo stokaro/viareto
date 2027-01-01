@@ -21,6 +21,10 @@ The desktop program for Windows needs files of the Windows App SDK 2.7.2 beside 
 
 `crates/platform-windows/src/native/winui.rs` is generated from the metadata in the same package: the names, the numbers and the order of functions that a program needs to call WinUI.
 
+## Sparkle
+
+The direct download for the Mac contains the framework of [Sparkle](https://github.com/sparkle-project/Sparkle) 2.11.2, which installs new versions. It is under the [MIT license](https://github.com/sparkle-project/Sparkle/blob/2.11.2/LICENSE), and parts of it under the licenses that the same file lists. The framework is not in this repository. `cargo xtask paddle-package` takes it from the release, compares the checksum and puts the license text into the application. No other edition contains it.
+
 ## gtk4-layer-shell
 
 The desktop program for Linux contains [gtk4-layer-shell](https://github.com/wmww/gtk4-layer-shell) 1.3.0, which [puts the picker above the other windows on Wayland](docs/decisions/layer-shell.md). `crates/platform-linux/vendor/gtk4-layer-shell` has the files that Viareto needs, without changes: the library without its part for lock screens and without the one for `LD_PRELOAD`.

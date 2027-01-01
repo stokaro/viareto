@@ -103,6 +103,8 @@ pub fn describe(
                 .into(),
         );
     }
+    #[cfg(any(test, paddle))]
+    entries.extend(super::updates::found(seen.updates.as_deref()).map(Entry::from));
     if messages > 0 {
         entries.push(
             Command::new(MESSAGES, say!("menu-messages", count = messages))
@@ -202,6 +204,8 @@ pub fn describe(
             .into(),
     );
     entries.push(Command::new(FEEDBACK, say!("menu-feedback")).into());
+    #[cfg(any(test, paddle))]
+    entries.extend(super::updates::look(seen.updates.as_deref()).map(Entry::from));
     entries.push(Entry::Separator);
     entries.push(
         Command::new(QUIT, say!("menu-quit"))

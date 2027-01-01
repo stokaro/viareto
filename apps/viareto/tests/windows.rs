@@ -42,6 +42,9 @@ mod edition;
 )]
 #[path = "../src/shop.rs"]
 mod shop;
+#[allow(dead_code, reason = "no updater runs in the window harness")]
+#[path = "../src/updates.rs"]
+mod updates;
 #[allow(dead_code, unused_imports, reason = "the program uses more of it")]
 #[path = "../src/work.rs"]
 mod work;
@@ -258,7 +261,8 @@ mod mac {
                     | Effect::Tick(..)
                     | Effect::Tidy(_)
                     | Effect::AskDesktop(_)
-                    | Effect::AskStore(_) => {}
+                    | Effect::AskStore(_)
+                    | Effect::AskUpdater(_) => {}
                     Effect::Listen(shortcuts) => MacShell.listen(&shortcuts),
                     Effect::OpenMenu => MacShell.open_menu(),
                     Effect::Tell(message) => println!("told: {message}"),

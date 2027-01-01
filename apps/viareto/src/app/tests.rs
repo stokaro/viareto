@@ -39,6 +39,7 @@ mod script;
 mod services;
 mod several;
 mod shortcuts;
+mod updates;
 mod waiting;
 mod went;
 
@@ -578,6 +579,7 @@ struct Bench {
     wishes: Vec<KeysWish>,
     /// What it wants of the store.
     asked_store: Vec<crate::shop::Wish>,
+    asked_updater: Vec<crate::updates::Wish>,
     claims: usize,
     /// The notices that the user can see.
     notices: Vec<Notice>,
@@ -659,6 +661,7 @@ impl Bench {
             menus: 0,
             wishes: Vec::new(),
             asked_store: Vec::new(),
+            asked_updater: Vec::new(),
             claims: 0,
             notices: Vec::new(),
             asked_for_notices: 0,
@@ -748,6 +751,7 @@ impl Bench {
                 Effect::OpenMenu => self.menus += 1,
                 Effect::AskDesktop(wish) => self.wishes.push(wish),
                 Effect::AskStore(wish) => self.asked_store.push(wish),
+                Effect::AskUpdater(wish) => self.asked_updater.push(wish),
                 Effect::Tell(message) => self.told.push(message),
                 Effect::Quit => self.quits += 1,
                 Effect::Size(_) => {}

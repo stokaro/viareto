@@ -1034,7 +1034,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "The store version updates through the store. The trial does not update itself.",
         platforms: each(
             46,
-            "Mac App Store updates",
+            "Mac App Store updates. The direct edition has an updater that asks the user and checks signatures. No feed is public yet",
             "Microsoft Store updates. Updates for the installer depend on the distribution decision",
             "Package repositories and the update path for portable archives",
         ),

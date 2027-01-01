@@ -21,6 +21,7 @@ volume=$work/volume
 app=$volume/Viareto.app
 installed=/Applications/Viareto.app
 log=$work/links.log
+updater=@rpath/Sparkle.framework/Versions/B/Sparkle
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 echo "system macOS $(sw_vers -productVersion) $(uname -m)"
 data="$HOME/Library/Application Support/Viareto"
@@ -63,7 +64,8 @@ has_only_the_application() {
     is "$(find "$volume" -mindepth 1 -maxdepth 1 -not -name '.*' -exec basename {} \; | sort | tr '\n' ' ')" \
         "Applications Viareto.app " && is "$(readlink "$volume/Applications")" /Applications
 }
-programs() { find "$app" -path '*/MacOS/*' -type f; }
+# Sparkle has programs of its own. has_updater looks at them.
+programs() { find "$app" -path '*/MacOS/*' -not -path '*/Sparkle.framework/*' -type f; }
 is_for_both() {
     programs >"$work/programs"
     is "$(wc -l <"$work/programs" | tr -d ' ')" 5 || return 1
@@ -75,8 +77,10 @@ is_for_both() {
         case $program in *ViaretoShortcuts.appex*) wanted=13.0 ;; esac
         is "$minimum" "$wanted $wanted " || { echo "$program"; return 1; }
         # Everything else would have to be in the bundle.
-        others=$(otool -L "$program" | grep '^	' | grep -v '^	/usr/lib/\|^	/System/')
-        is "$others" "" || return 1
+        others=$(otool -L "$program" | grep '^	' | grep -v '^	/usr/lib/\|^	/System/' | awk '{print $1}' | sort -u)
+        allowed=
+        case $channel/$program in paddle/*/MacOS/viareto) allowed=$updater ;; esac
+        is "$others" "$allowed" || return 1
     done <"$work/programs"
 }
 value() { plutil -extract "$2" raw -o - "$app/$1/Info.plist"; }
@@ -159,6 +163,38 @@ has_checkout() {
             { echo "Unexpected StoreKit in $architecture"; return 1; }
     done
 }
+has_updater() {
+    local framework=$app/Contents/Frameworks/Sparkle.framework part info=Contents rights
+    is "$(find "$app/Contents/Frameworks" -mindepth 1 -maxdepth 1 -exec basename {} \;)" Sparkle.framework || return 1
+    for part in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
+        is "$(lipo -archs "$framework/Versions/B/$part" | tr ' ' '\n' | sort | tr '\n' ' ')" "arm64 x86_64 " || return 1
+        is "$(xcrun vtool -show-build "$framework/Versions/B/$part" | awk '$1 == "minos" {print $2}' | sort -u)" "$oldest" || return 1
+        codesign -d --verbose=2 "$framework/Versions/B/${part%/Contents/*}" 2>&1 | grep -q 'flags=.*runtime' || { echo "$part"; return 1; }
+    done
+    [ ! -e "$framework/XPCServices" ] && [ ! -e "$framework/Versions/B/XPCServices" ] || return 1
+    LC_ALL=C grep -aFq ViaretoUpdates "$app/Contents/MacOS/viareto" || { echo "no adapter"; return 1; }
+    is "$(value $info SUPublicEDKey)" "$VIARETO_UPDATE_PUBLIC_KEY" &&
+        is "$(value $info SURequireSignedFeed)" true &&
+        is "$(value $info SUVerifyUpdateBeforeExtraction)" true &&
+        is "$(value $info SUAllowsAutomaticUpdates)" false &&
+        is "$(value $info SUEnableSystemProfiling)" false || return 1
+    # Sparkle asks the user when nobody has decided it here.
+    ! value $info SUEnableAutomaticChecks >/dev/null 2>&1 || return 1
+    rights=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)
+    if [ "$PADDLE_ENV" = live ]; then
+        is "$(value $info SUFeedURL)" https://viareto.com/updates/mac.xml &&
+            is "$rights" "" &&
+            ! value $info NSAppTransportSecurity >/dev/null 2>&1 || return 1
+        [ -s "$app/Contents/Resources/About/licenses/Sparkle.txt" ]
+    else
+        case $(value $info SUFeedURL) in http://localhost:*) ;; *) return 1 ;; esac
+    fi
+}
+has_no_updater() {
+    is "$(find "$app" -iname '*sparkle*')" "" || return 1
+    ! grep -q '<key>SU' "$app/Contents/Info.plist" &&
+        ! LC_ALL=C grep -aFq -e ViaretoUpdates -e "updates-automatic =" "$app/Contents/MacOS/viareto"
+}
 is_accepted() { spctl --assess --type execute --verbose=2 "$app" 2>&1 | grep 'source=Notarized Developer ID'; }
 
 step "the image opens" open_image || exit 0
@@ -174,6 +210,9 @@ step "the signature is complete" is_signed
 step "the programs start" starts
 if [ "$channel" = paddle ]; then
     step "only the direct checkout is linked into both slices" has_checkout
+    step "it can update itself, and only with a signature" has_updater
+else
+    step "it has no updater" has_no_updater
 fi
 case $image in
 *-unsigned.dmg | *-not-notarized.dmg) ;;

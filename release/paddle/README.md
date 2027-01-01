@@ -12,7 +12,7 @@ Both paid editions start with two browsers or profiles and no custom rules. In t
 
 The Mac keeps the trial start in `UserDefaults`, separately for sandbox and live builds. A local clock and preferences cannot guarantee one trial per person. Keep the Paddle price a one-time payment without a trial. The website shows the price.
 
-Each purchase works only in the edition where it was made. An offline key has no automatic revocation or device limit. Confirm this policy, the price, the [buyer terms](https://viareto.com/terms), [refund policy](https://viareto.com/refunds), [privacy notice](https://viareto.com/privacy) and update arrangements before selling. Updates to the download are manual.
+Each purchase works only in the edition where it was made. An offline key has no automatic revocation or device limit. Confirm this policy, the price, the [buyer terms](https://viareto.com/terms), [refund policy](https://viareto.com/refunds) and [privacy notice](https://viareto.com/privacy) before selling. The download [updates itself](#updates).
 
 The website repository `stokaro/viareto.com` owns the customer documents in `legal/`. Edit those sources once. The [source code licenses](../../docs/decisions/licensing.md) describe separate rights.
 
@@ -31,6 +31,7 @@ This checks the delivery service, builds a universal test image, and tests the S
 export PADDLE_ENV=sandbox
 export VIARETO_CHECKOUT_URL=https://checkout.example/viareto/
 export VIARETO_LICENSE_PUBLIC_KEY=7a66c862312b37d9109e6154bbf48264d216e2fef4e71c91fa595008ebe7d125
+export VIARETO_UPDATE_PUBLIC_KEY=pfIShU4dEXqPd5ObYNfDBiQWcXozk7estwzTnF9BamQ=
 cargo xtask paddle-package
 ```
 
@@ -55,9 +56,46 @@ viareto.v1.sandbox.txn_01h123456789abcdefghjkmnpq.0vkK3SsnFiJMFlO_ylSSMqyen4pEnM
 
 Use a separate live catalog, key pair, website configuration, webhook endpoint and database. Confirm domain approval, test mail delivery and monitor the queue. Keep the same live public key across updates. Verify that the deployed service and build use the same public key. An already distributed app cannot accept a new key without an update.
 
-On a Mac with a clean release checkout, set `PADDLE_ENV=live`, `VIARETO_CHECKOUT_URL=https://viareto.com/buy`, and `VIARETO_LICENSE_PUBLIC_KEY` to the live public key. Provide the [Developer ID signing and notarization settings](../../docs/development.md#package-for-macos) in the build environment.
+On a Mac with a clean release checkout, set `PADDLE_ENV=live`, `VIARETO_CHECKOUT_URL=https://viareto.com/buy`, `VIARETO_LICENSE_PUBLIC_KEY` to the live public key, and `VIARETO_UPDATE_PUBLIC_KEY` to the one [for the updates](#the-key-once). Provide the [Developer ID signing and notarization settings](../../docs/development.md#package-for-macos) in the build environment.
 
 - `VIARETO_SIGN_IDENTITY` must select the Developer ID Application certificate.
 - `VIARETO_NOTARY_KEY`, `VIARETO_NOTARY_KEY_ID` and `VIARETO_NOTARY_ISSUER` supply the notarization credentials.
 
 Run `cargo xtask paddle-package`. Check the notarized image on a clean Mac and verify its checksum. Only distribute `target/package/paddle-macos/Viareto-VERSION-paddle.dmg` and its checksum after the checks pass. Neither packaging command publishes anything.
+
+## Updates
+
+[Sparkle](../../docs/decisions/updates.md#the-direct-download-for-the-mac) in the download looks for new versions on viareto.com. A build for the sandbox asks `http://localhost:8043/mac.xml` instead. `VIARETO_UPDATE_FEED` names another port there.
+
+### The key, once
+
+The key signs the feed, the notes and the image. An application that is already installed accepts nothing without it. On the owner's Mac, after `cargo xtask paddle-package` or `update-feed` has brought Sparkle to the target folder:
+
+```sh
+target/sparkle/2.11.2/bin/generate_keys --account viareto
+```
+
+macOS keeps the private half in the login keychain, under the account `viareto`. The command prints the public half for `VIARETO_UPDATE_PUBLIC_KEY`. Then make a copy for the case that this Mac is lost, put it into the password manager and delete the file:
+
+```sh
+target/sparkle/2.11.2/bin/generate_keys --account viareto -x viareto-update-key
+```
+
+Never put the private half into the repository, CI or a server. Without the key and its copy nobody can update the installed applications any more.
+
+### For each version
+
+1. Raise the version, and write `release/notes/<version>/en.md` and `ru.md`. The first line is `# Viareto <version>`. A test checks that they are there.
+2. Build and check the [live image](#before-publishing-the-live-image). Publish it as the GitHub release `v<version>`, with its checksum.
+3. Run `PADDLE_ENV=live cargo xtask update-feed`. macOS asks for the key. The command signs, checks the result and writes these files into `target/package/paddle-macos/website`:
+
+   | File | On the website | What it is |
+   | --- | --- | --- |
+   | `updates/mac.xml` | `/updates/mac.xml` | The feed. The next version replaces it |
+   | `updates/Viareto-<version>-paddle.md` and `.ru.md` | `/updates/…` | What is new, for the window of the updater |
+   | `changelog/<version>.json` | The source of `/changelog` | The version, the date, the image with its size and checksum, the oldest macOS and the notes in both languages |
+
+4. Publish them without any change. A single other byte makes the signature wrong, and then Viareto shows an error instead of the new version. Put the image online first, because the feed names it.
+5. Install the version from before on a test Mac and let it update itself.
+
+To take a version back, publish a higher one. Sparkle never goes back to a lower number.

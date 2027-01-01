@@ -4,9 +4,12 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use crate::{Result, bundle, read, run, target_folder};
+use crate::{Result, bundle, read, run, sparkle, target_folder};
 
-const SOURCE: &str = "crates/platform-macos/store/Paddle.swift";
+const SOURCES: [&str; 2] = [
+    "crates/platform-macos/store/Paddle.swift",
+    "crates/platform-macos/store/Updates.swift",
+];
 const FIXTURE: &str = "7a66c862312b37d9109e6154bbf48264d216e2fef4e71c91fa595008ebe7d125";
 
 /// A static page. No checkout state, credentials or URLs supplied by a buyer.
@@ -85,6 +88,7 @@ pub fn adapter(root: &Path, architecture: &str, cargo: &mut Command) -> Result<(
     let object = dir.join("Paddle.o");
     fs::write(&config, source)?;
     let target = format!("{architecture}-apple-macosx{}", bundle::OLDEST);
+    let sparkle = sparkle::distribution(root)?;
     let compiler = read(Command::new("xcrun").args(["--sdk", "macosx", "--find", "swiftc"]))?;
     let toolchain = Path::new(&compiler)
         .ancestors()
@@ -104,11 +108,14 @@ pub fn adapter(root: &Path, architecture: &str, cargo: &mut Command) -> Result<(
             ])
             .arg("-o")
             .arg(&object)
-            .arg(SOURCE)
+            .arg("-F")
+            .arg(&sparkle)
+            .args(SOURCES)
             .arg(&config),
     )?;
     cargo
         .env("VIARETO_PADDLE_ADAPTER", object)
+        .env("VIARETO_SPARKLE", sparkle)
         .env(
             "VIARETO_SWIFT_RUNTIME",
             toolchain.join("usr/lib/swift/macosx"),

@@ -19,6 +19,8 @@
 //! - Each paid package links one Swift adapter. [`store`] calls the class
 //!   ViaretoStore on the main thread. Both `store/Store.swift` and
 //!   `store/Paddle.swift` implement the same Objective-C selectors.
+//! - The direct download links ViaretoUpdates as well, from
+//!   `store/Updates.swift`. [`updates`] calls it on the main thread.
 //! - The functions of HIToolbox that AppKit has no words for are declared in
 //!   [`hot_keys`] and [`keyboard`], as the headers have them. They run on the
 //!   main thread only.
@@ -48,6 +50,8 @@ pub mod share;
 pub mod store;
 mod table;
 mod terminal;
+#[cfg(feature = "updates")]
+pub mod updates;
 mod waiting;
 mod window;
 

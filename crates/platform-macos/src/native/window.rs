@@ -41,6 +41,15 @@ pub struct Window {
     front: Option<Front>,
 }
 
+/// Whether the window asks where several links should go.
+#[cfg(feature = "updates")]
+pub fn has_waiting_links() -> bool {
+    with(|state| {
+        let mut windows = state.windows.iter();
+        windows.any(|one| one.frame.surface == Surface::Waiting && one.window.isVisible())
+    })
+}
+
 struct Front {
     dialog: Dialog,
     window: Retained<NSWindow>,

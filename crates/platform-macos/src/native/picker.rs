@@ -1158,6 +1158,17 @@ fn fade(window: &KeyPanel, target: f64, seconds: f64) {
     }
 }
 
+/// Whether the user is asked about a link.
+#[cfg(feature = "updates")]
+pub fn is_open() -> bool {
+    with(|state| {
+        state
+            .picker
+            .as_ref()
+            .is_some_and(|panel| panel.frame.is_some())
+    })
+}
+
 pub fn hide(_: MainThreadMarker) {
     close_code();
     let animate = animate();

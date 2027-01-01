@@ -15,6 +15,7 @@ use super::{Build, notices, programs, put};
 use crate::bundle::{
     Edition, OLDEST, SHARE_CRATE, SHARE_PROGRAM, Signature, assemble, sign, sign_one,
 };
+use crate::sparkle::{self, Updates};
 use crate::{Result, cargo_command, run, target_folder};
 
 pub const TARGET: &str = "universal-apple-darwin";
@@ -137,6 +138,15 @@ pub fn paddle(root: &Path) -> Result<()> {
     super::record(&folder, &package)
 }
 
+/// Signs the feed for the image that `paddle-package` has made.
+pub fn update_feed(root: &Path) -> Result<()> {
+    let channel = Channel::paddle(&std::env::var("PADDLE_ENV").unwrap_or_default())?;
+    let folder = super::folder(root, channel.target());
+    let image = super::find(&folder, ".dmg")?;
+    let version = env!("CARGO_PKG_VERSION");
+    sparkle::feed(root, &folder, &image, version, channel == Channel::Live)
+}
+
 pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(vec![disk_image(root, build, folder, Channel::Development)?])
 }
@@ -166,6 +176,11 @@ fn direct_programs(
 fn disk_image(root: &Path, build: &Build, folder: &Path, channel: Channel) -> Result<PathBuf> {
     let credentials = Credentials::read(|name| std::env::var(name).ok())?;
     channel.check(build, &credentials)?;
+    let updates = match channel {
+        Channel::Development => None,
+        Channel::Sandbox => Some(Updates::read(false)?),
+        Channel::Live => Some(Updates::read(true)?),
+    };
     let work = folder.join("work");
     let both = work.join("programs");
     fs::create_dir_all(&both)?;
@@ -212,7 +227,19 @@ fn disk_image(root: &Path, build: &Build, folder: &Path, channel: Channel) -> Re
         Some(identity) => Signature::Identity(identity.clone()),
         None => Signature::Limited,
     };
+    if let Some(updates) = &updates {
+        updates.embed(root, &bundle)?;
+        put(
+            &about.join("licenses/Sparkle.txt"),
+            &fs::read(sparkle::distribution(root)?.join("LICENSE"))?,
+            false,
+        )?;
+        sparkle::sign(root, &bundle, &signature)?;
+    }
     sign(root, &bundle, &signature, Edition::Standard)?;
+    if channel == Channel::Sandbox {
+        sparkle::sign_test(root, &bundle)?;
+    }
     if let Some(notary) = &credentials.notary {
         let archive = work.join("Viareto.zip");
         run(

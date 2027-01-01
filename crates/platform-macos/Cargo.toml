@@ -18,6 +18,8 @@ mac-app-sandbox = []
 mac-app-store = ["billing"]
 # Shared Objective-C bridge. The packager links exactly one Swift adapter.
 billing = []
+# Calls the updater of the direct download. No store edition turns this on.
+updates = []
 
 # The crate is empty on the other systems.
 [target.'cfg(target_os = "macos")'.dependencies]

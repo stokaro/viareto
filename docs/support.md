@@ -22,6 +22,8 @@ In the copy downloaded from the website, choose Settings > General > Start 14-Da
 
 You can activate a key before, during or after the trial. Copy the full key from your email, then press "Paste License Key" in General. Use the same steps after a reinstall. The App Store copy accepts Apple purchases only.
 
+**A new version.** Press "Check Now…" in Settings > General, or choose "Check for Updates…" from the menu. Your key, your settings and the default browser stay as they are. If Viareto cannot update itself, download it from the website and replace the old copy in Applications.
+
 If the email is missing, check your junk folder. For help, send your Paddle transaction ID privately to [ask@stokaro.com](mailto:ask@stokaro.com). Keep your key and receipt out of public issues.
 
 ## Ask or report

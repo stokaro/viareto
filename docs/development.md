@@ -43,6 +43,7 @@ cargo xtask sandbox               # target/sandbox/Viareto.app, to try the macOS
 cargo xtask package               # the packages for users of this system
 cargo xtask store-package         # the package for the Mac App Store
 cargo xtask paddle-package        # direct Mac download, requires public configuration
+cargo xtask update-feed           # the signed update feed for it, uploads nothing
 cargo xtask msix                  # build and check a development MSIX on Windows
 cargo xtask verify-package        # look into them, install, use and remove them
 cargo xtask gui-capture           # pictures of every window, see screenshots/README.md
@@ -333,7 +334,9 @@ iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 
 ## Direct download with Paddle
 
-The [release guide](../release/paddle/README.md) covers the offline trial, test key, checkout page, email delivery, sandbox purchases and live Developer ID image. Run `node --test release/paddle/service/service.test.mjs` on any host with Node.js 24.2 or newer. On macOS, `bash release/paddle/check-macos.sh` also builds both slices and checks the saved trial date across restarts and offline activation with a temporary key.
+The [release guide](../release/paddle/README.md) covers the offline trial, test key, checkout page, email delivery, sandbox purchases and live Developer ID image. Run `node --test release/paddle/service/service.test.mjs` on any host with Node.js 24.2 or newer. On macOS, `bash release/paddle/check-macos.sh` also builds both slices, checks the saved trial date across restarts and offline activation with a temporary key, and signs an update feed for the image.
+
+On a disposable GitHub-hosted Mac the same command runs the [update test](../release/paddle/check-updates.sh). It installs an older build, makes it the default browser and lets it find this one on a local server. A feed with another signature, a changed feed and a damaged image must leave the old version working. The new one may take its place only after the picker is closed. Then the default browser, the settings and links have to work as before. The server notes every request with its headers.
 
 ## Package for the Mac App Store
 

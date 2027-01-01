@@ -188,6 +188,8 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     // What was bought earlier is in the queue before the first click is.
     #[cfg(sells)]
     sale::open(sender.clone());
+    #[cfg(paddle)]
+    renewal::open(sender.clone());
     thread::spawn(move || {
         #[cfg_attr(not(sells), expect(unused_mut, reason = "nobody sells this build"))]
         let mut app = App::new(
@@ -198,6 +200,8 @@ pub fn start<S: Shell + Clone + Send + 'static>(
         );
         #[cfg(sells)]
         app.sell();
+        #[cfg(paddle)]
+        app.update_itself();
         serve(app, &store, platform, &shell, &door, &sender, &receiver)
     });
     inbox
@@ -269,6 +273,37 @@ pub mod sale {
             Wish::Trial => store::Wish::Trial,
             Wish::Buy => store::Wish::Buy,
             Wish::Restore => store::Wish::Restore,
+        });
+    }
+}
+
+/// The updater of the edition from the website.
+#[cfg(paddle)]
+mod renewal {
+    use std::sync::mpsc::Sender;
+
+    use viareto_platform_macos::updates::{self, Heard};
+
+    use crate::app::Message;
+    use crate::updates::{News, Wish};
+
+    pub fn open(sender: Sender<Message>) {
+        updates::open(move |heard| {
+            let news = match heard {
+                Heard::Checks { automatic, last } => News::Checks { automatic, last },
+                Heard::Available(version) => News::Available(version),
+                Heard::Settled => News::Settled,
+                Heard::Failed(why) => News::Failed(why),
+            };
+            // The application has ended when nobody listens.
+            let _ = sender.send(Message::Updater(news));
+        });
+    }
+
+    pub fn ask(wish: Wish) {
+        updates::ask(match wish {
+            Wish::Check => updates::Wish::Check,
+            Wish::Automatic(on) => updates::Wish::Automatic(on),
         });
     }
 }
@@ -446,6 +481,10 @@ fn serve<S: Shell>(
                 // Only this build has a store. The tests have none.
                 #[cfg(all(test, not(sells)))]
                 Effect::AskStore(_) => {}
+                #[cfg(paddle)]
+                Effect::AskUpdater(wish) => renewal::ask(wish),
+                #[cfg(all(test, not(paddle)))]
+                Effect::AskUpdater(_) => {}
                 Effect::Quit => {
                     is_over = true;
                     // From now on a click starts a program of its own. One
