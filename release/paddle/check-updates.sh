@@ -159,6 +159,9 @@ settings() { open -a "$installed"; driver see "Check for updates automatically";
 open -a "$installed"
 driver press "Done"
 settings
+# Free mode offers two other browsers. What the user has has to last, too.
+driver press "Start 14-Day Free Trial"
+driver see "All features are available until"
 driver press "Make Default…"
 "$work/driver" "$agent" press 'Use “Viareto”'
 wait_for 20 is_default || fail "Viareto is not the default browser"
@@ -243,10 +246,11 @@ is_default || fail "Viareto is not the default browser any more"
 click https://a.example/new || fail "No link arrives after the update"
 [[ $(jq -r .primary.browser "$data/settings.json") == com.example.updates ]] || fail "The settings are gone"
 settings
+driver see "All features are available until"
 driver press "Check Now…"
 driver see "up to date"
 picture updated
-note "it is still the default browser, with its settings, and up to date"
+note "it is still the default browser, with its settings and its trial, and up to date"
 [[ -z $(sort "$work/links" | uniq -d) ]] || fail "A link came twice"
 
 # Everything that the server learned since the good files were there.
