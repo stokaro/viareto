@@ -9,7 +9,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Viareto</string>
 	<key>CFBundleExecutable</key>
-	<string>viareto-shortcuts</string>
+	<string>ViaretoShortcuts</string>
 	<key>CFBundleIconFile</key>
 	<string>Viareto</string>
 	<key>CFBundleIdentifier</key>

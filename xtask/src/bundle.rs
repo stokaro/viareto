@@ -26,12 +26,16 @@ const HELPER_RIGHTS: &str = "apps/viareto/macos/Helper.entitlements";
 /// What the extensions may do.
 const RIGHTS: &str = "apps/viareto/macos/Extension.entitlements";
 const SHORTCUTS_RIGHTS: &str = "apps/viareto/macos/Shortcuts.entitlements";
-const SAFARI_PROGRAM: &str = "viareto-safari";
+/// App Store Connect wants the program of an extension to have the name of the
+/// folder.
+const SAFARI_PROGRAM: &str = "ViaretoSafari";
 const SAFARI: &str = "Contents/PlugIns/ViaretoSafari.appex";
-/// The program of the extension for the share menu, and the crate with it.
+/// What Cargo builds for the extension for the share menu, and the crate with it.
 pub const SHARE_PROGRAM: &str = "viareto-share";
 pub const SHARE_CRATE: &str = "viareto-platform-macos";
 const SHARE: &str = "Contents/PlugIns/ViaretoShare.appex";
+/// The name of that program in the bundle.
+const SHARE_INSIDE: &str = "ViaretoShare";
 /// macOS looks for an extension of the newer kind in this folder.
 const SHORTCUTS: &str = "Contents/Extensions/ViaretoShortcuts.appex";
 /// The desktop program is the one that the bundle starts.
@@ -226,7 +230,7 @@ fn verify_targets(bundle: &Path, edition: Edition) -> Result<()> {
         verify_minimum(&bundle.join("Contents/MacOS").join(program), minimum)?;
     }
     for (folder, program, oldest) in [
-        (SHARE, SHARE_PROGRAM, minimum),
+        (SHARE, SHARE_INSIDE, minimum),
         (SAFARI, SAFARI_PROGRAM, minimum),
         (SHORTCUTS, shortcuts::PROGRAM, shortcuts::OLDEST),
     ] {
@@ -274,7 +278,7 @@ fn share(root: &Path, programs: &Path, bundle: &Path, minimum: &str) -> Result<(
     }
     fs::copy(
         programs.join(SHARE_PROGRAM),
-        contents.join("MacOS").join(SHARE_PROGRAM),
+        contents.join("MacOS").join(SHARE_INSIDE),
     )?;
     // The menu shows the icon of the extension, not the application's.
     fs::copy(root.join(ICON), contents.join("Resources/Viareto.icns"))?;
@@ -509,7 +513,7 @@ mod tests {
                 [
                     "com.stokaro.viareto.share",
                     "com.apple.share-services",
-                    SHARE_PROGRAM,
+                    SHARE_INSIDE,
                 ],
             ),
             (
@@ -531,6 +535,19 @@ mod tests {
                     "{value}"
                 );
             }
+        }
+        // App Store Connect refuses an extension whose program has another name
+        // than its folder.
+        for (info, folder) in [
+            (SAFARI_INFO, SAFARI),
+            (SHARE_INFO, SHARE),
+            (SHORTCUTS_INFO, SHORTCUTS),
+        ] {
+            let info = fs::read_to_string(root.join(info)).unwrap();
+            let (_, after) = info.split_once("<key>CFBundleExecutable</key>").unwrap();
+            let named = after.split(['<', '>']).nth(2).unwrap();
+            let stem = Path::new(folder).file_stem().unwrap();
+            assert_eq!(stem, named, "{folder}");
         }
         // The shell compares the folder with the one of a sender.
         let shell = root.join("crates/platform-macos/src");

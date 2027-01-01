@@ -8,7 +8,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Viareto</string>
 	<key>CFBundleExecutable</key>
-	<string>viareto-share</string>
+	<string>ViaretoShare</string>
 	<key>CFBundleIconFile</key>
 	<string>Viareto</string>
 	<key>CFBundleIdentifier</key>
