@@ -1017,7 +1017,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version.",
         platforms: [
             planned(
-                "Mac App Store free mode, optional 14-day trial and one-time purchase. The direct edition has free mode and a one-time web purchase with offline activation. Live purchases are unverified",
+                "Both Mac editions have a free mode, an optional 14-day trial and a one-time purchase. The download starts its trial locally and accepts a license key from a web purchase. Live purchases are unverified",
                 47,
             ),
             planned(

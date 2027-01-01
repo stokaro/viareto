@@ -5,10 +5,14 @@ Build one Mac edition at a time. Both have the identifier `com.stokaro.viareto`.
 | Command on macOS | Activation | Distribution |
 | --- | --- | --- |
 | `cargo xtask store-package` | StoreKit, optional 14-day trial and non-consumable unlock | [Mac App Store](../mac-app-store/README.md), macOS 13+ |
-| `cargo xtask paddle-package` | One payment on the website, key by email, local verification | Developer ID disk image, macOS 12+ with Shortcuts on 13+ |
+| `cargo xtask paddle-package` | Optional 14-day offline trial, one payment on the website, key by email | Developer ID disk image, macOS 12+ with Shortcuts on 13+ |
 | `cargo xtask package` | Unrestricted development build | Never publish this as the paid download |
 
-Both paid editions start with two browsers or profiles and no custom rules. The download has no trial. Each purchase works only in the edition where it was made. An offline key has no automatic revocation or device limit. Confirm this policy, the price, the [buyer terms](../../docs/decisions/licensing.md), refund policy, privacy notice and update arrangements before selling. Updates to the download are manual.
+Both paid editions start with two browsers or profiles and no custom rules. In the download, Settings > General > Start 14-Day Free Trial enables all features without an account, card or network connection. If no key is active at the deadline, the two-choice limit returns and custom rules stay saved but stop running. A key works before, during or after the trial.
+
+The Mac keeps the trial start in `UserDefaults`, separately for sandbox and live builds. A local clock and preferences cannot guarantee one trial per person. Keep the Paddle price a one-time payment without a trial. The website shows the price.
+
+Each purchase works only in the edition where it was made. An offline key has no automatic revocation or device limit. Confirm this policy, the price, the [buyer terms](../../docs/decisions/licensing.md), refund policy, privacy notice and update arrangements before selling. Updates to the download are manual.
 
 ## Local check without a Paddle account
 
@@ -28,7 +32,11 @@ export VIARETO_LICENSE_PUBLIC_KEY=7a66c862312b37d9109e6154bbf48264d216e2fef4e71c
 cargo xtask paddle-package
 ```
 
-Open the app in `target/package/paddle-macos-sandbox/Viareto-VERSION-paddle-sandbox-unsigned.dmg` on a test Mac. The example website does not take payments. Copy just this test key, then choose Settings > General > Paste License Key.
+Open the app in `target/package/paddle-macos-sandbox/Viareto-VERSION-paddle-sandbox-unsigned.dmg` on a test Mac. The example website does not take payments.
+
+1. On a fresh Mac account, open General offline. Check that the two-choice limit still applies. Choose Start 14-Day Free Trial and note the end time.
+2. Restart offline. Check that the deadline stays the same and a third profile and a custom rule work. Try an invalid key and check that the trial continues.
+3. Copy just the test key below and choose Settings > General > Paste License Key. Restart offline and check that full access remains.
 
 ```text
 viareto.v1.sandbox.txn_01h123456789abcdefghjkmnpq.0vkK3SsnFiJMFlO_ylSSMqyen4pEnM-4jFrNb5Q85P_RQPSxnZJpCNKonWDT3aWri3vbJRwbBLPhUwjMIRJtDA

@@ -2007,7 +2007,11 @@ mod mac {
         }
         std::fs::create_dir_all(&preview).expect("a folder for the store preview");
         for tag in ["en", "ru"] {
-            for (name, frame) in super::app::tests::edition::frames(Platform::Macos, tag) {
+            let direct = super::app::tests::edition::buying::download_offer(tag);
+            for (name, frame) in super::app::tests::edition::frames(Platform::Macos, tag)
+                .into_iter()
+                .chain([("download", direct)])
+            {
                 MacShell.show(&frame);
                 bench.probe.wait(Duration::from_millis(100));
                 shoot(bench, frame.surface, &preview, &format!("{name}-{tag}"));

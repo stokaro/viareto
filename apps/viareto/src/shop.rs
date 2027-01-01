@@ -57,6 +57,9 @@ pub struct Shop {
     /// Fixed at build time. The App Store package has no checkout destination.
     #[cfg(any(test, paddle))]
     pub checkout: Option<&'static str>,
+    /// Show a local trial error beside Start, away from license activation.
+    #[cfg(any(test, paddle))]
+    pub trial_failed: bool,
     pub price: Price,
     /// The store has not answered this one yet.
     pub waits: Option<Wish>,
@@ -65,7 +68,16 @@ pub struct Shop {
 }
 
 impl Shop {
-    /// Returns whether the store has to be asked.
+    fn can_start_trial(&self) -> bool {
+        // A download can start offline. Only StoreKit needs a price first.
+        #[cfg(any(test, paddle))]
+        if self.checkout.is_some() {
+            return true;
+        }
+        matches!(self.price, Price::Known(_))
+    }
+
+    /// Returns whether the purchase adapter has to be asked.
     pub fn ask(&mut self, wish: Wish) -> bool {
         if self.waits.is_some() {
             return false;
@@ -77,9 +89,12 @@ impl Shop {
             }
             return true;
         }
-        // Nobody begins a trial without having seen what it costs afterward.
-        if wish == Wish::Trial && !matches!(self.price, Price::Known(_)) {
+        if wish == Wish::Trial && !self.can_start_trial() {
             return false;
+        }
+        #[cfg(any(test, paddle))]
+        {
+            self.trial_failed = false;
         }
         self.waits = Some(wish);
         self.last = None;
@@ -97,6 +112,15 @@ impl Shop {
             }
             News::NoPrice(_) => {}
             News::Answer(answer) => {
+                #[cfg(any(test, paddle))]
+                if self.checkout.is_some()
+                    && self.waits == Some(Wish::Trial)
+                    && matches!(answer, Answer::Failed(_))
+                {
+                    self.trial_failed = true;
+                    self.waits = None;
+                    return;
+                }
                 self.waits = None;
                 self.last = match answer {
                     Answer::Done | Answer::Canceled => None,

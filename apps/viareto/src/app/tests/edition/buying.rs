@@ -299,17 +299,50 @@ fn a_slow_clock_does_not_end_a_trial_that_has_just_begun() {
     }
 }
 
-#[test]
-fn the_direct_edition_opens_checkout_only_on_request_and_needs_a_verified_key() {
-    const CHECKOUT: &str = "https://checkout.example/viareto/";
+const CHECKOUT: &str = "https://checkout.example/viareto/";
+
+fn download() -> Bench {
     let mut bench = fixture(Platform::Macos);
     bench.preview(true);
     bench.app.seen.shop.checkout = Some(CHECKOUT);
     bench.press(Surface::TrayMenu, "settings", &[]);
     bench.set("general", pressed());
+    bench
+}
+
+/// The Mac capture job uses the same General page as the direct download.
+pub(crate) fn download_offer(tag: &str) -> Frame {
+    viareto_core::text::english(|| {
+        let mut bench = download();
+        if tag != "en" {
+            bench.set("language", Change::Chosen(tag.into()));
+        }
+        bench.options.expect("General is open")
+    })
+}
+
+#[test]
+fn the_download_explains_the_trial_in_both_languages() {
+    for (tag, start, terms) in [
+        ("en", "Start 14-Day Free Trial", "two browsers"),
+        ("ru", "Начать 14 дней бесплатно", "два браузера"),
+    ] {
+        let frame = download_offer(tag);
+        let row = find_row(form(&frame), "trial").unwrap();
+        let Control::Note { text, buttons, .. } = &row.control else {
+            panic!("trial offer missing")
+        };
+        assert_eq!(buttons[0].label, start);
+        assert!(text.contains(terms), "{text}");
+    }
+}
+
+#[test]
+fn the_direct_edition_opens_checkout_only_on_request_and_needs_a_verified_key() {
+    let mut bench = download();
     let buttons = ["buy", "activate-license"];
     assert_eq!(offer(&bench).1, buttons);
-    assert!(find_row(bench.form(), "trial").is_none());
+    assert!(find_row(bench.form(), "trial").is_some());
     assert!(bench.asked_store.is_empty());
     assert!(bench.opened().is_empty());
 
@@ -338,4 +371,91 @@ fn the_direct_edition_opens_checkout_only_on_request_and_needs_a_verified_key() 
     assert_eq!(bench.opened().last(), Some(&to("Safari", &[TEST])));
     assert_eq!(bench.asked_store, [Wish::Restore, Wish::Restore]);
     assert!(!String::from_utf8_lossy(&write(bench.app.file.own())).contains(CHECKOUT));
+}
+
+#[test]
+fn a_download_trial_needs_a_press_and_a_saved_start_but_no_price_or_checkout() {
+    let mut bench = download();
+    bench.calendar.pass(LENGTH);
+    assert!(bench.app.seen.edition.limited());
+    assert!(bench.asked_store.is_empty());
+    let Control::Note { buttons, .. } = &bench.row("trial").control else {
+        panic!("trial offer missing")
+    };
+    assert_eq!(buttons[0].key.as_str(), "start-trial");
+    assert!(buttons[0].enabled);
+    bench.set("start-trial", pressed());
+    assert_eq!(bench.asked_store, [Wish::Trial]);
+    assert!(bench.app.seen.edition.limited());
+    assert!(offer(&bench).1.is_empty());
+    bench.store(News::Answer(Answer::Failed(None)));
+    assert!(bench.app.seen.edition.limited());
+    let Control::Note { text, .. } = &bench.row("trial").control else {
+        panic!("trial error missing")
+    };
+    assert!(
+        text.contains("trial") && text.contains("Try again"),
+        "{text}"
+    );
+    assert!(!offer(&bench).0.contains("couldn’t activate"));
+    bench.set("start-trial", pressed());
+    let start = bench.calendar.now();
+    bench.store(News::Access {
+        owns: false,
+        trial: Some(start),
+    });
+    bench.store(News::Answer(Answer::Done));
+    assert_eq!(
+        bench.app.seen.edition.trial().deadline(),
+        Some(start + LENGTH)
+    );
+    assert_eq!(offer(&bench).1, ["buy", "activate-license"]);
+    assert_eq!(bench.asked_store, [Wish::Trial, Wish::Trial]);
+    assert!(bench.opened().is_empty());
+    assert!(!String::from_utf8_lossy(&write(bench.app.file.own())).contains("trial"));
+}
+
+#[test]
+fn a_key_unlocks_the_download_during_the_trial_or_after_rules_pause() {
+    for expired in [false, true] {
+        let mut bench = download();
+        let start = bench.calendar.now();
+        // The adapter also sends the original date on an offline restart.
+        bench.store(News::Access {
+            owns: false,
+            trial: Some(start),
+        });
+        bench.calendar.pass(LENGTH - Duration::from_secs(1));
+        bench.click(&[TEST]);
+        assert_eq!(bench.opened(), [to("Safari", &[TEST])]);
+        if expired {
+            bench.calendar.pass(Duration::from_secs(1));
+            bench.click(&[TEST]);
+            assert_eq!(keys(&bench), ["browser:firefox", "browser:chrome"]);
+            bench.choose("browser:chrome");
+        }
+        bench.press(Surface::TrayMenu, "settings", &[]);
+        bench.set("general", pressed());
+        assert_eq!(bench.app.seen.edition.limited(), expired);
+        let Control::Note { buttons, .. } = &bench.row("trial").control else {
+            panic!("trial status missing")
+        };
+        assert!(buttons.is_empty());
+        assert_eq!(offer(&bench).1, ["buy", "activate-license"]);
+        bench.set("activate-license", pressed());
+        bench.store(News::Answer(Answer::Nothing));
+        assert_eq!(bench.app.seen.edition.limited(), expired);
+        bench.set("activate-license", pressed());
+        bench.store(News::Access {
+            owns: true,
+            trial: None,
+        });
+        bench.store(News::Answer(Answer::Done));
+        assert!(find_row(bench.form(), "trial").is_none());
+        assert_eq!(bench.asked_store, [Wish::Restore, Wish::Restore]);
+        bench.calendar.pass(LENGTH);
+        bench.click(&[TEST]);
+        assert_eq!(bench.opened().last(), Some(&to("Safari", &[TEST])));
+        assert!(!bench.app.seen.edition.limited());
+    }
 }
