@@ -131,7 +131,8 @@ plutil -replace CFBundleIdentifier -string com.example.updates "$browser/Content
 plutil -replace LSUIElement -bool true "$browser/Contents/Info.plist"
 plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"Web","CFBundleURLSchemes":["http","https"]}]' \
     "$browser/Contents/Info.plist"
-# The picker offers what opens web pages, too.
+# The picker offers only what opens pages from files and from other devices.
+plutil -replace NSUserActivityTypes -json '["NSUserActivityTypeBrowsingWeb"]' "$browser/Contents/Info.plist"
 plutil -replace CFBundleDocumentTypes -json '[{"CFBundleTypeRole":"Viewer","LSItemContentTypes":["public.html"]}]' \
     "$browser/Contents/Info.plist"
 codesign --force --sign - "$browser"
