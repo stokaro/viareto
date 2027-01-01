@@ -9,7 +9,7 @@ Viareto for the Mac comes from the App Store or from [viareto.com](https://viare
 | --- | --- | --- |
 | macOS | 13 or later | 12 or later. The actions for Shortcuts need 13 |
 | Free with two browsers or profiles | Yes | Yes |
-| Trial of everything | 14 days | No |
+| Trial of everything | 14 days, started through the App Store | 14 days, without an account |
 | Full version | Purchase with your Apple Account | License key by email, paid through Paddle |
 | Updates | By the App Store | Separate from the App Store |
 | Profiles of Chrome, Chromium, Brave, and Vivaldi | Yes, after you allow access to the folder | Yes |

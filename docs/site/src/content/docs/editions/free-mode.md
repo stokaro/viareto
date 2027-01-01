@@ -18,16 +18,16 @@ The page Browsers lists everything you have. The first two checked entries are a
 
 If a link belongs to a browser that isn't one of the two, the picker asks.
 
-## The trial in the App Store edition
+## The trial on a Mac
 
 The offer is at the top of the page General.
 
 ![The page General with the offer of the trial and the full version.](../../../assets/offer.webp)
 
-1. Press **Start Free Trial** and confirm it in the window of the App Store. All features are on for 14 days.
+1. In the edition from the App Store, press **Start Free Trial** and confirm it in the window of the App Store. In the download from viareto.com, press **Start 14-Day Free Trial**. It needs no card, no account, and no network. All features are on for 14 days.
 2. Nothing is charged when the trial ends. Viareto goes back to free mode.
 
-Your rules and your list of browsers stay saved and work again with the full version. The trial starts only when you ask for it, and only once. The download from viareto.com has no trial.
+Your rules and your list of browsers stay saved and work again with the full version. The trial starts only when you ask for it, and only once.
 
 ## Buy the full version
 

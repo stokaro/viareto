@@ -51,7 +51,7 @@ It is free with two browsers or profiles of your choice, without a time limit. Y
 
 ### Which edition should I take on a Mac?
 
-Take the one from the App Store if Apple should handle the payment and the updates, or if you want to try everything for 14 days. Take the download from viareto.com if you use profiles of Safari, or if you have macOS 12. [Two editions for the Mac](/editions/mac/) has all differences.
+Take the one from the App Store if Apple should handle the payment and the updates. Take the download from viareto.com if you use profiles of Safari, or if you have macOS 12. [Two editions for the Mac](/editions/mac/) has all differences.
 
 ### Does one purchase count for both editions?
 
