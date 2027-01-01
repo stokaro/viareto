@@ -1,0 +1,69 @@
+---
+title: Profiles and private windows
+description: Which browsers have profiles and private windows in Viareto, and the permissions they need on a Mac.
+systems: [macOS, Windows, Linux]
+---
+
+import Picture from '~/components/Picture.astro';
+
+Viareto treats a browser profile as a place of its own: you can choose it in the picker, as the primary browser, and in a rule. A private window works the same way.
+
+This page says what works with which browser, and what a Mac asks you to allow. For the steps, see [Open links in a specific Chrome profile](/guides/open-links-in-a-chrome-profile/) and [Open links in a private window](/guides/open-links-in-a-private-window/).
+
+## Choose what you want to see
+
+Open Settings and go to the page Browsers. Turn on the profiles and private windows that should be in the picker and the menu, and drag them into your order. The ones you use most can get a letter.
+
+<Picture name="browsers" alt="The page Browsers with the primary and the alternative browser and the list of browsers, profiles, and private windows." />
+
+## Which browsers have profiles
+
+| Browser | Profiles | Private window |
+| --- | --- | --- |
+| Chrome, Edge, Brave, Vivaldi, Chromium | Yes | Yes |
+| Firefox, Zen, Floorp, LibreWolf, Waterfox | Yes | Yes |
+| Opera | No. Links open in Opera without a profile | Yes |
+| Arc, Dia | No | No |
+| Safari | On a Mac, only in the edition from viareto.com | The same |
+
+These are the common ones ([all browsers that Viareto knows](/reference/browsers/) are in the reference). Any other browser opens links too, just without profiles, unless you [teach Viareto](/reference/settings-file/#browsers-of-your-own) how it keeps them.
+
+What if you delete a profile? Its links open in the browser without one, and a message says so.
+
+## On a Mac: allow access once
+
+macOS protects the folders of other apps. But that's where the names and pictures of the profiles are, so Viareto needs your permission to read them. It changes nothing there.
+
+### Edition from the App Store
+
+The page Browsers has a button for each browser, such as **Allow Google Chrome…**. Press it, and macOS shows a panel with the right folder already open: you only confirm it.
+
+<Picture name="profiles-ask" alt="The page Browsers in the App Store edition with buttons to allow access to the profiles of Chrome and Firefox." />
+
+### Edition from viareto.com
+
+macOS 27 has a switch for each browser. Press **Files & Folders…** on the page Browsers, click ⓘ next to Viareto, and turn on the browsers you use.
+
+Is the folder of a browser still closed? Then the page Browsers says so, with a button that leads to the right place.
+
+## App Store edition: the script for other browsers
+
+Apps from the App Store may not start another app with options. Chrome, Chromium, Brave, and Vivaldi open a link in a profile all the same, but for the rest there's a small script, which you allow once:
+
+- profiles of Firefox, Edge, and other browsers,
+- private windows,
+- new windows and launch arguments.
+
+Press **Add Script…** on the page Browsers and confirm the folder. The script has one command, which starts the browser with the link (**Show in Finder** leads you to it if you want to read it, or delete it). It sends nothing anywhere.
+
+And without the script? The link still opens, only without the profile, and a message says so.
+
+## Safari on a Mac
+
+Safari offers its profiles only in its own menu. In the edition from viareto.com, press **Use Safari Menu…** on the page Browsers, and allow Viareto to use that menu when macOS asks. Start Safari once so that Viareto can read the names.
+
+The edition from the App Store can't do this. There, links open in Safari without a profile.
+
+## Firefox containers
+
+With [the browser extension](/guides/web-pages/#the-browser-extension) of Viareto, links can also open in the containers of Firefox.

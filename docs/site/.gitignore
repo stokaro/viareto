@@ -2,3 +2,6 @@
 /dist/
 /.astro/
 /.wrangler/
+
+# Made from screenshots/ by npm run pictures.
+src/assets/pictures/

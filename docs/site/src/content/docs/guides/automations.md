@@ -1,9 +1,11 @@
 ---
 title: Run a program for a link
 description: A rule can start a shortcut on a Mac, or a program or script on Windows and Linux.
+systems: [macOS, Windows, Linux]
+needs: full
 ---
 
-A rule can hand its links to something of yours in place of a browser, for example to save articles for later.
+Not every link has to end up in a browser. A rule can hand its links to something of yours instead, for example to save articles for later.
 
 | System | What a rule can start |
 | --- | --- |
@@ -19,7 +21,7 @@ A rule can hand its links to something of yours in place of a browser, for examp
 
 ## What it gets
 
-Viareto writes a small JSON file and passes it on. It has the link, the link as it arrived, the app you clicked in, the keys you held, and the name of the rule:
+Viareto writes a small JSON file and passes it on. In the file are the link (also the way it arrived), the app you clicked in, the keys you held, and the name of the rule:
 
 ```json
 {
@@ -33,7 +35,7 @@ Viareto writes a small JSON file and passes it on. It has the link, the link as 
 }
 ```
 
-In a shortcut, use the action "Read the File from a Rule". In a script, `viareto-cli context FILE --link` prints the link. This script adds each link to a file:
+You don't have to read JSON yourself. In a shortcut, use the action "Read the File from a Rule". In a script, `viareto-cli context FILE --link` prints the link. This one adds each link to a list:
 
 ```sh
 #!/bin/sh
@@ -44,13 +46,13 @@ printf '%s\n' "$link" >> "$HOME/links.txt"
 Only your account can read the file, and Viareto deletes it when the program ends.
 
 :::caution
-A link is text from somebody else. Put it in quotes in a script, and never build a command from it.
+A link is text from somebody else, and it can contain anything. Put it in quotes in a script, and never build a command from it.
 :::
 
 ## If it fails
 
-The link opens in your primary browser, and a message names the reason. That happens when the program doesn't start, ends with an error, or runs longer than 60 seconds.
+The link opens in your primary browser, and a message names the reason: the program didn't start, it ended with an error, or it ran longer than 60 seconds.
 
-Run a new shortcut once in the Shortcuts app before you use it in a rule. macOS may ask for a permission the first time, and the 60 seconds go on while it asks.
+Run a new shortcut once in the Shortcuts app before you use it in a rule. The first time, macOS may ask for a permission, and the 60 seconds go on while it waits for you.
 
-A rule that arrives from a file or another computer doesn't start anything until you open it and turn on **Allow this rule to run it**.
+A rule from a file or from another computer doesn't start anything at first. Open it, look at what it runs, and turn on **Allow this rule to run it**.

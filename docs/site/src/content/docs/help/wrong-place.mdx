@@ -1,0 +1,42 @@
+---
+title: A link opens in the wrong place
+description: Find the rule or setting that decided, and correct it.
+systems: [macOS, Windows, Linux]
+---
+
+import Picture from '~/components/Picture.astro';
+
+## See what decided
+
+Open the menu of Viareto and look under **Recent Links**. Each of your last links has the reason why it opened where it did. From there you can open it somewhere else, or go straight to the rule.
+
+If you need every step, open **Log** in the menu and click the link again. The log shows the address as it arrived, what was removed from it, and which rule matched.
+
+<Picture name="log" alt="The log with the steps of a link: received, cleaned, rule matched, and opened." />
+
+## My rule doesn't match
+
+Open the rule and put the address into **Try a link**. The line below says which condition fits, or why none does. These are the usual reasons:
+
+| Reason | What to do |
+| --- | --- |
+| An earlier rule takes the link | Move your rule up, or press **Move Above It** when the editor offers it. [The first match decides](/guides/rules/#the-order-decides) |
+| The address has `https://` or `www.` in it | Leave both out. The editor offers the corrected text |
+| It's **Exact host**, and the link has something in front | Use **Domain**, which includes addresses such as `docs.example.com` |
+| The rule names an app, and your system doesn't say where you clicked | Turn on **Also when Viareto only guesses the app** |
+| The link looked different when it arrived | Look at the address in the log. Viareto takes links out of redirect pages and removes tracking parameters first, so a rule for the redirect page gets nothing |
+| The rule belongs to another mode | See [modes](/guides/change-default-browser-by-time/#use-a-rule-only-in-some-modes) |
+| You held a key | The key for the alternative browser wins over every rule |
+| You're in free mode | Your own rules pause there. See [Free mode and the full version](/editions/free-mode/) |
+
+## The link opens in an app and not in the browser
+
+Viareto knows the links of many [services](/reference/services/). On the page Apps of the settings, choose a browser for this service, or choose **Like any other link**. A rule for the site also comes before the app.
+
+## The link opens in a browser without the profile
+
+Then the browser was found and the profile wasn't. [A profile is missing](/help/missing-profile/) has the reasons.
+
+## The link opens in the primary browser with a message
+
+The place in your rule couldn't be used: the browser was removed, the profile was deleted, or the app didn't start. The message says which ([Messages and what they mean](/help/messages/) explains each of them). Choose another place in the rule.

@@ -1,0 +1,40 @@
+---
+title: Import rules from another app
+description: Take over rules from Finicky, Browsers, and Browser Picker.
+systems: [macOS, Windows, Linux]
+needs: full
+---
+
+import Picture from '~/components/Picture.astro';
+
+You don't have to start from zero if you already have rules in one of these apps:
+
+| App | Systems |
+| --- | --- |
+| Finicky 3 and 4 | macOS |
+| Browsers | macOS, Windows, Linux |
+| Browser Picker | Windows |
+
+1. Open Settings and go to the page Rules. If one of these apps is set up on the computer, there's a button for it. Otherwise press **Import…** and choose its file.
+2. Look at the preview. It lists the new rules, what will be different, and what stays behind, each with a reason.
+3. Press the button to add the rules.
+
+<Picture name="import" alt="The import from Finicky. Three rules can be added, one is left out, and one works differently." />
+
+New rules go to the end of your list, and nothing happens to your own rules or to the files of the other app. If the browser of a rule isn't installed, the rule arrives switched off.
+
+You can also take over the default browser and the order of the browsers.
+
+## What doesn't carry over
+
+Viareto reads a Finicky file but doesn't run it. So a rule that is a function stays behind, and the preview gives you its line numbers. If the function changed links, a [script](/guides/scripts/) can do that.
+
+Some rules depend on `http` or `https`, or on `www.` in the address. To Viareto these are the same site, and the preview points it out.
+
+A pattern that has no equivalent becomes a regular expression.
+
+## In a terminal
+
+[`viareto-cli import`](/reference/command-line/) does the same. Add `--dry-run` to see the result without changing anything.
+
+Coming from Velja? There's no import for its rules, but [this page](/guides/from-velja/) shows what is called what.

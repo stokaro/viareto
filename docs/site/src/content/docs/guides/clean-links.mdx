@@ -1,0 +1,57 @@
+---
+title: Clean links
+description: Remove tracking parameters, skip redirect pages, and follow shortened links before a link opens.
+systems: [macOS, Windows, Linux]
+needs: free
+---
+
+import Picture from '~/components/Picture.astro';
+
+A link from a newsletter is often longer than it needs to be: it leads through a counting page and carries a note about where you found it. Viareto can tidy it up before it opens. Your rules then see the clean link, so a rule for a site matches even if the link took a detour.
+
+The options are on the page Links of the settings.
+
+<Picture name="links" alt="The page Links of the settings with the options for redirect pages, shortened links, tracking, and copied links." />
+
+| Option | What it does |
+| --- | --- |
+| **Remove tracking parameters** | Takes parts such as `utm_source=newsletter` out of the address. They tell a site where you came from, and the page opens without them |
+| **Take links out of redirect pages** | Opens the real address instead of the page that a mail service or a chat put in front of it. This needs no network |
+| **Use the destination for the rules only** | The rules see the real address, but the browser gets the link as it came. Choose this when your organization wants its service to check each link |
+| **Follow shortened links** | Asks a service such as bit.ly where the link leads, so that your rules can match the real site |
+| **Prefer HTTPS** | Opens `http` links with encryption. It counts for links that no rule handles, and not for local addresses |
+
+## Before and after
+
+| The link you click | What opens |
+| --- | --- |
+| `https://news.example/story?id=7&utm_source=mail&utm_campaign=may` | `https://news.example/story?id=7` |
+| `https://www.google.com/url?q=https%3A%2F%2Fnews.example%2Fstory` | `https://news.example/story` |
+
+Only known tracking parameters go. `id=7` stays, because the page needs it.
+
+## What goes over the network
+
+To open a link, Viareto itself uses the network in one case only: when it follows a shortened link. The service sees the short link and your IP address, as it would from a browser. If you don't want that, turn the option off. Your rules then see the short address.
+
+Your company may have a shortening service of its own. Add it under **More shortening services**.
+
+:::tip
+Some mail protection services check a link when their redirect page opens. If Viareto takes the link out of that page, the check doesn't happen. Does your organization need it? Then turn on **Use the destination for the rules only**.
+:::
+
+## Links that you copy
+
+Three more options change a link when you copy it. They're off at first, and Viareto looks at the clipboard only while one of them is on.
+
+| Option | What it does |
+| --- | --- |
+| **Remove tracking parameters from copied links** | You paste the short, clean address |
+| **Copy mail addresses without “mailto:”** | You paste `anna@example.com` and nothing in front of it |
+| **Make copied music links work in every service** | A link to a song or an album becomes a link to song.link, where everybody can choose their own service. It's a site of another company, and Viareto sends nothing there itself |
+
+What a password manager marks as secret is never touched.
+
+## Clean a link yourself
+
+Your own [script](/guides/scripts/) can change links in other ways. And in a terminal, [`viareto-cli clean`](/reference/command-line/) prints a link without its tracking parameters.

@@ -1,13 +1,16 @@
 name: Documentation site
 
-# The pages name labels and commands of the program, so they are checked when
-# those change too.
+# The pages name labels, commands, browsers and services of the program and show
+# its screenshots, so they are checked when those change too.
 on:
   pull_request:
     paths: &paths
       - docs/site/**
       - docs/managed-settings.md
       - crates/core/messages/en/**
+      - crates/core/data/browsers.json
+      - crates/core/src/services/table.rs
+      - screenshots/**
       - apps/viareto-cli/src/main.rs
       - .github/workflows/docs-site.yml
   push:

@@ -1,0 +1,29 @@
+---
+// One screenshot, in the appearance that the reader has chosen. A click shows
+// it in its full size on the same page.
+import type { ImageMetadata } from 'astro';
+import names from '../pictures.json';
+
+interface Props {
+  name: string;
+  system: 'macos' | 'windows' | 'gnome' | 'plasma';
+  alt: string;
+}
+const { name, system, alt } = Astro.props;
+const files = import.meta.glob<{ default: ImageMetadata }>('../assets/pictures/*.webp', { eager: true });
+const file = (theme: string) => files[`../assets/pictures/${name}.${system}.${theme}.webp`]?.default;
+const light = file('light');
+if (!light) throw new Error(`There is no picture "${name}" for ${system}. See src/pictures.json.`);
+const dark = file('dark');
+const points = (names as Record<string, Record<string, string>>)[name][system].endsWith('@2x') ? 2 : 1;
+const size = (image: ImageMetadata) => ({
+  src: image.src,
+  width: Math.round(image.width / points),
+  height: Math.round(image.height / points),
+});
+---
+
+<button class="shot" type="button" title="Show it larger">
+  <img {...size(light)} {alt} loading="lazy" decoding="async" class:list={{ 'dark:sl-hidden': dark }} />
+  {dark && <img {...size(dark)} {alt} loading="lazy" decoding="async" class="light:sl-hidden" />}
+</button>

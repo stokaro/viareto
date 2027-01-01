@@ -1,9 +1,17 @@
 ---
 title: Command line
 description: The commands of viareto-cli, their options, and their exit status.
+systems: [macOS, Windows, Linux]
 ---
 
-`viareto-cli` comes with Viareto and uses the same settings. It works without a window, also over a remote connection.
+`viareto-cli` comes with Viareto and uses the same settings. Since it needs no window, it also works over a remote connection and in a script. Want to know where a link would go, without opening it? This is the quickest way:
+
+```sh
+viareto-cli route https://wiki.example.com/plan
+```
+
+## Where it is
+
 
 | System | Where it is |
 | --- | --- |
@@ -12,7 +20,7 @@ description: The commands of viareto-cli, their options, and their exit status.
 | Windows | `viareto-cli.exe` in `%LOCALAPPDATA%\Programs\Viareto` |
 | Linux | `viareto-cli` with the packages, or beside `viareto` in the archive |
 
-Every command explains itself with `--help`. With `--json` it prints one JSON document for a script.
+Add `--help` to any command, and it explains itself. Do you want to read the answer in a script? Add `--json`, and you get one JSON document.
 
 ## Links
 
@@ -25,7 +33,7 @@ Every command explains itself with `--help`. With `--json` it prints one JSON do
 | `viareto-cli start` | Starts the primary browser without a link |
 | `viareto-cli context FILE` | Prints what a [program of a rule](/guides/automations/) got to know about a link |
 
-`open` takes `--app`, `--profile`, `--private`, or `--prompt` for the picker. Your rules are then not asked:
+`open` also takes `--app`, `--profile`, `--private`, or `--prompt` for the picker. Then it goes past your rules:
 
 ```sh
 viareto-cli open --app firefox --private https://example.com/

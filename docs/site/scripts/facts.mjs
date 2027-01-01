@@ -36,6 +36,29 @@ export async function policies() {
   return [...table.matchAll(/^\| `(\w+)`/gm)].map((match) => match[1]);
 }
 
+const onEach = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+
+/** The browsers whose profiles or private windows Viareto can use, or has looked at. */
+export async function browsers() {
+  const { browsers: all } = JSON.parse(await source('crates/core/data/browsers.json'));
+  return all.map((browser) => ({
+    key: browser.key,
+    profiles: browser.profiles ?? true,
+    privateWindow: browser['private-window'] ?? true,
+    systems: Object.keys(onEach).filter((system) => browser.verified?.[system]).map((system) => onEach[system]),
+  })).filter(({ key, systems }) => key !== 'safari' && systems.length);
+}
+
+/** The services and the systems on which an app takes their links. */
+export async function services() {
+  const text = await source('crates/core/src/services/table.rs');
+  const entry = /\bname: "([^"]+)",\s+app: (?:None|app\("[^"]+", (ALL|&\[([^\]]*)\])\))/g;
+  return [...text.matchAll(entry)].map(([, name, on, some]) => ({
+    name,
+    systems: !on ? [] : Object.values(onEach).filter((system) => on === 'ALL' || some.toLowerCase().includes(system.toLowerCase())),
+  }));
+}
+
 /** The pages with their text. */
 export async function pages() {
   const folder = new URL('../src/content/docs/', import.meta.url);

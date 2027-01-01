@@ -1,0 +1,49 @@
+---
+title: Use Shortcuts and Focus on a Mac
+description: Actions for the Shortcuts app and a Focus filter that changes the browser or the mode.
+systems: [macOS]
+---
+
+import Picture from '~/components/Picture.astro';
+
+Both need macOS 13 or later. Start Viareto once, so that macOS learns about them.
+
+## Actions for Shortcuts
+
+Search for "Viareto" in the list of actions in the Shortcuts app.
+
+<Picture name="shortcut-actions" alt="The Shortcuts app with the actions of Viareto in the list on the right." />
+
+| Action | What it does |
+| --- | --- |
+| Open Links in a Browser | Opens links where you say, without asking your rules |
+| Get the Primary Browser, Get the Alternative Browser | Returns the browser |
+| Change the Primary Browser, Change the Alternative Browser | Sets it |
+| Start the Primary Browser, Start the Alternative Browser | Starts it without a link |
+| Start a Browser or a Profile | Starts it without a link |
+| Remove Tracking from Links | Returns clean links |
+| Read the File from a Rule | Returns the link and the details that a [rule passed to your shortcut](/guides/automations/) |
+
+At the first run, macOS asks whether the shortcut may use Viareto.
+
+Some ideas to begin with:
+
+- Give a shortcut with "Change the Primary Browser" a key of its own, and switch before you share your screen.
+- Take the links out of a note, remove the tracking, and copy them back.
+- Put "Start a Browser or a Profile" into the shortcut that opens everything for your working day.
+
+In the edition from the App Store, these actions offer browsers without profiles and private windows. And in [free mode](/editions/free-mode/), a link for a browser that isn't one of your two goes to the picker.
+
+## A Focus with its own browser
+
+1. Open System Settings, then Focus, and choose a Focus.
+2. Under "Focus Filters", add the filter of Viareto.
+3. Choose a browser, a [mode](/guides/change-default-browser-by-time/), or both.
+
+<Picture name="focus-filter" alt="The filter of Viareto in the settings of a Focus, with a primary browser and a mode." />
+
+While the Focus is on, links without a rule open in that browser. With a mode, its browsers and rules count. When the Focus ends, everything is as before, unless you chose another browser or mode in the meantime. Then your choice stays.
+
+## Run a shortcut for a link
+
+It also works the other way around: a rule can start one of your shortcuts in place of a browser. See [Run a program for a link](/guides/automations/).

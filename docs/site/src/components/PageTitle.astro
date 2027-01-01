@@ -1,0 +1,20 @@
+---
+// The title with the part of the documentation above it, and below it what the
+// page is about and where the feature works.
+const { entry, sidebar } = Astro.locals.starlightRoute;
+const { title, description, systems, needs } = entry.data;
+const group = sidebar.find((part) => part.type === 'group' && part.entries.some((page) => page.type === 'link' && page.isCurrent));
+const notes = { free: 'Works in free mode', full: 'Needs the full version' };
+---
+
+<div class="page-title">
+  {group && <p class="part">{group.label}</p>}
+  <h1 id="_top">{title}</h1>
+  {description && <p class="lead">{description}</p>}
+  {(systems || needs) && (
+    <ul class="facts" aria-label="Where this works">
+      {systems?.map((system) => <li>{system}</li>)}
+      {needs && <li class={needs}><a href="/editions/free-mode/">{notes[needs]}</a></li>}
+    </ul>
+  )}
+</div>

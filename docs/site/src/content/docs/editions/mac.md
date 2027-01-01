@@ -1,9 +1,12 @@
 ---
 title: Two editions for the Mac
 description: The Mac App Store edition and the download from viareto.com compared.
+systems: [macOS]
 ---
 
-Viareto for the Mac comes from the App Store or from [viareto.com](https://viareto.com/). Rules, picker, modes, and settings are the same. The differences come from the way you pay and from the limits that Apple sets for apps in its store.
+Viareto for the Mac comes from the App Store or from [viareto.com](https://viareto.com/#get). In daily use you'll hardly see a difference: rules, picker, modes, and settings are the same.
+
+Take the one from the App Store if Apple should handle the payment and the updates. Take the download if you use profiles of Safari, if a rule should start a shortcut, or if you have macOS 12.
 
 | | Mac App Store | Download from viareto.com |
 | --- | --- | --- |
@@ -21,16 +24,22 @@ Viareto for the Mac comes from the App Store or from [viareto.com](https://viare
 | Workspaces of Slack | Links with the identifier of the workspace | All workspaces you are signed in to |
 | Commands in a terminal | No | Yes, with [`viareto-cli`](/reference/command-line/) |
 
+Why is there a difference at all? Apps in the App Store run in a sandbox. It keeps them out of the files of other apps and doesn't let them start a browser with options.
+
 ## Updates of the download
 
-Some time after the first start Viareto asks if it may check for a new version once a day. **Check for updates automatically** on the page General turns this on and off. **Check Now…** next to the version checks at once.
+Some time after the first start, Viareto asks if it may check for a new version once a day. **Check for updates automatically** on the page General turns this on and off. To check at once, press **Check Now…** next to the version.
 
-When there is a new version, the menu of the icon names it at the top. Viareto shows what has changed and installs it only after you confirm. If a link waits for your answer then, Viareto first lets you answer. The default browser, your settings, your license, and a trial stay as they are.
+When there's a new version, the menu of the icon names it at the top. Viareto shows what has changed and installs it only after you confirm. If a link is waiting for your answer at that moment, you can answer first. The default browser, your settings, your license, and a trial stay as they are.
 
-## One at a time
+## Change from one to the other
 
-Both editions count as the same app for macOS. Install only one. To change, quit Viareto, delete the old copy, and install the other one. Make it the default browser again.
+For macOS both editions are the same app, so install only one. To change:
 
-The editions keep their settings in different places. To take them with you, [put them into a folder](/guides/several-computers/#move-the-settings-once) before you delete the old copy, and choose this folder in the new one. Give permissions again, such as the access to browser profiles.
+1. [Put your settings into a folder](/guides/several-computers/#move-the-settings-once), because the editions keep them in different places.
+2. Quit Viareto and delete the old copy.
+3. Install the other edition and [make it the default browser](/start/default-browser/) again.
+4. Choose the folder from step 1 in the new edition.
+5. Give the permissions again, such as the access to browser profiles.
 
 A purchase doesn't move from one edition to the other.
