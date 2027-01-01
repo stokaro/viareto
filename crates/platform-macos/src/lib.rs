@@ -20,6 +20,8 @@ mod native;
 pub mod share;
 #[cfg(feature = "billing")]
 pub mod store;
+#[cfg(feature = "updates")]
+pub mod updates;
 
 use std::fmt;
 use std::path::Path;

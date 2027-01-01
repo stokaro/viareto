@@ -65,6 +65,10 @@ In the direct Mac download, General offers a local trial, a link to buy the app 
 
 The [Windows share pictures](share) show the rule editor and log with the Windows share target available. They use WinUI, a test system and two example addresses, in English and Russian and both appearances. Only the Windows MSIX adds that channel. These pictures do not exercise a share from another application.
 
+### Updates of the direct Mac download
+
+The [update test](../release/paddle/check-updates.sh) took these in [CI](https://github.com/stokaro/viareto/actions/runs/53160156024) on macOS 15.8.3 at 1×, with an older number on the installed copy and a local server. Sparkle draws [the question before the daily check](updates/macos-15-question-light.png), [the window with what is new](updates/macos-15-offer-light.png) and the one for the installation. [General](updates/macos-15-general-light.png) shows a version that the daily check has found. In the [last picture](updates/macos-15-waits-light.png) the user has pressed "Install and Relaunch" while a link waits. Viareto ends after the answer.
+
 ### Opening the Mac picker
 
 The pointer starts in the empty margin at a rounded corner. No browser is highlighted. Moving over the second entry highlights it. Moving out of the window clears the highlight and keeps the panel open. The [waiting links](picker/macos-list-light.png) example shows the same initial state with several links.

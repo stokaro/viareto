@@ -7,7 +7,7 @@ The owner chose the store channels and the price model on December 28, 2026 and 
 | Platform | Channel | Price model | Installation and updates |
 | --- | --- | --- | --- |
 | macOS | Mac App Store | Free mode, an optional 14-day trial and a one-time purchase | Plan for a sandboxed application signed for the store and updated through it. [#40](https://github.com/stokaro/viareto/issues/40) covers the bundle and the capabilities of the sandbox. |
-| macOS | [Direct download with Paddle](../../release/paddle/README.md) | Free mode, an optional 14-day offline trial and one payment for a license key | Developer ID disk image, manual updates. |
+| macOS | [Direct download with Paddle](../../release/paddle/README.md) | Free mode, an optional 14-day offline trial and one payment for a license key | Developer ID disk image that [updates itself](updates.md#the-direct-download-for-the-mac). |
 | Windows | Microsoft Store | Free mode, an optional 14-day trial and a one-time purchase | Plan for store installation and updates. The package identity, signing arrangements and supported Windows versions still need confirmation. [#179](https://github.com/stokaro/viareto/issues/179) covers incoming shares in a packaged edition. |
 | Linux | [Distribution packages and portable archives](linux-packages.md) | Free, with no trial or purchase | Install the GTK or Plasma shell, or both. Packages use the distribution's libraries. Repository delivery, package signing and the update path for archives remain open in [#46](https://github.com/stokaro/viareto/issues/46). |
 

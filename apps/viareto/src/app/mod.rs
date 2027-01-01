@@ -35,6 +35,8 @@ mod shell;
 mod shortcuts;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(any(test, paddle))]
+mod updates;
 mod welcome;
 mod went;
 
@@ -132,6 +134,9 @@ pub enum Message {
     /// the question is whether everything is unlocked.
     #[cfg(any(test, sells))]
     MayOpen(Option<Target>, std::sync::mpsc::Sender<bool>),
+    /// From the updater of the edition that no store updates.
+    #[cfg(any(test, paddle))]
+    Updater(crate::updates::News),
     /// From the shell, with the keys that were held then.
     Signal(Signal, Availability<Keys>),
     /// From a program that the system started for a click.
@@ -208,6 +213,9 @@ pub enum Effect {
     /// The answer is a [`Message::Store`].
     #[cfg(any(test, sells))]
     AskStore(shop::Wish),
+    /// The answers are [`Message::Updater`].
+    #[cfg(any(test, paddle))]
+    AskUpdater(crate::updates::Wish),
     Quit,
 }
 
@@ -502,6 +510,8 @@ impl<S: Store> App<S> {
                 // The action has waited long enough when nobody listens.
                 let _ = answer.send(allowed);
             }
+            #[cfg(any(test, paddle))]
+            Message::Updater(news) => self.updater_says(news),
             Message::Arrived(arrival) => self.route(arrival),
             Message::SettingsChanged => self.refresh(),
             Message::Logged(events) => self.logged(events),
@@ -674,7 +684,11 @@ impl<S: Store> App<S> {
                 {
                     seen.shop = self.seen.shop.clone();
                 }
-                self.seen = seen;
+                #[cfg(any(test, paddle))]
+                {
+                    seen.updates = self.seen.updates.clone();
+                }
+                self.seen = *seen;
                 self.refresh_access();
                 self.stands(standing);
                 if std::mem::take(&mut self.is_first_start) {
@@ -1256,6 +1270,8 @@ impl<S: Store> App<S> {
             menu::LOG => self.open_log(),
             menu::SETTINGS => self.open_options(),
             menu::FEEDBACK => self.open_page(FEEDBACK_PAGE),
+            #[cfg(any(test, paddle))]
+            updates::UPDATES => self.ask_updater(crate::updates::Wish::Check),
             menu::QUIT => self.leave(),
             went::ELSEWHERE | went::ORIGIN => self.alert_used(key),
             _ => match menu::entered(key, self.file.settings(), &self.seen) {
@@ -1441,6 +1457,8 @@ impl<S: Store> App<S> {
                 self.ask_store(wish);
                 self.draw_options();
             }
+            #[cfg(any(test, paddle))]
+            options::Wish::Updater(wish) => self.ask_updater(wish),
             options::Wish::Record(command, keys) => self.shortcuts.try_out(
                 command,
                 keys,
@@ -2236,6 +2254,10 @@ impl<S: Store> App<S> {
         }
         if let Some(kind) = went::kind_of(notice) {
             return self.notice_used(kind, button);
+        }
+        #[cfg(any(test, paddle))]
+        if self.is_update_notice(notice) {
+            return self.ask_updater(crate::updates::Wish::Check);
         }
         if notice.as_str() != registration::NOTICE {
             return;

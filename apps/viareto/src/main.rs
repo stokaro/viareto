@@ -25,6 +25,8 @@ mod share;
 #[cfg(any(test, sells))]
 mod shop;
 mod start;
+#[cfg(any(test, paddle))]
+mod updates;
 mod work;
 
 use std::path::{Path, PathBuf};

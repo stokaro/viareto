@@ -1,4 +1,4 @@
-// Presses one control of the sandboxed test copy, or looks for a text in its
+// Presses one control of a test copy, or looks for a text in its
 // windows. Only the disposable runner has a use for it.
 import AppKit
 import ApplicationServices
@@ -17,8 +17,10 @@ else { stop("The driver requires an unused GitHub-hosted desktop.") }
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
 let (order, wanted) = (CommandLine.arguments[2], CommandLine.arguments[3])
 // It presses nothing in a browser, and only looks at its windows.
-let isOurs = ["/Applications/ViaretoProfiles.", "/Applications/ViaretoStore."]
+let isOurs = ["/Applications/ViaretoProfiles.", "/Applications/ViaretoStore.", "/Applications/ViaretoUpdates."]
     .contains { bundle.path.hasPrefix($0) }
+    // The question of macOS about the default browser.
+    || (bundle.path == "/System/Library/CoreServices/CoreServicesUIAgent.app" && wanted == "Use “Viareto”")
 guard isOurs || ["title", "windows"].contains(order)
 else { stop("Not the test copy.") }
 guard AXIsProcessTrusted() else { stop("The runner lacks accessibility access.") }
@@ -83,6 +85,22 @@ while Date() < until {
                 stop("Pressing “\(wanted)” failed (\(result.rawValue)).")
             }
             print("Pressed “\(wanted)”.")
+            exit(0)
+        }
+    case "use":
+        // A switch, or an entry of the picker, whose name says more.
+        if let control = find({ element in
+            var actions: CFArray?
+            return names(element).contains { $0.contains(wanted) }
+                && AXUIElementCopyActionNames(element, &actions) == .success
+                && (actions as? [String] ?? []).contains(kAXPressAction)
+                && value(element, kAXEnabledAttribute) as? Bool == true
+        }) {
+            let result = AXUIElementPerformAction(control, kAXPressAction as CFString)
+            guard [.success, .cannotComplete].contains(result) else {
+                stop("Using “\(wanted)” failed (\(result.rawValue)).")
+            }
+            print("Used “\(wanted)”.")
             exit(0)
         }
     case "see":

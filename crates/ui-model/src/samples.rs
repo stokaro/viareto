@@ -948,6 +948,7 @@ pub fn direct_offer() -> Content {
             },
         ),
     ])];
+    form.pages[0].sections.push(updates());
     Content::Form(form)
 }
 
@@ -1009,9 +1010,30 @@ fn general() -> Page {
                     .help("Start Viareto again to see the icon for a few seconds."),
                 choice("tray-style", "Icon", options(&styles), "fork"),
             ]),
-            Section::new(vec![switch("updates", "Look for updates", false)]).title("Updates"),
+            updates(),
         ],
     )
+}
+
+/// In the editions that no store updates.
+fn updates() -> Section {
+    let check = Button::new("check-for-updates", "Check Now…");
+    Section::new(vec![
+        switch("updates", "Check for updates automatically", false).help(
+            "Once a day Viareto asks viareto.com whether there is a new version. The request contains no links, settings or identifier. Nothing is installed without your confirmation.",
+        ),
+        Row::new(
+            "version",
+            "Viareto 1.0.0",
+            Control::Note {
+                text: "Last check: Today, 10:02".into(),
+                tone: Tone::Plain,
+                spoken: None,
+                buttons: vec![check],
+            },
+        ),
+    ])
+    .title("Updates")
 }
 
 /// The rows below a choice that names several browsers.

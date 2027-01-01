@@ -42,6 +42,8 @@ use crate::work::{Job, Seen};
 
 #[cfg(any(test, sells))]
 mod store;
+#[cfg(any(test, paddle))]
+mod updates;
 
 pub const GENERAL: &str = "general";
 const BROWSERS: &str = "browsers";
@@ -358,6 +360,8 @@ pub type Edit = Box<dyn FnOnce(&mut Settings)>;
 pub enum Wish {
     #[cfg(any(test, sells))]
     Store(crate::shop::Wish),
+    #[cfg(any(test, paddle))]
+    Updater(crate::updates::Wish),
     Nothing,
     Change(Edit),
     BecomeDefault,
@@ -702,6 +706,12 @@ impl Window {
                     if page == GENERAL {
                         store::add(&mut sections, seen, platform, moment);
                     }
+                    #[cfg(any(test, paddle))]
+                    if page == GENERAL
+                        && let Some(updates) = &seen.updates
+                    {
+                        sections.push(updates::section(updates, moment));
+                    }
                     managed::lock(&mut sections, settings);
                     Page::new(page, label, sections).icon(Icon::Symbol(symbol))
                 })
@@ -1037,6 +1047,10 @@ impl Window {
             if let Some(wish) = store::pressed(key.as_str()) {
                 return Wish::Store(wish);
             }
+        }
+        #[cfg(any(test, paddle))]
+        if let Some(wish) = updates::used(key, change) {
+            return Wish::Updater(wish);
         }
         match modes::used(key, change, &self.selected(modes::LIST), settings) {
             Some(modes::Used::Edit(draft)) => {

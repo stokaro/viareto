@@ -42,6 +42,7 @@ fn link_swift() {
         "VIARETO_STORE_KIT",
         "VIARETO_PADDLE_ADAPTER",
         "VIARETO_CHECKOUT_URL",
+        "VIARETO_SPARKLE",
     ] {
         println!("cargo::rerun-if-env-changed={name}");
     }
@@ -60,6 +61,11 @@ fn link_swift() {
         println!("cargo::rustc-env=VIARETO_CHECKOUT_URL={url}");
         println!("cargo::rustc-cfg=paddle");
         println!("cargo::rustc-cfg=sells");
+        // The updater, which only this edition has in its bundle.
+        let sparkle = env::var("VIARETO_SPARKLE").expect("the framework of Sparkle");
+        println!("cargo::rustc-link-arg-bin=viareto=-F{sparkle}");
+        println!("cargo::rustc-link-arg-bin=viareto=-Wl,-framework,Sparkle");
+        println!("cargo::rustc-link-arg-bin=viareto=-Wl,-rpath,@executable_path/../Frameworks");
     } else if store.is_some() {
         assert!(apple && !paddle, "StoreKit requires only mac-app-store");
         println!("cargo::rustc-cfg=sells");

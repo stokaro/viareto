@@ -187,7 +187,10 @@ jobs:
   paddle-package:
     name: Direct Mac download and offline activation
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      # The check installs an older build and lets it update itself.
+      VIARETO_TEST_SCREEN: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -198,6 +201,13 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-apple-darwin
       - name: Check both slices and offline activation with public test vectors
         run: bash release/paddle/check-macos.sh
+      - name: Keep the pictures of the update
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures-update-macOS
+          path: target/update-pictures
+          if-no-files-found: ignore
   macos-package:
     name: Package for macOS
     runs-on: macos-15

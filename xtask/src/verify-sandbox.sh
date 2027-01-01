@@ -46,6 +46,12 @@ for program in "$inside"/MacOS/{viareto,viareto-cli} \
     fi
 done
 echo "Verified the store identifiers and the macOS 13.0 minimum."
+# The App Store updates this edition. Only the direct download has an updater.
+if [[ -n $(find "$app" -iname '*sparkle*') ]] || grep -q '<key>SU' "$inside/Info.plist" ||
+    LC_ALL=C grep -aFq -e ViaretoUpdates -e "updates-automatic =" "$inside/MacOS/viareto"; then
+    echo "An updater is in the edition for the store" >&2
+    exit 1
+fi
 for language in en ru; do
     for name in ServicesMenu Localizable; do
         table=$inside/Resources/$language.lproj/$name.strings

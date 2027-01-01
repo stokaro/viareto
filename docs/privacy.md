@@ -16,7 +16,7 @@ Viareto routes links on your computer. It requires no account, has no telemetry 
 
 It makes one kind of network request on its own while links open: when a link is from a shortening service such as bit.ly, Viareto asks that service where the link leads. The service sees the short link and your IP address, as it would when a browser opened the link. The request has no cookies and nothing that identifies Viareto or you. "Follow shortened links" on the page Links turns it off.
 
-Viareto does not contact an update server. The [update experiment](decisions/updates.md) runs separately and reads local files.
+Only the edition from the website looks for [new versions](#updates-of-the-edition-from-the-website). The stores and the package managers update the other editions.
 
 The edition from the Mac App Store also [asks the store for its price](#the-purchase-in-the-mac-app-store) while you look at the settings without a purchase.
 
@@ -85,3 +85,11 @@ It has no link, no rule, no history, no name of a profile, a rule, a mode or an 
 When Viareto makes a mistake that it cannot handle, it writes a note to `crash.json`: the version, the time and the line of its source code. A build that still has the names of Viareto's functions in it, such as one of your own, adds those on the way there; the packages have none. The message of the mistake is not in it, because it could have a link in it. The next start tells you once, and the report has the note.
 
 A crash in a library of the system ends the program without such a note. macOS, Windows and most Linux desktops keep reports of their own about that. Whether these are sent is your choice in the settings of the system.
+
+## Updates of the edition from the website
+
+This edition asks on a later start whether it may look for a new version by itself. If you agree, it reads one file from viareto.com once a day. Without your answer it asks for nothing. "Check for updates automatically" on the page General changes this at any time, and "Check Now…" looks once.
+
+viareto.com sees your IP address, the versions of Viareto and of its updater, and the language preference of macOS, which are in the request. There is no identifier, no cookie and nothing about your Mac, links, rules or license. When there is a new version, Viareto reads what has changed from viareto.com. It gets the new version from GitHub after you press "Install Update".
+
+Viareto keeps your answer and the time of the last check in its preferences on this Mac.

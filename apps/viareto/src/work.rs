@@ -349,7 +349,7 @@ impl Job {
 /// The answer to one job. Every job gets one.
 #[derive(Debug)]
 pub enum Outcome {
-    Seen(Seen),
+    Seen(Box<Seen>),
     /// Why the folder that the user has chosen does not help.
     NotAllowed {
         title: String,
@@ -458,6 +458,9 @@ pub struct Seen {
     /// The offer of the store that sells this edition.
     #[cfg(any(test, sells))]
     pub shop: Box<crate::shop::Shop>,
+    /// `None` in an edition that a store or a package manager updates.
+    #[cfg(any(test, paddle))]
+    pub updates: Option<Box<crate::updates::Updates>>,
     pub browsers: Vec<viareto_core::target::Browser>,
     /// The apps that were looked for, with what was found.
     pub apps: Vec<(AppId, Option<App>)>,
@@ -568,7 +571,7 @@ impl<'a> Desk<'a> {
 pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
     let listener = |logged: bool| logged.then_some(desk.listener);
     match job {
-        Job::Look { apps } => Outcome::Seen(look(apps, desk)),
+        Job::Look { apps } => Outcome::Seen(Box::new(look(apps, desk))),
         Job::LookAtDefault => Outcome::Default(standing(desk)),
         Job::ReadAccess => Outcome::Access(Access::read(desk)),
         Job::Route {
@@ -668,7 +671,7 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
                 .map_err(|error| say!("system-did-not-ask", error = error.to_string())),
         ),
         Job::UseMenus { apps } => match desk.ports.catalog.use_menus() {
-            Ok(()) => Outcome::Seen(look(apps, desk)),
+            Ok(()) => Outcome::Seen(Box::new(look(apps, desk))),
             Err(error) => Outcome::Done(Err(say!("did-not-work", error = error.to_string()))),
         },
         Job::AllowFolder {
@@ -676,14 +679,14 @@ pub fn run(job: Job, desk: Desk<'_>) -> Outcome {
             chosen,
             apps,
         } => match desk.ports.catalog.allow_folder(&wanted, &chosen) {
-            Ok(()) => Outcome::Seen(look(apps, desk)),
+            Ok(()) => Outcome::Seen(Box::new(look(apps, desk))),
             Err(error) => Outcome::NotAllowed {
                 title: say!("browsers-folder-refused"),
                 why: error.to_string(),
             },
         },
         Job::AddScript { chosen, apps } => match desk.ports.catalog.add_launch_script(&chosen) {
-            Ok(()) => Outcome::Seen(look(apps, desk)),
+            Ok(()) => Outcome::Seen(Box::new(look(apps, desk))),
             Err(error) => Outcome::NotAllowed {
                 title: say!("launch-script-not-added"),
                 why: error.to_string(),
@@ -853,6 +856,8 @@ fn look(apps: Vec<AppId>, desk: Desk<'_>) -> Seen {
         edition: Edition::Full,
         #[cfg(any(test, sells))]
         shop: Box::default(),
+        #[cfg(any(test, paddle))]
+        updates: None,
         browsers,
         apps: apps.collect(),
         services: services.collect(),

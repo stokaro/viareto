@@ -13,6 +13,7 @@ mod policies;
 mod runtime;
 mod shortcuts;
 mod skills;
+mod sparkle;
 mod storekit;
 mod suffixes;
 mod texts;
@@ -64,6 +65,7 @@ Usage: cargo xtask <command> [options]
   winget       Fill the files for winget from the installers in target/package
   paddle-package
                Build and check the universal direct-download disk image on macOS
+  update-feed  Sign the update feed for that image, and write what the website needs
   store-package
                Make the package for the Mac App Store in target/package/mac-app-store
   listing      Check the texts and pictures for the page of the Mac App Store
@@ -142,6 +144,7 @@ fn execute() -> Result<()> {
         "package" => package::package(&root, &options),
         "store-package" => package::store(&root),
         "paddle-package" => package::paddle(&root),
+        "update-feed" => package::update_feed(&root),
         "listing" => listing::check(&root),
         "listing-pictures" => listing::pictures(&root),
         "msix" => package::msix(&root, &options),
@@ -225,6 +228,7 @@ fn check(root: &Path, options: &Options) -> Result<()> {
             if feature == "paddle" {
                 clippy
                     .env("VIARETO_SWIFT_RUNTIME", "/dev/null")
+                    .env("VIARETO_SPARKLE", "/dev/null")
                     .env("VIARETO_CHECKOUT_URL", "https://checkout.example/viareto/");
             }
             run(root, &mut clippy)?;

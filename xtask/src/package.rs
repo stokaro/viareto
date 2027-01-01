@@ -17,7 +17,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Options, Result, cargo_command, git, read, run, target_folder};
 
-pub use macos::paddle;
+pub use macos::{paddle, update_feed};
 pub use msix::msix;
 pub use store::store;
 pub use verify::verify;

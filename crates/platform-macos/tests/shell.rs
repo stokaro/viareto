@@ -1402,7 +1402,7 @@ mod mac {
             "(Make Default…)",
             "[x] Start at login",
             "Icon = Fork",
-            "[ ] Look for updates",
+            "[ ] Check for updates automatically",
         ] {
             assert!(lines.contains(&line.to_owned()), "{line}: {lines:#?}");
         }
