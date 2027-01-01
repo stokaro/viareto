@@ -204,16 +204,22 @@ driver press "Cancel Update"
 still_works damaged
 note "a damaged image is not installed"
 
-# From now on it looks by itself. What it finds does not come to the front.
+# On a later start it asks whether it may look by itself. It looks right after
+# the answer, when the last check was long ago, and not before.
 serve good
-settings
-driver use "Check for updates automatically"
-: >"$work/requests"
 /usr/bin/pkill -f "^$program"
 wait_for 20 eval '! running' || fail "Viareto does not end"
-defaults delete com.stokaro.viareto SULastCheckTime 2>/dev/null || true
+defaults delete com.stokaro.viareto SULastCheckTime
+: >"$work/requests"
 open -gj -a "$installed"
-wait_for 120 requested /mac.xml || fail "It does not look by itself"
+wait_for 150 driver see "Check Automatically" || fail "It does not ask whether it may look"
+[[ ! -s $work/requests ]] || fail "It looked before the answer"
+picture question
+driver press "Check Automatically"
+wait_for 30 requested /mac.xml || fail "It does not look by itself"
+note "it asks whether it may look by itself"
+
+# What it finds then does not come to the front.
 sleep 5
 driver missing "Install Update"
 settings
