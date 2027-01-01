@@ -37,8 +37,8 @@ identity "$app" com.stokaro.viareto
 identity "$inside/PlugIns/ViaretoSafari.appex" com.stokaro.viareto.safari
 identity "$inside/PlugIns/ViaretoShare.appex" com.stokaro.viareto.share
 for program in "$inside"/MacOS/{viareto,viareto-cli} \
-    "$inside/PlugIns/ViaretoSafari.appex/Contents/MacOS/viareto-safari" \
-    "$inside/PlugIns/ViaretoShare.appex/Contents/MacOS/viareto-share"; do
+    "$inside/PlugIns/ViaretoSafari.appex/Contents/MacOS/ViaretoSafari" \
+    "$inside/PlugIns/ViaretoShare.appex/Contents/MacOS/ViaretoShare"; do
     minimum=$(xcrun vtool -show-build "$program" | awk '$1 == "minos" {print $2}' | sort -u)
     if [[ $minimum != 13.0 ]]; then
         echo "Expected a macOS 13.0 executable at $program, found $minimum" >&2

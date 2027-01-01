@@ -22,8 +22,8 @@ bash xtask/src/verify-sandbox.sh "$app" "$rights"
 
 inside=$app/Contents
 for program in "$inside"/MacOS/{viareto,viareto-cli} \
-    "$inside"/PlugIns/ViaretoSafari.appex/Contents/MacOS/viareto-safari \
-    "$inside"/PlugIns/ViaretoShare.appex/Contents/MacOS/viareto-share; do
+    "$inside"/PlugIns/ViaretoSafari.appex/Contents/MacOS/ViaretoSafari \
+    "$inside"/PlugIns/ViaretoShare.appex/Contents/MacOS/ViaretoShare; do
     found=$(/usr/bin/lipo -archs "$program" | tr ' ' '\n' | sort | paste -sd ' ' -)
     [[ $found == "arm64 x86_64" ]] || fail "$program has $found"
 done
@@ -42,6 +42,13 @@ for bundle in "$app" "$inside"/PlugIns/*.appex; do
     # App Store Connect compares the extensions with the application.
     [[ $(plutil -extract CFBundleVersion raw "$info") == "$number" ]] || fail "Another build number in $info"
     [[ $(plutil -extract CFBundleShortVersionString raw "$info") == "$version" ]] || fail "Another version in $info"
+    # App Store Connect refuses an extension whose program has another name than
+    # its folder (error 90362).
+    if [[ $bundle == *.appex ]]; then
+        program=$(plutil -extract CFBundleExecutable raw "$info")
+        [[ $program == "$(basename "$bundle" .appex)" ]] || fail "$bundle has the program $program"
+        [[ -x $bundle/Contents/MacOS/$program ]] || fail "No program $program in $bundle"
+    fi
     # Xcode writes these. Without them App Store Connect takes the build for one
     # of a beta version.
     [[ $(plutil -extract CFBundleSupportedPlatforms.0 raw "$info") == MacOSX ]] || fail "No platform in $info"

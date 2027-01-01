@@ -12,7 +12,7 @@ use crate::{Result, run, target_folder};
 
 /// The folder with the code.
 pub const CODE: &str = "crates/platform-macos/shortcuts";
-pub const PROGRAM: &str = "viareto-shortcuts";
+pub const PROGRAM: &str = "ViaretoShortcuts";
 /// The oldest macOS with App Intents.
 pub const OLDEST: &str = "13.0";
 const MODULE: &str = "ViaretoShortcuts";

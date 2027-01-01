@@ -8,7 +8,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Viareto</string>
 	<key>CFBundleExecutable</key>
-	<string>viareto-safari</string>
+	<string>ViaretoSafari</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.stokaro.viareto.safari</string>
 	<key>CFBundleInfoDictionaryVersion</key>
