@@ -2719,3 +2719,27 @@ fn a_new_link_brings_the_picker_back() {
     assert_eq!(frames[0], frames[1]);
     assert_ne!(frames[0], before);
 }
+
+#[test]
+fn privacy_button_opens_the_policy_for_this_distribution() {
+    let mut bench = Bench::on(Platform::Macos, |settings| {
+        settings.primary = Some(Target::browser("chrome"));
+    });
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("advanced", Change::Pressed(Vec::new()));
+    bench.set("privacy", Change::Pressed(Vec::new()));
+
+    let policy = if cfg!(all(
+        target_os = "macos",
+        feature = "mac-app-store",
+        not(feature = "paddle")
+    )) {
+        let listing = include_str!("../../../../release/mac-app-store/README.md");
+        let page = "https://viareto.com/app-store/privacy";
+        assert!(listing.contains(page));
+        page
+    } else {
+        "https://viareto.com/privacy"
+    };
+    assert_eq!(bench.opened(), [to("Chrome", &[policy])]);
+}

@@ -17,7 +17,7 @@ It runs on macOS, Windows and Linux, and on each of them it uses the system's ow
 - Keep a history of recent links and a live log that shows why a link went where it went.
 - Work from the keyboard, the tray or menu bar, the clipboard, browser extensions, a URL scheme and a command-line program.
 
-Links, rules and history stay on your computer. [docs/privacy.md](docs/privacy.md) says what is stored and what leaves it.
+Links, rules and history stay on your computer. Read the [Privacy Policy](https://viareto.com/privacy) or see [how the app handles data](docs/privacy.md).
 
 [docs/parity.md](docs/parity.md) lists every feature with its state on each platform. [docs/reference/velja.md](docs/reference/velja.md) records the reference behavior.
 

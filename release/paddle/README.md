@@ -12,7 +12,9 @@ Both paid editions start with two browsers or profiles and no custom rules. In t
 
 The Mac keeps the trial start in `UserDefaults`, separately for sandbox and live builds. A local clock and preferences cannot guarantee one trial per person. Keep the Paddle price a one-time payment without a trial. The website shows the price.
 
-Each purchase works only in the edition where it was made. An offline key has no automatic revocation or device limit. Confirm this policy, the price, the [buyer terms](../../docs/decisions/licensing.md), refund policy, privacy notice and update arrangements before selling. Updates to the download are manual.
+Each purchase works only in the edition where it was made. An offline key has no automatic revocation or device limit. Confirm this policy, the price, the [buyer terms](https://viareto.com/terms), [refund policy](https://viareto.com/refunds), [privacy notice](https://viareto.com/privacy) and update arrangements before selling. Updates to the download are manual.
+
+The website repository `stokaro/viareto.com` owns the customer documents in `legal/`. Edit those sources once. The [source code licenses](../../docs/decisions/licensing.md) describe separate rights.
 
 ## Local check without a Paddle account
 

@@ -324,7 +324,7 @@ A link opens in a tab of a window of the profile, also in a minimized one, and i
 
 ## The diagnostics
 
-"Show Report…" on the page Advanced opens a sheet with [a report](privacy.md#the-report) about the computer. The user reads it and copies it. "Send Feedback" opens the page for a new issue in the browser, with nothing filled in. After a crash the menu has one message that leads to both.
+"Show Report…" on the page Advanced opens a sheet with [a report](privacy.md#the-report) about the computer. The user reads it and copies it. "Privacy" opens the [Mac App Store notice](https://viareto.com/app-store/privacy) in that edition and the [general notice](https://viareto.com/privacy) in other builds. "Send Feedback" opens the page for a new issue in the browser, with nothing filled in. After a crash the menu has one message that leads to both.
 
 The page answers why links do not arrive or profiles are missing. It has the same checks as `viareto-cli doctor`, and [architecture.md](architecture.md#the-checks) says what they look at. They run in the background each time the page opens, after a change of the default browser or of the start at login, and with "Check Again". An answer that is older than the last question is dropped.
 

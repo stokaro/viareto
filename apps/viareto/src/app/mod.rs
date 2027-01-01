@@ -95,7 +95,17 @@ type Label = fn() -> String;
 
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
-const PRIVACY_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/privacy.md";
+/// The App Store notice has no links to the website checkout. Its address
+/// stays the same before and after a purchase.
+const PRIVACY_PAGE: &str = if cfg!(all(
+    target_os = "macos",
+    feature = "mac-app-store",
+    not(feature = "paddle")
+)) {
+    "https://viareto.com/app-store/privacy"
+} else {
+    "https://viareto.com/privacy"
+};
 /// Everything that a script gets, with examples.
 const SCRIPTS_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/scripts.md";
 
