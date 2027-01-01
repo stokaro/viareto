@@ -49,6 +49,7 @@ After a change of a skill run `cargo xtask skills-sync`, which writes the entry 
 | A choice between toolkits, engines, formats or distribution channels | A decision in `docs/decisions/` |
 | A text of the interface | The files in `crates/core/messages`, see [docs/translation.md](docs/translation.md) |
 | A surface, a control or an event | [docs/interface.md](docs/interface.md), the samples in `crates/ui-model` and the map in `apps/viareto/tests/interface.rs` |
+| What a user does or sees, a label that the documentation names, a command, or what an edition can do | The pages for users in [docs/site](docs/site/README.md) |
 | The rules, their matching or the order of a decision | [docs/rules.md](docs/rules.md) |
 | The modes, their schedule or the order in which they count | [docs/modes.md](docs/modes.md) |
 | The import from another link router | [docs/import.md](docs/import.md) |

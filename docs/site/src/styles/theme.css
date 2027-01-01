@@ -1,0 +1,71 @@
+/* The colors of viareto.com for Starlight. Starlight names its grays from the
+ * dark theme: `white` is the strongest text and `black` the page in both. */
+:root {
+  --sl-font: 'DM Sans', system-ui, sans-serif;
+  --display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --sl-content-width: 50rem;
+
+  --sl-color-accent-low: #1d2b4d;
+  --sl-color-accent: #6f93ff;
+  --sl-color-accent-high: #c3d3ff;
+  --sl-color-white: #f6f8ff;
+  --sl-color-gray-1: #e6ecfb;
+  --sl-color-gray-2: #c4cfec;
+  --sl-color-gray-3: #9dadd2;
+  --sl-color-gray-4: #7385b0;
+  --sl-color-gray-5: #33446d;
+  --sl-color-gray-6: #1b2745;
+  --sl-color-black: #101830;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #e0e9ff;
+  --sl-color-accent: #224bc2;
+  --sl-color-accent-high: #173caa;
+  --sl-color-white: #141d38;
+  --sl-color-gray-1: #1f2a4a;
+  --sl-color-gray-2: #33405f;
+  --sl-color-gray-3: #4b5872;
+  --sl-color-gray-4: #5d6b8a;
+  --sl-color-gray-5: #c5d0e6;
+  --sl-color-gray-6: #e8eefa;
+  --sl-color-gray-7: #f0f4fc;
+  --sl-color-black: #f8f9fd;
+}
+
+.site-title,
+h1,
+.sl-markdown-content :is(h2, h3, h4) {
+  font-family: var(--display);
+  letter-spacing: -0.02em;
+}
+.site-title {
+  font-size: var(--sl-text-xl);
+}
+.site-title img {
+  height: 1.9rem;
+}
+
+.sl-markdown-content kbd {
+  display: inline-block;
+  padding: 0.05em 0.45em;
+  border: 1px solid var(--sl-color-gray-5);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  background: var(--sl-color-gray-6);
+  color: var(--sl-color-white);
+  font: 600 0.875em/1.45 var(--sl-font);
+  white-space: nowrap;
+}
+/* Starlight puts a gap above every element that follows another one. */
+.sl-markdown-content kbd {
+  margin-top: 0 !important;
+}
+
+/* A screenshot has its own width and no frame: many have round corners. */
+.sl-markdown-content img {
+  width: auto;
+  max-height: 34rem;
+  border-radius: 0.5rem;
+  filter: drop-shadow(0 0.5rem 0.9rem rgb(20 29 56 / 18%));
+}

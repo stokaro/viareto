@@ -19,7 +19,7 @@ It runs on macOS, Windows and Linux, and on each of them it uses the system's ow
 
 Links, rules and history stay on your computer. [docs/privacy.md](docs/privacy.md) says what is stored and what leaves it.
 
-[docs/parity.md](docs/parity.md) lists every feature with its state on each platform. [docs/reference/velja.md](docs/reference/velja.md) records the reference behavior.
+[docs/site](docs/site/README.md) has the documentation for users, which docs.viareto.com will serve. [docs/parity.md](docs/parity.md) lists every feature with its state on each platform. [docs/reference/velja.md](docs/reference/velja.md) records the reference behavior.
 
 ## Run and build
 

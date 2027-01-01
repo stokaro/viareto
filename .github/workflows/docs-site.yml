@@ -1,0 +1,58 @@
+name: Documentation site
+
+# The pages name labels and commands of the program, so they are checked when
+# those change too.
+on:
+  pull_request:
+    paths: &paths
+      - docs/site/**
+      - docs/managed-settings.md
+      - crates/core/messages/en/**
+      - apps/viareto-cli/src/main.rs
+      - .github/workflows/docs-site.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: Build and check the documentation site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: docs/site
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+      - name: Install the locked packages
+        run: npm ci --ignore-scripts
+      - name: Compare the pages with the program, build them and check the links
+        run: npm run check
+      - name: Check the prose
+        uses: stokaro/unswell-action@03845fae652abdbd9588031a374d1a54155aa24c # v0.1.0-alpha.25
+        with:
+          version: 0.1.0-alpha.25
+          paths: |
+            docs/site/README.md
+            docs/site/src/content/docs
+      - name: Check the site in Chrome
+        run: npm run check:browser
