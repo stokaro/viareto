@@ -105,6 +105,11 @@ final class Updates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUs
         return true
     }
 
+    /// The time of the check, also while the window with its answer is open.
+    func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
+        sayChecks()
+    }
+
     func updater(
         _ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?
     ) {

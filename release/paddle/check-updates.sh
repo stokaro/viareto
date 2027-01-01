@@ -229,6 +229,7 @@ note "a new version that it finds by itself waits for the user"
 # The user installs it while a link waits for an answer.
 driver press "Show Update…"
 driver see "Install Update"
+driver see "Last check: Today"
 sleep 2
 picture offer
 driver press "Install Update"
