@@ -65,11 +65,11 @@ for (const [name, systems] of Object.entries(names)) {
     const path = named.replace(/@2x$/, '');
     const themes = path.includes('*') ? ['light', 'dark'] : ['light'];
     for (const theme of themes) {
-      const source = new URL(path.replace('*', theme), shots);
+      const source = new URL(path.replaceAll('*', theme), shots);
       const exists = await modified(source);
       // Some captures exist in one appearance only.
       if (!exists && theme === 'dark') continue;
-      if (!exists) throw new Error(`src/pictures.json: screenshots/${path.replace('*', theme)} does not exist`);
+      if (!exists) throw new Error(`src/pictures.json: screenshots/${path.replaceAll('*', theme)} does not exist`);
       wanted.set(`${name}.${system}.${theme}.webp`, { source, isDesktop: system === 'gnome' || system === 'plasma' });
     }
   }
