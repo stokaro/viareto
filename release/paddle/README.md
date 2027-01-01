@@ -36,16 +36,16 @@ viareto.v1.sandbox.txn_01h123456789abcdefghjkmnpq.0vkK3SsnFiJMFlO_ylSSMqyen4pEnM
 
 ## Sandbox purchase
 
-1. Follow the [checkout and delivery guide](service/README.md). Create a separate sandbox product and one-time price for **Viareto for Mac — Full Version**. Limit quantity to one. Use the approved seller name on the website. Deploy only the public page and expose only the webhook endpoint of the service. Back up the signing key and database.
-2. Repeat the sandbox build with the site's HTTPS checkout page and the public key printed by the sandbox service's key generator. Never put the private key, Paddle API key or webhook secret in the app, public site or source control.
+1. Follow the [checkout and delivery guide](service/README.md). Create a separate sandbox product and one-time price for **Viareto for Mac — Full Version**. Limit quantity to one. Use the approved seller name on the website. Configure a sandbox build of [viareto.com](https://github.com/stokaro/viareto.com#paddle-billing). Expose only the webhook endpoint of the delivery service. Back up the signing key and database.
+2. Repeat the sandbox build with the sandbox site's HTTPS `/buy` URL and the public key printed by the sandbox service's key generator. Never put the private key, Paddle API key or webhook secret in the app, public site or source control.
 3. On a clean account, test the two-choice limit, an invalid key, and a link that arrives while Settings is open. Set Viareto as the default browser. Choose Buy Online, cancel, then buy with a sandbox test card. Canceling leaves free mode intact. No link being routed should reach checkout.
 4. Check that the designated tester receives one email. Replay the notification and check again. Paste the key and verify that custom rules and a third profile work after an offline restart. Test a new account with an exported settings file. It must still be free. Try the Mac App Store package separately and check that it shows only Apple controls.
 
 ## Before publishing the live image
 
-Use a separate live catalog, key pair, public page, webhook endpoint and database. Confirm the approved domain and default payment link, test mail delivery and monitor the queue. Keep the same live public key across updates. Verify that the deployed service and build use the same public key. An already distributed app cannot accept a new key without an update.
+Use a separate live catalog, key pair, website configuration, webhook endpoint and database. Confirm domain approval, test mail delivery and monitor the queue. Keep the same live public key across updates. Verify that the deployed service and build use the same public key. An already distributed app cannot accept a new key without an update.
 
-On a Mac with a clean release checkout, set `PADDLE_ENV=live`, `VIARETO_CHECKOUT_URL` to the final HTTPS checkout page without a query or fragment, and `VIARETO_LICENSE_PUBLIC_KEY` to the live public key. Provide the [Developer ID signing and notarization settings](../../docs/development.md#package-for-macos) in the build environment.
+On a Mac with a clean release checkout, set `PADDLE_ENV=live`, `VIARETO_CHECKOUT_URL=https://viareto.com/buy`, and `VIARETO_LICENSE_PUBLIC_KEY` to the live public key. Provide the [Developer ID signing and notarization settings](../../docs/development.md#package-for-macos) in the build environment.
 
 - `VIARETO_SIGN_IDENTITY` must select the Developer ID Application certificate.
 - `VIARETO_NOTARY_KEY`, `VIARETO_NOTARY_KEY_ID` and `VIARETO_NOTARY_ISSUER` supply the notarization credentials.

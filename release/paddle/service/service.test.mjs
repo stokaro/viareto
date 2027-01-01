@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync, verify } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkoutConfig, publicHex, serverConfig } from './config.mjs';
+import { publicHex, serverConfig } from './config.mjs';
 import { orders, webhooks, sendNext } from './service.mjs';
-import { startCheckout } from './public/checkout.mjs';
 
 const suffix = '01h123456789abcdefghjkmnpq';
 const fakeKey = suffix + '_' + 'x'.repeat(22) + '_abc';
@@ -16,13 +15,9 @@ const settings = {
     PADDLE_ENV: 'sandbox',
     PADDLE_PRODUCT_ID: 'pro_' + suffix,
     PADDLE_PRICE_ID: 'pri_' + suffix,
-    PADDLE_CLIENT_TOKEN: 'test_' + suffix + '1',
     PADDLE_API_KEY: 'pdl_sdbx_apikey_' + fakeKey,
     PADDLE_WEBHOOK_SECRET: 'pdl_ntfset_' + suffix,
     VIARETO_LICENSE_PUBLIC_KEY: publicHex(privateKey),
-    VIARETO_TERMS_URL: 'https://store.example/terms',
-    VIARETO_REFUND_URL: 'https://store.example/refunds',
-    VIARETO_PRIVACY_URL: 'https://store.example/privacy',
     MAIL_FROM: 'store@store.example',
     SANDBOX_RECIPIENT: 'operator@store.example',
     RESEND_API_KEY: 'test-only',
@@ -161,6 +156,19 @@ test('an order under refund or with an inconsistent Paddle record does not send 
     }
 });
 
+test('a denied Paddle lookup identifies the required permissions and retries without losing the order', async t => {
+    const { db, post } = await fixture(t);
+    const { calls, request } = providers();
+    const now = Date.now();
+    await post();
+    await assert.rejects(sendNext(db, config, async () => new Response('', { status: 403 }), now),
+        /transaction\.read, customer\.read and adjustment\.read/);
+    assert.equal(await sendNext(db, config, request, now), false);
+    assert.equal(await sendNext(db, config, request, now + 30_000), true);
+    assert.equal(await sendNext(db, config, request, now + 60_000), false);
+    assert.equal(calls.filter(call => call.url === 'https://api.resend.com/emails').length, 1);
+});
+
 test('a provider outage retries the same message with a stable idempotency key', async t => {
     const { db, post } = await fixture(t);
     const { calls, request } = providers();
@@ -177,62 +185,13 @@ test('a provider outage retries the same message with a stable idempotency key',
     assert.equal(calls[1].options.headers['Idempotency-Key'], calls[3].options.headers['Idempotency-Key']);
 });
 
-test('checkout contains only public fields and refuses mixed environments or signing keys', () => {
-    const page = checkoutConfig(settings);
-    assert.deepEqual(Object.keys(page).sort(), ['environment', 'priceId', 'privacy', 'refund', 'terms', 'token']);
-    assert.throws(() => checkoutConfig({ ...settings, PADDLE_ENV: 'live' }));
-    assert.throws(() => checkoutConfig({ ...settings, PADDLE_CLIENT_TOKEN: settings.PADDLE_API_KEY }));
-    assert.throws(() => checkoutConfig({ ...settings, PADDLE_CLIENT_TOKEN: 'test_' + suffix }));
+test('the service rejects malformed credentials, mixed environments and mismatched signing keys', () => {
     assert.throws(() => serverConfig({ ...settings, PADDLE_API_KEY: 'pdl_sdbx_apikey_' + suffix }, privateKey));
-    assert.throws(() => checkoutConfig({ ...settings, VIARETO_TERMS_URL: 'javascript:noop()' }));
-    assert.throws(() => serverConfig({ ...settings, PADDLE_ENV: 'live' }, privateKey));
+    assert.throws(() => serverConfig({ ...settings, PADDLE_ENV: 'live', SANDBOX_RECIPIENT: undefined }, privateKey),
+        /PADDLE_API_KEY/);
+    assert.throws(() => serverConfig({ ...settings, PADDLE_ENV: 'live' }, privateKey), /SANDBOX_RECIPIENT/);
     assert.throws(() => serverConfig({ ...settings, SANDBOX_RECIPIENT: '' }, privateKey));
     assert.throws(() => serverConfig(settings, generateKeyPairSync('ed25519').privateKey));
-});
-
-test('checkout loads a localized price and opens one item only after a click', async () => {
-    const page = checkoutConfig(settings);
-    const elements = {};
-    const element = id => elements[id] ??= {};
-    let initialized, opened, sandbox;
-    const provider = {
-        Environment: { set: value => sandbox = value },
-        Initialize: options => initialized = options,
-        PricePreview: async () => ({ data: { details: { lineItems: [{
-            price: { id: page.priceId, billingCycle: null, quantity: { maximum: 1 } },
-            formattedTotals: { total: '€5' },
-        }] } } }),
-        Checkout: { open: options => opened = options },
-    };
-    await startCheckout(page, provider, element);
-    assert.equal(sandbox, 'sandbox');
-    assert.equal(initialized.token, page.token);
-    assert.equal(opened, undefined);
-    assert.ok(element('buy').textContent.includes('€5'));
-    element('buy').onclick();
-    assert.deepEqual(opened.items, [{ priceId: page.priceId, quantity: 1 }]);
-    initialized.eventCallback({ name: 'checkout.completed' });
-    assert.equal(element('buy').disabled, true);
-    assert.match(element('status').textContent, /email/);
-});
-
-test('checkout cannot sell a recurring price or one with an adjustable quantity', async () => {
-    const page = checkoutConfig(settings);
-    for (const price of [
-        { id: page.priceId, billingCycle: {}, quantity: { maximum: 1 } },
-        { id: page.priceId, billingCycle: null, quantity: { maximum: 100 } },
-    ]) {
-        const elements = { buy: { disabled: true } };
-        const item = { price, formattedTotals: { total: '€5' } };
-        const provider = {
-            Environment: { set() {} }, Initialize() {},
-            PricePreview: async () => ({ data: { details: { lineItems: [item] } } }),
-        };
-        await startCheckout(page, provider, id => elements[id] ??= {});
-        assert.equal(elements.buy.disabled, true);
-        assert.equal(elements.buy.onclick, undefined);
-        assert.match(elements.status.textContent, /unavailable/);
-    }
 });
 
 test('delivery pauses for review instead of risking duplicate mail after a long outage', async t => {
@@ -261,10 +220,11 @@ test('key generation refuses the public site, symlinks to it and existing files'
     assert.match(created.stdout, /^VIARETO_LICENSE_PUBLIC_KEY=[a-f0-9]{64}\n$/);
     assert.equal(statSync(target).mode & 0o777, 0o600);
     assert.notEqual(generate(target).status, 0);
-    const website = join(import.meta.dirname, 'public');
+    const website = join(folder, 'public');
+    mkdirSync(website);
     const alias = join(folder, 'alias');
     symlinkSync(website, alias);
-    for (const dir of [website, alias]) {
+    for (const dir of [import.meta.dirname, website, alias]) {
         assert.match(generate(join(dir, 'test.pem')).stderr, /outside the repository/);
     }
 });

@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 function field(env, name, pattern) {
@@ -25,31 +25,6 @@ function privatePath(path) {
     return path;
 }
 
-function shared(env) {
-    return {
-        environment: field(env, 'PADDLE_ENV', /^(sandbox|live)$/),
-        priceId: field(env, 'PADDLE_PRICE_ID', /^pri_[a-z0-9]{26}$/),
-    };
-}
-
-// This allowlist is the entire public configuration. Builders need no server secrets.
-export function checkoutConfig(env) {
-    const { environment, priceId } = shared(env);
-    const token = field(env, 'PADDLE_CLIENT_TOKEN', environment === 'live'
-        ? /^live_[a-zA-Z0-9]{27}$/ : /^test_[a-zA-Z0-9]{27}$/);
-    function page(name) {
-        const url = new URL(field(env, name, /^https:\/\/[^\s]+$/));
-        if (url.username || url.password) throw new Error('Check ' + name);
-        return url.href;
-    }
-    return {
-        environment, priceId, token,
-        terms: page('VIARETO_TERMS_URL'),
-        privacy: page('VIARETO_PRIVACY_URL'),
-        refund: page('VIARETO_REFUND_URL'),
-    };
-}
-
 export function publicHex(key) {
     if (key.asymmetricKeyType !== 'ed25519') throw new Error('Expected an Ed25519 signing key');
     return Buffer.from(createPublicKey(key).export({ format: 'jwk' }).x, 'base64url').toString('hex');
@@ -58,14 +33,15 @@ export function publicHex(key) {
 const email = /^[^@\s,<>;]+@[^@\s,<>;]+$/;
 
 export function serverConfig(env, key = createPrivateKey(readFileSync(privatePath(env.VIARETO_LICENSE_KEY_FILE)))) {
-    const { environment, priceId } = shared(env);
+    const environment = field(env, 'PADDLE_ENV', /^(sandbox|live)$/);
     if (publicHex(key) !== env.VIARETO_LICENSE_PUBLIC_KEY) {
         throw new Error('Signing key does not match VIARETO_LICENSE_PUBLIC_KEY');
     }
     const live = environment === 'live';
     if (live && env.SANDBOX_RECIPIENT) throw new Error('Unset SANDBOX_RECIPIENT for live sales');
     return {
-        environment, priceId, key, database: privatePath(env.ORDERS_DB),
+        environment, key, database: privatePath(env.ORDERS_DB),
+        priceId: field(env, 'PADDLE_PRICE_ID', /^pri_[a-z0-9]{26}$/),
         productId: field(env, 'PADDLE_PRODUCT_ID', /^pro_[a-z0-9]{26}$/),
         secret: field(env, 'PADDLE_WEBHOOK_SECRET', /^pdl_ntfset_\S+$/),
         apiKey: field(env, 'PADDLE_API_KEY', live
@@ -79,18 +55,11 @@ export function serverConfig(env, key = createPrivateKey(readFileSync(privatePat
 }
 
 if (import.meta.main) {
-    if (process.argv[2] === 'checkout') {
-        const config = checkoutConfig(process.env);
-        copyFileSync(new URL('../../../apps/viareto/macos/Viareto.svg', import.meta.url),
-            new URL('./public/Viareto.svg', import.meta.url));
-        writeFileSync(new URL('./public/config.js', import.meta.url),
-            'window.viaretoCheckout = ' + JSON.stringify(config) + ';\n');
-    } else if (process.argv[2] === 'keygen') {
-        const path = privatePath(process.argv[3]);
-        const { privateKey } = generateKeyPairSync('ed25519');
-        writeFileSync(path, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
-        console.log('VIARETO_LICENSE_PUBLIC_KEY=' + publicHex(privateKey));
-    } else {
-        throw new Error('Use config.mjs checkout or config.mjs keygen /path/to/private.pem');
+    if (process.argv[2] !== 'keygen') {
+        throw new Error('Use config.mjs keygen /path/to/private.pem');
     }
+    const path = privatePath(process.argv[3]);
+    const { privateKey } = generateKeyPairSync('ed25519');
+    writeFileSync(path, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+    console.log('VIARETO_LICENSE_PUBLIC_KEY=' + publicHex(privateKey));
 }

@@ -90,6 +90,8 @@ export function licenseFor(environment, id, key) {
     return payload + '.' + sign(null, Buffer.from(payload), key).toString('base64url');
 }
 
+class PaddlePermissionError extends Error {}
+
 async function deliver(order, config, request) {
     // Reconcile against the right account and environment, even after a delayed replay.
     // Never use a buyer-controlled custom_data field to choose a recipient.
@@ -97,6 +99,10 @@ async function deliver(order, config, request) {
         headers: { Authorization: 'Bearer ' + config.apiKey, 'Paddle-Version': '1' },
         redirect: 'error', signal: AbortSignal.timeout(10_000),
     });
+    if (response.status === 403) {
+        throw new PaddlePermissionError(
+            'Paddle denied the order lookup (403). Check PADDLE_API_KEY for transaction.read, customer.read and adjustment.read.');
+    }
     if (!response.ok) throw new Error('Paddle lookup failed');
     const { data } = await response.json();
     if (!eligible(data, config) || data.id !== order.id || data.customer_id !== order.customer
@@ -158,8 +164,10 @@ if (import.meta.main) {
     async function pump() {
         try {
             await sendNext(db, config);
-        } catch {
-            console.error('Viareto delivery failed. Check pending and review orders, Paddle and Resend.');
+        } catch (error) {
+            // Only log messages we control. Provider errors can contain customer data.
+            console.error(error instanceof PaddlePermissionError ? error.message
+                : 'Viareto delivery failed. Check pending and review orders, Paddle and Resend.');
         }
         setTimeout(pump, 1000);
     }
