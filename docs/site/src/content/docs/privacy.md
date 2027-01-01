@@ -5,7 +5,7 @@ description: What Viareto does with your links, what it stores, and what leaves 
 
 Viareto handles your links on your computer. There is no account, no telemetry, and no advertising.
 
-This page is a summary. The [full privacy notes](https://github.com/stokaro/viareto/blob/main/docs/privacy.md) name every file.
+You can turn off or delete most of what it does and stores. The privacy policies are on viareto.com: [for the website and the download](https://viareto.com/privacy) and [for the edition from the App Store](https://viareto.com/app-store/privacy).
 
 ## What leaves your computer
 

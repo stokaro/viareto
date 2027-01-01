@@ -1,14 +1,14 @@
 ---
 title: Windows and Linux
-description: The state of Viareto for Windows and Linux, and what is different there.
+description: What Viareto needs on Windows and Linux, and what is different there.
 ---
 
-Viareto for Windows and for Linux is in development. There is no release yet. [GitHub](https://github.com/stokaro/viareto) has the news.
+Rules, picker, modes, and settings are the same as on the Mac. The windows are those of your system. The project is on [GitHub](https://github.com/stokaro/viareto).
 
 ## Windows
 
 - Windows 10 and 11, x64 and ARM64.
-- Planned for the Microsoft Store, with the same [free mode](/editions/free-mode/), trial, and single purchase as on the Mac.
+- The same [free mode and full version](/editions/free-mode/) as on the Mac.
 - Windows itself asks you to choose the default browser. Viareto leads you to the right page.
 
 ## Linux
@@ -27,7 +27,7 @@ Viareto shows only what works on your system. These are the main differences:
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Actions for the Shortcuts app, Focus filter | Yes | Focus sessions of Windows 11 can bring a mode | With commands in a script |
-| Share menu | Yes | Planned | On KDE Plasma |
+| Share menu | Yes | No | On KDE Plasma |
 | Services menu for selected text | Yes | No | No |
 | Conditions for held keys | Yes | Yes | On X11, not on Wayland |
 | Condition for the window title | Edition from viareto.com | Yes | On X11 and KDE Plasma |

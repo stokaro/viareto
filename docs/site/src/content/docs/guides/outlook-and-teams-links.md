@@ -33,7 +33,7 @@ With Viareto the links of these two apps can open somewhere else than your other
 4. Under **Clicked In**, press **Add App…** and add Outlook, then Teams. One of them is enough for the rule to match.
 5. Press **Save**.
 
-Viareto for Windows is [not released yet](/editions/windows-linux/). On a Mac you can do this with either edition.
+On a Mac you can do this with [either edition](/editions/mac/).
 
 ## Links from "Safe Links"
 

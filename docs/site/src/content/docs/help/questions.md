@@ -47,7 +47,7 @@ No. Links that begin with `mailto:` belong to your mail program. Viareto is for 
 
 ### Is Viareto free?
 
-It is free with two browsers or profiles of your choice, without a time limit. Your own rules and any number of browsers need the full version, which you buy once. The version for Linux will be free with everything. See [Free mode and the full version](/editions/free-mode/).
+It is free with two browsers or profiles of your choice, without a time limit. Your own rules and any number of browsers need the full version, which you buy once. On Linux everything is free. See [Free mode and the full version](/editions/free-mode/).
 
 ### Which edition should I take on a Mac?
 

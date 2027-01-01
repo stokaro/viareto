@@ -32,15 +32,13 @@ Windows has one default app for web links, in Settings under Apps. Some apps go 
 
 The key for the alternative browser is <kbd>Shift</kbd> at first.
 
-Viareto for Windows is [not released yet](/editions/windows-linux/).
+[Windows and Linux](/editions/windows-linux/) says what else is different there.
 
 ## On Linux
 
 The desktop has one default browser in its settings. Viareto registers itself there, and finds your browsers from packages, Flatpak, and Snap.
 
-With X11 you can hold <kbd>Shift</kbd> while you click to use the alternative browser. With Wayland no app can see the keys you hold. Use a rule or the picker there.
-
-Viareto for Linux is [not released yet](/editions/windows-linux/).
+With X11 you can hold <kbd>Shift</kbd> while you click to use the alternative browser. With Wayland no app can see the keys you hold. Use a rule or the picker there. On Linux, rules are [free](/editions/windows-linux/#linux).
 
 ## More exact than a site
 

@@ -27,6 +27,6 @@ You can also take over the default browser and the order of the browsers.
 - **The difference between `http` and `https`,** and between an address with and without `www.`. Viareto treats them as the same site.
 - **Patterns without an equivalent.** They become regular expressions. The preview says so.
 
-Rules from Velja can't be imported yet.
+Viareto has no import for the rules of Velja.
 
 In a terminal, [`viareto-cli import`](/reference/command-line/) does the same. Add `--dry-run` to see the result without changing anything.

@@ -3,13 +3,9 @@ title: Get and install Viareto
 description: Where to get Viareto for the Mac, Windows, and Linux, and what it needs.
 ---
 
-:::note[Not released yet]
-Apple is reviewing the edition for the Mac App Store. The download for the Mac isn't on sale yet. The versions for Windows and Linux are in development. [GitHub](https://github.com/stokaro/viareto) has the news about releases.
-:::
-
 ## Mac
 
-There are two editions. [Two editions for the Mac](/editions/mac/) compares them.
+There are two editions, one for the Mac App Store and one from viareto.com. [viareto.com](https://viareto.com/#get) leads to both, and [Two editions for the Mac](/editions/mac/) compares them.
 
 | | Mac App Store | Download from viareto.com |
 | --- | --- | --- |
@@ -23,11 +19,11 @@ Use one edition at a time. If you want to change, quit Viareto and delete the ol
 
 ## Windows
 
-Viareto for Windows 10 and 11 is in development, for x64 and ARM64. It is planned for the Microsoft Store.
+Viareto runs on Windows 10 and 11, on x64 and ARM64 computers. [GitHub](https://github.com/stokaro/viareto) has the project and its news.
 
 ## Linux
 
-Viareto for Linux will be free. It comes as packages for Debian, Ubuntu, Fedora, and openSUSE and as an archive, for x86_64 and ARM64. There is one version for GNOME and other desktops and one for KDE Plasma. [Windows and Linux](/editions/windows-linux/) has the details.
+Viareto is free on Linux. The packages are made for Debian, Ubuntu, Fedora, and openSUSE, and there is an archive for other systems, all for x86_64 and ARM64. One version has the windows of GNOME and one those of KDE Plasma. The project is on [GitHub](https://github.com/stokaro/viareto), and [Windows and Linux](/editions/windows-linux/) has the details.
 
 ## The first start
 

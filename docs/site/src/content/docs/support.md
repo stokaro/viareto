@@ -32,4 +32,4 @@ Say what you clicked, where you clicked it, and where the link opened.
 - **The email is missing.** Look into the folder for junk mail. If it isn't there, write to [ask@stokaro.com](mailto:ask@stokaro.com) with the number of your Paddle transaction.
 - **The key does not work.** Copy the whole key and press **Paste License Key** again. A key works only in the download from viareto.com.
 
-Do not put your key or your receipt into a public issue.
+Keep your key and your receipt out of public issues. The [terms](https://viareto.com/terms) and the [refund policy](https://viareto.com/refunds) are on viareto.com.

@@ -49,3 +49,8 @@ test('every page has a title and a description of its own', () => {
     }
   }
 });
+
+test('no page speaks about the state of a release', () => {
+  const state = /not (?:yet )?(?:released|available yet|on sale)|(?:released|in the store|on sale) yet|coming soon|in development|under review|waiting for apple|pre-?launch|will be (?:available|free|released)/i;
+  for (const { name, text } of all) assert.doesNotMatch(text, state, name);
+});

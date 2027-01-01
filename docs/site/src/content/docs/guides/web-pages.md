@@ -28,6 +28,4 @@ Select text with one or more links in any app. Then choose **Open Links with Via
 
 Viareto has an extension for Chrome, Edge, Brave, Vivaldi, Firefox, and Safari. It adds a button that sends the page, and a command that sends a link. For sites you name, it can also ask Viareto at each click.
 
-:::note
-The extensions for Chrome, Edge, and Firefox aren't in their stores yet. This page will say so when they are.
-:::
+The extension is part of the project on GitHub. [Its page there](https://github.com/stokaro/viareto/blob/main/docs/browser-extension.md#working-on-it) shows how to load it into each browser. Without it, the other ways on this page do the same for one link.

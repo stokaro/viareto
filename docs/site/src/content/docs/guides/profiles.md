@@ -51,4 +51,4 @@ The edition from the App Store can't do this. There, links open in Safari withou
 
 ## Firefox containers
 
-Viareto can open links in the containers of Firefox with the help of its browser extension. The extension is [not in the store for Firefox yet](/guides/web-pages/#the-browser-extension).
+Viareto can open links in the containers of Firefox with the help of its browser extension. [Send links from a web page](/guides/web-pages/#the-browser-extension) says where to get it.
