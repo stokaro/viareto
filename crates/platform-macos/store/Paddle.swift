@@ -11,22 +11,24 @@ struct License {
     func verified(_ supplied: String?) -> String? {
         guard let supplied, supplied.utf8.count <= 512 else { return nil }
         let text = supplied.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.utf8.allSatisfy({ $0 < 128 }) else { return nil }
         let fields = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard fields.count == 5,
-              fields[0] == "viareto", fields[1] == "v1", fields[2] == environment,
-              fields[3].hasPrefix("txn_"), fields[3].utf8.count == 30,
-              fields[3].dropFirst(4).utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }),
-              fields[4].utf8.count == 86
+        guard fields.count == 6,
+              fields[0] == "stokaro", fields[1] == "v2", fields[2] == "viareto",
+              (environment == "live" || environment == "sandbox"), fields[3] == environment,
+              fields[4].utf8.count == 32,
+              fields[4].utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              fields[5].utf8.count == 86
         else { return nil }
 
-        let encoded = fields[4].replacingOccurrences(of: "-", with: "+")
+        let encoded = fields[5].replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/") + "=="
-        guard !fields[4].contains("+"), !fields[4].contains("/"),
+        guard !fields[5].contains("+"), !fields[5].contains("/"),
               let signature = Data(base64Encoded: encoded),
               signature.count == 64, signature.base64EncodedString() == encoded,
               let key = try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
         else { return nil }
-        let payload = Data(fields.prefix(4).joined(separator: ".").utf8)
+        let payload = Data(fields.prefix(5).joined(separator: ".").utf8)
         return key.isValidSignature(signature, for: payload) ? text : nil
     }
 }

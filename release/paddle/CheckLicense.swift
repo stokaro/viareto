@@ -1,5 +1,5 @@
-// Built with the real Swift adapter, the packager's public configuration and
-// two keys produced by the service with one ephemeral test-only signing key.
+// Run the packaged verifier against fixed public test vectors. This test
+// needs neither a signing key nor a connection to a store.
 import Foundation
 
 @main
@@ -9,13 +9,26 @@ struct CheckLicense {
         for selector in ["initWithTell:", "askForPrice", "startTrial", "buy", "restore"] {
             precondition(bridge.instancesRespond(to: NSSelectorFromString(selector)))
         }
-        let good = CommandLine.arguments[1]
-        let otherEnvironment = CommandLine.arguments[2]
-        let checker = License(environment: "sandbox", publicKey: Data(Distribution.publicKey))
+        guard let fixtureKey = readLine(), let good = readLine(),
+              let otherEnvironment = readLine(), let otherApp = readLine(),
+              let otherIssuer = readLine(), readLine() == nil
+        else { fatalError("Expected five lines in fixtures.txt") }
+        precondition(Distribution.environment == "sandbox")
+        precondition(fixtureKey == Distribution.publicKey.map { String(format: "%02x", $0) }.joined())
+        let publicKey = Data(Distribution.publicKey)
+        let checker = License(environment: Distribution.environment, publicKey: publicKey)
         precondition(checker.verified("  \(good)\r\n") == good)
-        precondition(checker.verified(otherEnvironment) == nil)
-        precondition(checker.verified(good.replacingOccurrences(of: "txn_0", with: "txn_1")) == nil)
-        precondition(checker.verified(good.replacingOccurrences(of: "viareto", with: "another")) == nil)
+        // Keep the test key constant to exercise channel separation independently.
+        let live = License(environment: "live", publicKey: publicKey)
+        precondition(live.verified(otherEnvironment) == otherEnvironment)
+        precondition(live.verified(good) == nil)
+        for invalid in [otherEnvironment, otherApp, otherIssuer] {
+            precondition(checker.verified(invalid) == nil)
+        }
+        let id = String(good.split(separator: ".")[4])
+        let changed = (id.hasPrefix("0") ? "1" : "0") + String(id.dropFirst())
+        precondition(checker.verified(good.replacingOccurrences(of: id, with: changed)) == nil)
+        precondition(checker.verified(good.replacingOccurrences(of: id, with: "é" + String(id.dropFirst()))) == nil)
         precondition(checker.verified(good + "=") == nil)
         precondition(checker.verified(String(good.dropLast())) == nil)
         precondition(checker.verified(nil) == nil)
@@ -32,7 +45,7 @@ struct CheckLicense {
         }
         let adapter = PaddleStore(defaults: defaults, paste: {
             reads += 1
-            return reads == 1 ? otherEnvironment : good
+            return reads == 1 ? otherIssuer : good
         }, tell: tell)
         precondition(events == [0] && reads == 0)
         adapter.restore()
@@ -45,9 +58,11 @@ struct CheckLicense {
         paid.startTrial()
         precondition(events.suffix(2) == [1, 4])
         precondition(defaults.object(forKey: Distribution.preference + ".trial") == nil)
-        defaults.set("damaged", forKey: Distribution.preference)
-        _ = PaddleStore(defaults: defaults, paste: noPaste, tell: tell)
-        precondition(events.last == 0)
+        for rejected in [otherIssuer, "damaged"] {
+            defaults.set(rejected, forKey: Distribution.preference)
+            _ = PaddleStore(defaults: defaults, paste: noPaste, tell: tell)
+            precondition(events.last == 0)
+        }
         checkTrial(good)
         print("Offline trial, activation, restart, bad input and channel isolation passed.")
     }

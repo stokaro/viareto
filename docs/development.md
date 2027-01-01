@@ -334,7 +334,7 @@ iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 
 ## Direct download with Paddle
 
-The [release guide](../release/paddle/README.md) covers the offline trial, test key, checkout page, email delivery, sandbox purchases and live Developer ID image. Run `node --test release/paddle/service/service.test.mjs` on any host with Node.js 24.2 or newer. On macOS, `bash release/paddle/check-macos.sh` also builds both slices, checks the saved trial date across restarts and offline activation with a temporary key, and signs an update feed for the image.
+The [release guide](../release/paddle/README.md) covers the offline trial, test codes, sandbox purchases and live Developer ID image. On macOS, `bash release/paddle/check-macos.sh` builds both slices and checks the trial across restarts, offline activation, and rejection of keys from a different issuer, app or environment. It uses public test vectors. It also signs an update feed for the image with a temporary key. Keep license issuance, private signing keys and delivery infrastructure outside the app repository.
 
 On a disposable GitHub-hosted Mac the same command runs the [update test](../release/paddle/check-updates.sh). It installs an older build, makes it the default browser and lets it find this one on a local server. A feed with another signature, a changed feed and a damaged image must leave the old version working. The new one may take its place only after the picker is closed. Then the default browser, the settings and links have to work as before. The server notes every request with its headers.
 

@@ -195,15 +195,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 24
-          package-manager-cache: false
       - name: Install Rosetta 2 to start the part for Intel
         run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-apple-darwin
-      - name: Check both slices and a service-issued key without a seller account
+      - name: Check both slices and offline activation with public test vectors
         run: bash release/paddle/check-macos.sh
       - name: Keep the pictures of the update
         if: always()
