@@ -298,9 +298,11 @@ A setting that [an organization](managed-settings.md) has locked is off, with a 
 
 ### Free mode
 
-The [edition for the Mac App Store](development.md#package-for-the-mac-app-store) has a free mode, a trial and a purchase. The [direct Mac download](../release/paddle/README.md) has the same free mode and its own purchase. Development builds are unrestricted. The [tests](development.md#trying-free-mode-in-tests) exercise the Mac and Windows settings, menu and picker without a store account.
+The [Mac App Store edition](development.md#package-for-the-mac-app-store) and the [direct Mac download](../release/paddle/README.md) have the same free mode and separate trials and purchases. Development builds are unrestricted. The [tests](development.md#trying-free-mode-in-tests) exercise the Mac and Windows settings, menu and picker without a store account.
 
-In the direct download, General offers "Buy Online…" and "Paste License Key". The first opens the checkout page in a browser. The second reads the clipboard once and verifies the key on this Mac. A failed activation leaves free mode intact. A successful one enables all choices and custom rules, including after an offline restart. There is no trial in this edition.
+In the direct download, the trial begins only when the user presses "Start 14-Day Free Trial" in General. The app enables all features offline and shows the local end date and time. When the trial ends without a license, the two-choice limit returns. Custom rules stay saved and stop running.
+
+"Buy Online…" opens the website, where the user sees the current price. "Paste License Key" reads the clipboard once and verifies the key on this Mac. Both buttons work before, during and after the trial. A failed activation leaves access unchanged. A valid key keeps all choices and custom rules available after the trial ends and across offline restarts.
 
 In the Mac App Store edition the offer is at the top of General. The first row is the trial. It appears when the store has given the price, because the terms name it: the 14 days, the features that will pause and what everything costs afterward. The second row is the full version with "Buy for …" and "Restore Purchase". While the store has not answered a request no button can be pressed. A canceled request returns to the offer. The row says what went wrong, that somebody has to approve the purchase first, or that the account has none to restore. Without a price it says why, and "Try Again" asks once more. After confirmation the row of the trial shows the local end date and time, and later which features are still available. A purchase hides the trial, and one line of thanks at the end of the page remains. There is no reminder during a click.
 

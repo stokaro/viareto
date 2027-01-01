@@ -1,7 +1,7 @@
 //! The bridge to the Swift adapter selected by the packager.
 //!
-//! The App Store uses StoreKit. Direct downloads use only the initial access
-//! report and Restore, which verifies a key on the user's explicit request.
+//! The App Store uses StoreKit. Direct downloads report local access at launch,
+//! start a trial on request and verify a pasted key through Restore.
 //! Without an adapter the application stays in free mode.
 
 use std::time::SystemTime;
