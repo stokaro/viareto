@@ -30,4 +30,4 @@ Viareto sends a link through your system, as another app does. The link comes ba
 
 Another browser can become the default one, for example after its update or after you answered its question. Viareto then shows one notice and puts a dot on its icon. Press **Make Default…** to change it back. Viareto never changes the default browser without you.
 
-If you do not want this warning, turn off **Warn when another app becomes the default browser** on the page General.
+If you don't want this warning, turn off **Warn when another app becomes the default browser** on the page General.

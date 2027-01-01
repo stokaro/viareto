@@ -16,9 +16,9 @@ Viareto no longer starts at login after step 2.
 
 ## Remove the settings too
 
-Your rules and settings stay on the computer, so that they are there if you come back. To delete them, press **Delete Everything…** on the page Advanced before step 3. This cannot be undone. To keep a copy, [put them into a folder](/guides/several-computers/#move-the-settings-once) first.
+Your rules and settings stay on the computer, so that they are there if you come back. To delete them, press **Delete Everything…** on the page Advanced before step 3. This can't be undone. To keep a copy, [put them into a folder](/guides/several-computers/#move-the-settings-once) first.
 
-**Delete Everything** does not delete:
+**Delete Everything** doesn't delete:
 
 - the settings in a [folder for several computers](/guides/several-computers/),
 - a [purchase](/editions/free-mode/),

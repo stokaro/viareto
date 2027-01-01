@@ -45,6 +45,6 @@ The page Picker of the settings has the layout (**Icons in a row** or **List of 
 
 ## When you did not click
 
-A script or an app in the background can open a link while you type. The picker then appears but leaves the keyboard alone, and says **Click here to use the keys**. So a digit you type in your text does not choose a browser.
+A script or an app in the background can open a link while you type. The picker then appears but leaves the keyboard alone, and says **Click here to use the keys**. So a digit you type in your text doesn't choose a browser.
 
 If you close the picker while several links wait, they stay in the menu. See [Open waiting links](/guides/waiting-links/).

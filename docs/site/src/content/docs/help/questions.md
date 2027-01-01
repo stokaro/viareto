@@ -19,7 +19,7 @@ The link still opens, in your primary browser. A message says what went wrong.
 
 ### Does it make links slower?
 
-You will hardly notice it while Viareto runs. Turn on the start at login, so that the first link does not have to wait for Viareto to start. Only a shortened link needs the network first, and Viareto gives the service two seconds to answer.
+You'll hardly notice it while Viareto runs. Turn on the start at login, so that the first link doesn't have to wait for Viareto to start. Only a shortened link needs the network first, and Viareto gives the service two seconds to answer.
 
 ### Which languages does it have?
 
@@ -61,7 +61,7 @@ No. A purchase in the App Store unlocks the edition from the App Store, and a li
 
 ### Can Viareto see what I do on the web?
 
-No. It gets the links that other apps open. It does not see the pages you visit, and it does not see clicks inside a browser.
+No. It gets the links that other apps open. It doesn't see the pages you visit, and it doesn't see clicks inside a browser.
 
 ### Does it send my links anywhere?
 

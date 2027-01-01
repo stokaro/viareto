@@ -4,7 +4,7 @@ description: Where to get Viareto for the Mac, Windows, and Linux, and what it n
 ---
 
 :::note[Not released yet]
-Apple is reviewing the edition for the Mac App Store. The download for the Mac is not on sale yet. The versions for Windows and Linux are in development. [GitHub](https://github.com/stokaro/viareto) has the news about releases.
+Apple is reviewing the edition for the Mac App Store. The download for the Mac isn't on sale yet. The versions for Windows and Linux are in development. [GitHub](https://github.com/stokaro/viareto) has the news about releases.
 :::
 
 ## Mac

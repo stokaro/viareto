@@ -25,7 +25,7 @@ On a Mac, the profiles may be missing at first, because macOS protects the folde
 
 ## Send the links of an app to a profile
 
-Often it is not the site that matters, but where you clicked. In the same editor, press **Add App…** under **Clicked In** and choose the app, such as your work chat. Every link you click there then opens in the profile, whatever site it leads to. [Slack](/guides/slack-links-in-another-browser/) and [Outlook and Teams](/guides/outlook-and-teams-links/) have guides of their own.
+Often it isn't the site that matters, but where you clicked. In the same editor, press **Add App…** under **Clicked In** and choose the app, such as your work chat. Every link you click there then opens in the profile, whatever site it leads to. [Slack](/guides/slack-links-in-another-browser/) and [Outlook and Teams](/guides/outlook-and-teams-links/) have guides of their own.
 
 ## Use one profile for everything else
 

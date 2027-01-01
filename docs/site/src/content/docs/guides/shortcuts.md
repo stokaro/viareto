@@ -21,7 +21,7 @@ Search for "Viareto" in the list of actions in the Shortcuts app.
 
 macOS asks at the first run whether the shortcut may use Viareto.
 
-In the edition from the App Store, these actions offer browsers without profiles and private windows. In [free mode](/editions/free-mode/), a link for a browser that is not one of your two goes to the picker.
+In the edition from the App Store, these actions offer browsers without profiles and private windows. In [free mode](/editions/free-mode/), a link for a browser that isn't one of your two goes to the picker.
 
 ## A Focus with its own browser
 

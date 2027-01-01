@@ -16,7 +16,7 @@ On the Mac, Viareto is free with two browsers or profiles. There is no time limi
 
 The page Browsers lists everything you have. The first two checked entries are active. Move an entry up to use it. Two profiles of the same browser count as two.
 
-If a link belongs to a browser that is not one of the two, the picker asks.
+If a link belongs to a browser that isn't one of the two, the picker asks.
 
 ## The trial in the App Store edition
 
@@ -40,7 +40,7 @@ Your rules and your list of browsers stay saved and work again with the full ver
 - **App Store edition:** sign in to the App Store with the same Apple Account and press **Restore Purchase** on the page General.
 - **Download:** copy the key from your email again and press **Paste License Key**.
 
-If the key does not work or the email is missing, see [Get help](/support/#the-license-key).
+If the key doesn't work or the email is missing, see [Get help](/support/#the-license-key).
 
 ## Refunds
 

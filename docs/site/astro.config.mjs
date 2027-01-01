@@ -64,7 +64,7 @@ export default defineConfig({
           label: 'Questions and problems',
           items: [
             { label: 'Questions and answers', slug: 'help/questions' },
-            { label: 'Links do not arrive', slug: 'help/no-links' },
+            { label: "Links don't arrive", slug: 'help/no-links' },
             { label: 'A link opens in the wrong place', slug: 'help/wrong-place' },
             { label: 'A profile is missing', slug: 'help/missing-profile' },
           ],

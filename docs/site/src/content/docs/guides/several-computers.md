@@ -11,7 +11,7 @@ Viareto has no account and no server. Instead it can keep your settings in a fol
 2. Under **Settings for several computers**, choose a folder that your tool syncs.
 3. Do the same on the other computer. Viareto finds the settings in the folder. Press **Use Them**, or **Use Them and Add My Rules** to put your rules from this computer behind them.
 
-Changes arrive within about 15 seconds after your tool has synced the file. While the folder cannot be reached, links open by the last known settings.
+Changes arrive within about 15 seconds after your tool has synced the file. While the folder can't be reached, links open by the last known settings.
 
 ## What is shared
 
@@ -24,7 +24,7 @@ So one rule can open Safari on your Mac and Edge on your Windows computer. A rul
 If you change the same rule on two computers at the same time, the later change counts. The other one stays below it as a separate rule, switched off, and Viareto tells you.
 
 :::caution
-Whoever can read the folder can read your rules. Whoever can write to it can change them. A rule from the folder cannot start a program before you have allowed it on this computer.
+Whoever can read the folder can read your rules. Whoever can write to it can change them. A rule from the folder can't start a program before you have allowed it on this computer.
 :::
 
 To end it, press **Stop Using the Folder**. The settings stay on this computer and in the folder.
@@ -38,8 +38,8 @@ The folder also helps when you get a new computer, or when you change between th
 3. In the new Viareto, choose the same folder and press **Use Them**.
 4. Press **Stop Using the Folder** in both. Each keeps its settings.
 
-The history and the language do not move. On another system the browsers have other names, so choose the destination of each rule there once.
+The history and the language don't move. On another system the browsers have other names, so choose the destination of each rule there once.
 
 With [`viareto-cli`](/reference/command-line/) you can also write everything into one file with `settings export` and read it with `settings import`. To take only the rules with you, use **Export…** on the page Rules.
 
-A purchase is not part of these files. See [Free mode and the full version](/editions/free-mode/).
+A purchase isn't part of these files. See [Free mode and the full version](/editions/free-mode/).

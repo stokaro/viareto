@@ -24,7 +24,7 @@ Start-Process 'viareto:open?url=https%3A%2F%2Fexample.com%2F'   # PowerShell
 | `app` | The browser or app, by its name or identity. Your rules are then not asked |
 | `profile` | A profile of that browser, by its name or identity |
 | `private` | Opens a private window of that browser |
-| `prompt` | Shows the picker. It cannot stand beside `app` |
+| `prompt` | Shows the picker. It can't stand beside `app` |
 | `background` | Leaves the browser behind the current window, where that is possible |
 
 ```text
@@ -41,4 +41,4 @@ Without `app` and `prompt` the link goes the usual way, with your rules.
 
 Any web page can contain such a link, and browsers usually ask before they open it. So these links can open other links and nothing else. They change no setting, switch no mode, and start no program. `app` works only for installed browsers, for the apps of known services, and for apps that you have chosen in a rule or in the settings.
 
-A link that is not clear opens nothing. A message in the menu says what is wrong with it.
+A link that isn't clear opens nothing. A message in the menu says what is wrong with it.

@@ -49,8 +49,8 @@ A link is text from somebody else. Put it in quotes in a script, and never build
 
 ## If it fails
 
-The link opens in your primary browser, and a message names the reason. That happens when the program does not start, ends with an error, or runs longer than 60 seconds.
+The link opens in your primary browser, and a message names the reason. That happens when the program doesn't start, ends with an error, or runs longer than 60 seconds.
 
 Run a new shortcut once in the Shortcuts app before you use it in a rule. macOS may ask for a permission the first time, and the 60 seconds go on while it asks.
 
-A rule that arrives from a file or another computer does not start anything until you open it and turn on **Allow this rule to run it**.
+A rule that arrives from a file or another computer doesn't start anything until you open it and turn on **Allow this rule to run it**.

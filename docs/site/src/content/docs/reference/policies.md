@@ -13,7 +13,7 @@ Viareto asks no server for policies. It reads them from the place that the syste
 | --- | --- | --- |
 | `Organization` | Text | The name that Viareto shows beside everything you have set |
 | `Rules` | List | Rules that come before those of the user |
-| `Settings` | Object | Options that the user cannot change |
+| `Settings` | Object | Options that the user can't change |
 | `Recommended` | Object | Options that count until the user changes them |
 | `AllowScripts` | Yes or no | Whether scripts of the user run |
 | `AllowAutomations` | Yes or no | Whether a rule of the user can start a program or a shortcut |
@@ -22,7 +22,7 @@ Viareto asks no server for policies. It reads them from the place that the syste
 | `AllowHistory` | Yes or no | Whether there is a history |
 | `AllowSettingsFolder` | Yes or no | Whether the user can share settings through a folder |
 
-Each "Allow" policy is yes when it is not set. Rules and settings have the format of the [settings file](https://github.com/stokaro/viareto/blob/main/docs/settings.md#format). Make a rule in the editor and print it with `viareto-cli rules export`.
+Each "Allow" policy is yes when it isn't set. Rules and settings have the format of the [settings file](https://github.com/stokaro/viareto/blob/main/docs/settings.md#format). Make a rule in the editor and print it with `viareto-cli rules export`.
 
 ```json
 {
@@ -54,7 +54,7 @@ Viareto reads the policies at its start, with each link, and when one of its win
 
 ## Check them
 
-`viareto-cli policies` prints what counts on a computer. If a part has a mistake, such as JSON that cannot be read or a rule that can never match, that whole part does not count. The page Diagnostics and `viareto-cli doctor` say what is wrong.
+`viareto-cli policies` prints what counts on a computer. If a part has a mistake, such as JSON that can't be read or a rule that can never match, that whole part doesn't count. The page Diagnostics and `viareto-cli doctor` say what is wrong.
 
 ## The default browser
 

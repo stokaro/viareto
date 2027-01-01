@@ -27,4 +27,4 @@ Both editions count as the same app for macOS. Install only one. To change, quit
 
 The editions keep their settings in different places. To take them with you, [put them into a folder](/guides/several-computers/#move-the-settings-once) before you delete the old copy, and choose this folder in the new one. Give permissions again, such as the access to browser profiles.
 
-A purchase does not move from one edition to the other.
+A purchase doesn't move from one edition to the other.

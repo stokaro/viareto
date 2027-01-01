@@ -3,7 +3,7 @@ title: Settings file
 description: Where Viareto keeps its settings, rules, and history, and how to add a browser of your own.
 ---
 
-You do not need these files for everyday use. They help with a backup, with a script, and with a browser that Viareto does not know.
+You don't need these files for everyday use. They help with a backup, with a script, and with a browser that Viareto doesn't know.
 
 ## Where the files are
 
@@ -26,7 +26,7 @@ On Linux, `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` change these places.
 
 ## Change the settings file
 
-The running app reads the file again when it changes. It writes the file in one step, so a crash leaves the old or the new one. Fields it does not know stay in the file. If a part cannot be read, Viareto uses the defaults for that part, keeps the original as `settings.json.damaged-…`, and tells you.
+The running app reads the file again when it changes. It writes the file in one step, so a crash leaves the old or the new one. Fields it doesn't know stay in the file. If a part can't be read, Viareto uses the defaults for that part, keeps the original as `settings.json.damaged-…`, and tells you.
 
 To move settings, use [a folder or an export](/guides/several-computers/#move-the-settings-once) and not the file itself. The [format of every field](https://github.com/stokaro/viareto/blob/main/docs/settings.md#format) is described on GitHub.
 
@@ -60,7 +60,7 @@ Every browser opens links. For profiles and private windows, Viareto has to know
 | `family` | `chromium` or `firefox`. `other` has no profiles and no private window |
 | `macos`, `windows`, `linux` | The identity of the browser on each system, as `viareto-cli browsers` prints it |
 | `data` | The folder with the file `Local State` (Chromium) or `profiles.ini` (Firefox). On a Mac it is relative to `~/Library/Application Support`, on Linux to `~/.config`, and on Windows to `%LOCALAPPDATA%` for Chromium and `%APPDATA%` for Firefox |
-| `profiles`, `private-window` | `false` if the browser does not have them |
+| `profiles`, `private-window` | `false` if the browser doesn't have them |
 | `private` | The option for a private window, if the browser has its own, such as `--inprivate` |
 
 Start Viareto again after a change. The page Diagnostics says which entries it has read, or what is wrong. A mistake in the file switches off the whole file.

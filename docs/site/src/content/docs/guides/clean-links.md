@@ -18,7 +18,7 @@ Viareto can tidy a link before it opens. Your rules then see the clean link. The
 Following shortened links is the only time Viareto itself uses the network to open a link. The service sees the short link and your IP address, as it would from a browser. Your company may have a shortening service of its own. Add it under **More shortening services**.
 
 :::tip
-Some mail protection services check a link when their redirect page opens. If Viareto takes the link out of the page, this check does not happen. If your organization needs it, turn on **Use the destination for the rules only**.
+Some mail protection services check a link when their redirect page opens. If Viareto takes the link out of the page, this check doesn't happen. If your organization needs it, turn on **Use the destination for the rules only**.
 :::
 
 ## Links that you copy
@@ -29,7 +29,7 @@ Three more options change a link when you copy it. They are off at first, and Vi
 - **Copy mail addresses without “mailto:”**
 - **Make copied music links work in every service** turns a link to a song or an album into a link to song.link, a site of another company. Viareto sends nothing there itself.
 
-Viareto does not touch what a password manager marks as secret.
+Viareto doesn't touch what a password manager marks as secret.
 
 ## Clean a link yourself
 

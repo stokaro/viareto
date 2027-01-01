@@ -31,12 +31,12 @@ On a Mac and on Linux only your account can read these files. The log shows link
 
 ## What Viareto does not see
 
-It does not see the pages you visit, and it does not see links you click inside a browser.
+It doesn't see the pages you visit, and it doesn't see links you click inside a browser.
 
 ## Permissions on a Mac
 
 Viareto asks for a permission only when you use the feature that needs it:
 
 - **The folder of a browser,** to read the names and pictures of its profiles. It writes nothing there.
-- **Access to other apps,** only in the edition from viareto.com: for the profiles of Safari, which are in its menu, and for rules that look at the title of a window. Viareto reads the title when a link comes and does not store it.
+- **Access to other apps,** only in the edition from viareto.com: for the profiles of Safari, which are in its menu, and for rules that look at the title of a window. Viareto reads the title when a link comes and doesn't store it.
 - **Notices,** to tell you when a link could not open where it should.

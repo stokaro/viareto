@@ -13,7 +13,7 @@ The Slack app hands web links to your default browser. If that is your private b
 
 Click a link in Slack. It opens in the browser of the rule. Links in other apps open as before.
 
-On a Mac and on Windows, your system tells Viareto that the click was in Slack. On Linux it often does not. Turn on **Also when Viareto only guesses the app** if the editor offers it.
+On a Mac and on Windows, your system tells Viareto that the click was in Slack. On Linux it often doesn't. Turn on **Also when Viareto only guesses the app** if the editor offers it.
 
 ## Only some links from Slack
 

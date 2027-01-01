@@ -3,7 +3,7 @@ title: Change links with a script
 description: Rewrite a link with a few lines of JavaScript, for every link or for one rule.
 ---
 
-A script changes a link before it opens. It is a few lines of JavaScript. You need one only for changes that the [options for clean links](/guides/clean-links/) do not cover.
+A script changes a link before it opens. It is a few lines of JavaScript. You need one only for changes that the [options for clean links](/guides/clean-links/) don't cover.
 
 There are two places for a script:
 
@@ -45,4 +45,4 @@ Type an address under **Test link** and press **Run**. You see the changed addre
 
 ## If a script fails
 
-The link opens as it was before the script, and a message says why. A script has half a second. It cannot read files, use the network, or start programs.
+The link opens as it was before the script, and a message says why. A script has half a second. It can't read files, use the network, or start programs.

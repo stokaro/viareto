@@ -22,4 +22,4 @@ Press **Choose for Each…** when the links belong in different places. A larger
 
 ## Not while the screen is locked
 
-With **Do not ask while the screen is locked** on the page Picker, links that arrive then open in your primary browser and do not wait.
+With **Do not ask while the screen is locked** on the page Picker, links that arrive then open in your primary browser and don't wait.

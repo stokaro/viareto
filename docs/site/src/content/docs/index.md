@@ -7,7 +7,7 @@ Viareto is a browser picker: it opens each link you click in the browser, browse
 
 You make Viareto the default browser. When you then click a link in a mail, a chat, or a document, your computer hands the link to Viareto, and Viareto passes it on.
 
-Viareto does not show web pages and does not replace your browsers.
+Viareto doesn't show web pages and doesn't replace your browsers.
 
 | You click | For example, it opens in |
 | --- | --- |
@@ -24,7 +24,7 @@ Viareto does not show web pages and does not replace your browsers.
 3. If no rule matches and the link belongs to a service such as Zoom or Slack, it opens in [the app of that service](/guides/apps/), when the app is installed.
 4. Every other link opens in your primary browser. The primary browser can also be [the picker](/guides/choose-a-browser-for-each-link/), which asks you each time.
 
-If a browser or an app cannot be used, the link still opens in the primary browser, and a message says why.
+If a browser or an app can't be used, the link still opens in the primary browser, and a message says why.
 
 ## Links on a web page
 

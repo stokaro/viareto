@@ -18,7 +18,7 @@ Viareto for Windows and for Linux is in development. There is no release yet. [G
 - Packages for Debian 13, Ubuntu 24.04 and 26.04, Fedora 45, and openSUSE Tumbleweed, and an archive for other systems.
 - Two versions of the windows: one for GNOME and other desktops, and one for KDE Plasma 6. You can install both. Viareto then takes the right one. Ubuntu 24.04 has only the one for GNOME.
 
-There is no Flatpak and no AppImage. A link router has to start the browsers of your system, which these formats do not allow without wide permissions.
+There is no Flatpak and no AppImage. A link router has to start the browsers of your system, which these formats don't allow without wide permissions.
 
 ## What the systems cannot do
 

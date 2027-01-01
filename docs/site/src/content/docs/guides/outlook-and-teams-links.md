@@ -3,7 +3,7 @@ title: Open Outlook and Teams links in another browser
 description: Stop Outlook and Teams from opening links in Edge, and send their links to the browser or profile you choose.
 ---
 
-On Windows, Outlook and Teams open web links in Microsoft Edge, whatever your default browser is. Microsoft [describes this and the setting for it](https://learn.microsoft.com/en-us/microsoft-365-apps/outlook/message-body/view-emails-and-web-links-in-browser). Change that setting first. Until then no other app gets these links, and Viareto cannot help.
+On Windows, Outlook and Teams open web links in Microsoft Edge, whatever your default browser is. Microsoft [describes this and the setting for it](https://learn.microsoft.com/en-us/microsoft-365-apps/outlook/message-body/view-emails-and-web-links-in-browser). Change that setting first. Until then no other app gets these links, and Viareto can't help.
 
 On a Mac, both apps use the default browser. Go straight to [the rule](#choose-a-browser-for-these-links).
 
@@ -19,7 +19,7 @@ Change the setting in one of the two apps. Microsoft says that the choice counts
 
 Choose the default browser there.
 
-If you cannot change it, your organization has set a policy. It is called "Choose Which Browser Opens Web Links". Ask your administrator for the value "System default browser".
+If you can't change it, your organization has set a policy. It is called "Choose Which Browser Opens Web Links". Ask your administrator for the value "System default browser".
 
 With that, all links from Outlook and Teams open in your default browser. If this is all you want, you need nothing else.
 

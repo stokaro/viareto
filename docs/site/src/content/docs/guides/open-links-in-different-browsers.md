@@ -16,7 +16,7 @@ A computer has one default browser, and every link you click in a mail or a chat
 
 Click a link to the site in another app. It opens in the browser of the rule.
 
-If you would rather decide at each click, [choose a browser for each link](/guides/choose-a-browser-for-each-link/). That also works in [free mode](/editions/free-mode/), which has no rules of your own.
+If you'd rather decide at each click, [choose a browser for each link](/guides/choose-a-browser-for-each-link/). That also works in [free mode](/editions/free-mode/), which has no rules of your own.
 
 ## On a Mac
 

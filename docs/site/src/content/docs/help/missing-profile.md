@@ -19,7 +19,7 @@ Viareto reads the profiles without a permission. If one is missing, start the br
 
 ## The profile is there but hidden
 
-Look at the page Browsers. A profile without a check mark is not in the picker and not in the menu.
+Look at the page Browsers. A profile without a check mark isn't in the picker or the menu.
 
 In [free mode](/editions/free-mode/) only the first two checked browsers or profiles are active.
 

@@ -5,7 +5,7 @@ description: Where to ask, what to send, and help with the purchase.
 
 ## First steps
 
-- [Links do not arrive](/help/no-links/)
+- [Links don't arrive](/help/no-links/)
 - [A link opens in the wrong place](/help/wrong-place/)
 - [A profile is missing](/help/missing-profile/)
 - [Questions and answers](/help/questions/)
@@ -29,7 +29,7 @@ Say what you clicked, where you clicked it, and where the link opened.
 
 ## The license key
 
-- **The email is missing.** Look into the folder for junk mail. If it is not there, write to [ask@stokaro.com](mailto:ask@stokaro.com) with the number of your Paddle transaction.
+- **The email is missing.** Look into the folder for junk mail. If it isn't there, write to [ask@stokaro.com](mailto:ask@stokaro.com) with the number of your Paddle transaction.
 - **The key does not work.** Copy the whole key and press **Paste License Key** again. A key works only in the download from viareto.com.
 
 Do not put your key or your receipt into a public issue.

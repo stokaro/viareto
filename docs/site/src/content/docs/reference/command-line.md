@@ -57,7 +57,7 @@ viareto-cli open --app firefox --private https://example.com/
 | Command | What it does |
 | --- | --- |
 | `viareto-cli rules list` | Lists the rules in their order |
-| `viareto-cli rules test LINK` | Shows which rule matches a link, and why the ones before it do not |
+| `viareto-cli rules test LINK` | Shows which rule matches a link, and why the ones before it don't |
 | `viareto-cli rules check` | Finds rules that never match or that another rule hides |
 | `viareto-cli rules export` | Prints the rules. `--to FILE` writes them to a file |
 | `viareto-cli rules import FILE` | Adds the rules of a file at the end |
@@ -85,5 +85,5 @@ viareto-cli open --app firefox --private https://example.com/
 | --- | --- |
 | 0 | Done |
 | 1 | Not done, or only in part. For `doctor` and `rules check`: something is wrong |
-| 2 | A browser, profile, or app that you named is not there. Nothing was opened or changed |
-| 64 | The command line was not understood |
+| 2 | A browser, profile, or app that you named isn't there. Nothing was opened or changed |
+| 64 | The command line wasn't understood |

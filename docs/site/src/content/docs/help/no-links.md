@@ -1,5 +1,5 @@
 ---
-title: Links do not arrive
+title: Links don't arrive
 description: What to check when a click does not reach Viareto.
 ---
 
@@ -23,7 +23,7 @@ If it happens again and again, a browser may take the place at its start. Look i
 
 - Look at the menu of Viareto. A link may be waiting there as **Show 1 Waiting Link…**.
 - A rule may have the destination **Do not open** or **Copy the link**. The menu shows such a link under **Recent Links**, with the rule.
-- Press **Send Test Link** on the page Diagnostics. If the test link arrives, the app you clicked in did not send its link.
+- Press **Send Test Link** on the page Diagnostics. If the test link arrives, the app you clicked in didn't send its link.
 
 ## The icon is not there
 

@@ -18,7 +18,7 @@ This is the fastest way.
 3. Turn on **Always use my choice for example.com**.
 4. Choose the browser.
 
-From now on links to this site open in that browser without a question. Choose your usual browser in the menu again if you do not want the picker for other links.
+From now on links to this site open in that browser without a question. Choose your usual browser in the menu again if you don't want the picker for other links.
 
 ## In the settings
 

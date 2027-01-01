@@ -19,7 +19,7 @@ Open Settings and go to the page Browsers. Turn on the profiles and private wind
 | Safari | On a Mac, only in the edition from viareto.com | The same |
 | Opera | No. Links open in Opera without a profile | Yes |
 
-Viareto knows more browsers that are made from Chromium or Firefox. Any other browser opens links without profiles. You can [teach Viareto a browser](/reference/settings-file/#browsers-of-your-own) it does not know.
+Viareto knows more browsers that are made from Chromium or Firefox. Any other browser opens links without profiles. You can [teach Viareto a browser](/reference/settings-file/#browsers-of-your-own) it doesn't know.
 
 If a profile is deleted, its links open in the browser without a profile, and a message says so.
 
@@ -47,7 +47,7 @@ Press **Add Script…** on the page Browsers and confirm the folder. The script 
 
 Safari offers its profiles only in its menu. In the edition from viareto.com, press **Use Safari Menu…** on the page Browsers. macOS then asks you to allow Viareto to use that menu. Start Safari once so that Viareto can read the names.
 
-The edition from the App Store cannot do this. There, links open in Safari without a profile.
+The edition from the App Store can't do this. There, links open in Safari without a profile.
 
 ## Firefox containers
 

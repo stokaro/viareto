@@ -17,13 +17,13 @@ Google Meet has no app, for example. You can still send its links to Chrome here
 
 ## Your rules come first
 
-A rule decides before the apps do. So a rule for `zoom.us` that opens a browser wins over the Zoom app. If a rule should count only when the app does not take the link, choose **After the desktop apps** under **Order** in the editor of the rule.
+A rule decides before the apps do. So a rule for `zoom.us` that opens a browser wins over the Zoom app. If a rule should count only when the app doesn't take the link, choose **After the desktop apps** under **Order** in the editor of the rule.
 
 ## Slack with several workspaces
 
 Viareto reads from the Slack app which workspaces you are signed in to. Links to these workspaces open in the app. Links to other workspaces open in your browser. A rule or the page Apps can also name one workspace.
 
-On a Mac this works in the edition from viareto.com. The edition from the App Store does not read the files of Slack. There, a link opens in the app only when its address names the workspace by its identifier.
+On a Mac this works in the edition from viareto.com. The edition from the App Store doesn't read the files of Slack. There, a link opens in the app only when its address names the workspace by its identifier.
 
 ## If the app does not start
 
