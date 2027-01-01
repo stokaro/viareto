@@ -18,7 +18,7 @@ The pictures show the windows that the application draws, with made-up sites, ru
 | --- | --- | --- |
 | Category | Utilities | `LSApplicationCategoryType` says the same |
 | Privacy policy | `https://github.com/stokaro/viareto/blob/main/docs/privacy.md` | The application has a button for the same page |
-| Support URL | `https://github.com/stokaro/viareto/blob/main/docs/support.md` | [Apple wants a contact on it](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/), such as an email address. **The owner has to add one** |
+| Support URL | `https://github.com/stokaro/viareto/blob/main/docs/support.md` | [Apple wants a contact on it](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/), such as an email address. The page has one |
 | Marketing URL | `https://github.com/stokaro/viareto` | Optional |
 | App privacy | Data Not Collected | [Collecting means](https://developer.apple.com/app-store/app-privacy-details/) that data leaves the computer in a way that the seller or a partner can read later. Viareto has no server. A link shortener sees its own short link and answers at once |
 | Age rating | None of the listed content, no unrestricted web access | Viareto shows no web pages. The browser of the user does |
@@ -32,4 +32,4 @@ The pictures show the windows that the application draws, with made-up sites, ru
 
 ## What the owner decides
 
-The price of `com.stokaro.viareto.full`, the contact, the seller, the terms and the day. None of them belongs into the repository before that.
+The price of `com.stokaro.viareto.full`, the seller, the terms and the day. None of them belongs into the repository before that.
