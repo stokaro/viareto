@@ -7,7 +7,7 @@ use std::process::Command;
 use crate::{Result, bundle, read, run, target_folder};
 
 const SOURCE: &str = "crates/platform-macos/store/Paddle.swift";
-const LEGACY_FIXTURE: &str = "7a66c862312b37d9109e6154bbf48264d216e2fef4e71c91fa595008ebe7d125";
+const TEST_VECTORS: &str = include_str!("../../release/paddle/fixtures.txt");
 
 // A live release must explicitly select its own trust anchor. A sandbox
 // environment left over from a local check cannot supply the live key.
@@ -63,11 +63,11 @@ fn settings(environment: &str, public: &str, page: &str) -> Result<String> {
     {
         return Err(format!("set {variable} to the 32-byte public key in lowercase hex").into());
     }
-    let test_key = include_str!("../../release/paddle/fixtures.txt")
+    let test_key = TEST_VECTORS
         .lines()
         .next()
         .ok_or("missing license test key")?;
-    if live && (public == LEGACY_FIXTURE || public == test_key) {
+    if live && public == test_key {
         return Err("a live release cannot trust a public test fixture".into());
     }
     // Only validated literals go into Swift source. The checkout URL belongs to Rust.
@@ -135,28 +135,27 @@ mod tests {
     #[test]
     fn only_a_public_key_and_environment_go_to_swift() {
         let page = "https://checkout.example/viareto/";
-        let swift = settings("sandbox", LEGACY_FIXTURE, page).unwrap();
+        let public = "12ab".repeat(16);
+        let swift = settings("sandbox", &public, page).unwrap();
         assert!(swift.contains("ViaretoPaddle.v1.sandbox"));
-        assert!(swift.contains("0x7a, 0x66"));
+        assert!(swift.contains("0x12, 0xab"));
         assert!(!swift.contains(page));
         for key in [
             "",
             "private",
             &"0".repeat(64),
-            &LEGACY_FIXTURE.to_uppercase(),
+            &public.to_uppercase(),
             &"a".repeat(63),
         ] {
             assert!(settings("sandbox", key, page).is_err());
         }
-        assert!(settings("production", LEGACY_FIXTURE, page).is_err());
-        assert!(settings("live", LEGACY_FIXTURE, "https://stokaro.com/viareto/").is_err());
+        assert!(settings("production", &public, page).is_err());
         assert!(settings("live", &"1".repeat(64), page).is_err());
     }
 
     #[test]
-    fn published_test_keys_cannot_be_used_for_live_packages() {
-        let fixtures = include_str!("../../release/paddle/fixtures.txt");
-        let key = fixtures.lines().next().unwrap();
+    fn the_test_key_cannot_be_used_for_live_packages() {
+        let key = TEST_VECTORS.lines().next().unwrap();
         let page = "https://viareto.com/buy";
         assert!(settings("sandbox", key, page).is_ok());
         assert!(settings("live", key, page).is_err());

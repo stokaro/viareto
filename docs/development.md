@@ -333,7 +333,7 @@ iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 
 ## Direct download with Paddle
 
-The [release guide](../release/paddle/README.md) covers the offline trial, test codes, sandbox purchases and live Developer ID image. On macOS, `bash release/paddle/check-macos.sh` builds both slices and checks the trial across restarts, offline activation, and rejection of keys from a different issuer, app, environment or version. It uses public test vectors. Keep license issuance, private signing keys and delivery infrastructure outside the app repository.
+The [release guide](../release/paddle/README.md) covers the offline trial, test codes, sandbox purchases and live Developer ID image. On macOS, `bash release/paddle/check-macos.sh` builds both slices and checks the trial across restarts, offline activation, and rejection of keys from a different issuer, app or environment. It uses public test vectors. Keep license issuance, private signing keys and delivery infrastructure outside the app repository.
 
 ## Package for the Mac App Store
 

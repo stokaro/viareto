@@ -25,7 +25,7 @@ rustup target add x86_64-apple-darwin aarch64-apple-darwin
 bash release/paddle/check-macos.sh
 ```
 
-This builds a universal test image and checks the Swift verifier against [fixed test vectors](fixtures.txt). They contain a disposable public key, a valid sandbox code, and four rejection cases covering environment, app, signer and the old format. The build and tests need no store credentials, private key or server.
+This builds a universal test image and checks the Swift verifier against [fixed test vectors](fixtures.txt). They contain a disposable public key, a valid sandbox code, and three rejection cases covering the environment, app and signer. The build and tests need no store credentials, private key or server.
 
 To check the sandbox app by hand, use the same test vectors.
 
@@ -52,9 +52,7 @@ Open the app in `target/package/paddle-macos-sandbox/Viareto-VERSION-paddle-sand
 
 ## Before publishing the live image
 
-Use the Viareto live verification key supplied through the protected release environment. Check its fingerprint against the issuer's public key before signing. Keep that key fixed across updates. The packager rejects both published test keys for a live build. A change of trust anchor requires a coordinated app update.
-
-This pre-launch change accepts only v2 licenses for Viareto and the selected environment. Replace any v1 test codes. If any paid v1 codes have been issued, arrange replacements before releasing this build. The local trial date survives the change.
+Use the Viareto live verification key supplied through the protected release environment. Check its fingerprint against the issuer's public key before signing. Keep that key fixed across updates. The packager rejects the published test key for a live build. A change of trust anchor requires a coordinated app update.
 
 On a Mac with a clean release checkout, set `PADDLE_ENV=live`, `VIARETO_CHECKOUT_URL=https://viareto.com/buy`, and `VIARETO_LIVE_LICENSE_PUBLIC_KEY` to the 64 lowercase hex characters of the live public key. The sandbox variable cannot supply this value. Provide the [Developer ID signing and notarization settings](../../docs/development.md#package-for-macos) in the build environment.
 

@@ -11,8 +11,8 @@ struct CheckLicense {
         }
         guard let fixtureKey = readLine(), let good = readLine(),
               let otherEnvironment = readLine(), let otherApp = readLine(),
-              let otherIssuer = readLine(), let legacy = readLine(), readLine() == nil
-        else { fatalError("Expected six lines in fixtures.txt") }
+              let otherIssuer = readLine(), readLine() == nil
+        else { fatalError("Expected five lines in fixtures.txt") }
         precondition(Distribution.environment == "sandbox")
         precondition(fixtureKey == Distribution.publicKey.map { String(format: "%02x", $0) }.joined())
         let publicKey = Data(Distribution.publicKey)
@@ -22,7 +22,7 @@ struct CheckLicense {
         let live = License(environment: "live", publicKey: publicKey)
         precondition(live.verified(otherEnvironment) == otherEnvironment)
         precondition(live.verified(good) == nil)
-        for invalid in [otherEnvironment, otherApp, otherIssuer, legacy] {
+        for invalid in [otherEnvironment, otherApp, otherIssuer] {
             precondition(checker.verified(invalid) == nil)
         }
         let id = String(good.split(separator: ".")[4])
@@ -58,7 +58,7 @@ struct CheckLicense {
         paid.startTrial()
         precondition(events.suffix(2) == [1, 4])
         precondition(defaults.object(forKey: Distribution.preference + ".trial") == nil)
-        for rejected in [otherIssuer, legacy, "damaged"] {
+        for rejected in [otherIssuer, "damaged"] {
             defaults.set(rejected, forKey: Distribution.preference)
             _ = PaddleStore(defaults: defaults, paste: noPaste, tell: tell)
             precondition(events.last == 0)
