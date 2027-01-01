@@ -742,6 +742,7 @@ On December 31, 2026, [tests of the adapter](../../xtask/src/check-store/StoreTe
 - `Product.purchase()` fails with "Unable to Complete Request" when the program has no window. On macOS 15.2 and later `purchase(confirmIn:)` takes one.
 - `Transaction.latest(for:)` has a refunded purchase with its `revocationDate`, also when the refund came while the program did not run. `currentEntitlements` leaves it out.
 - With `askToBuyEnabled` a purchase through `Product.purchase()` answers `pending`, and the transaction comes through `Transaction.updates` after the approval.
+- The local store gets slow on a busy Mac and loses nothing. On January 1, 2027, three hosted runners with macOS 15 and a load above 65 answered a purchase after 5 to 55 seconds. The word about a refund came through `Transaction.updates` 19 times out of 19, after 2 to 19 seconds. Without other load it came 70 times out of 70, after about 0.6 seconds.
 
 ### Identifying a Windows add-on and its acquisition date
 
