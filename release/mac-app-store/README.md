@@ -14,12 +14,14 @@ The pictures show the windows that the application draws, with made-up sites, ru
 
 ## Answers for the forms
 
+Check all three URLs in both English (U.S.) and Russian. Set the privacy policy in App Privacy and the support and marketing links on the macOS version page. The optional User Privacy Choices URL is blank. Keep the GitHub link in the review notes for source code.
+
 | Question | Answer | Why |
 | --- | --- | --- |
 | Category | Utilities | `LSApplicationCategoryType` says the same |
 | Privacy policy | `https://viareto.com/app-store/privacy` | The Privacy button in this edition opens the same notice without website checkout links |
 | Support URL | `https://github.com/stokaro/viareto/blob/main/docs/support.md` | [Apple wants a contact on it](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/), such as an email address. The page has one |
-| Marketing URL | `https://github.com/stokaro/viareto` | Optional |
+| Marketing URL | `https://viareto.com/` | The product website |
 | App privacy | Data Not Collected | [Collecting means](https://developer.apple.com/app-store/app-privacy-details/) that data leaves the computer in a way that the seller or a partner can read later. The Mac App Store edition routes links locally. A shortener receives its own short URL when expansion is on |
 | Age rating | None of the listed content, no unrestricted web access | Viareto shows no web pages. The browser of the user does |
 | Encryption | Only the encryption of the operating system | HTTPS requests go through the TLS of macOS. The answer is a statement of the seller |

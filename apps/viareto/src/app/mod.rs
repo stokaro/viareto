@@ -447,6 +447,10 @@ impl<S: Store> App<S> {
         if !matches!(self.seen.edition, Edition::Store { free: true, .. }) {
             return;
         }
+        // A delayed press must not restart an active or expired trial.
+        if wish == shop::Wish::Trial && self.seen.edition.trial() != trial::Trial::Unused {
+            return;
+        }
         #[cfg(any(test, paddle))]
         if let Some(page) = self.seen.shop.checkout {
             // The website shows the current price. Never contact it for a
@@ -454,7 +458,7 @@ impl<S: Store> App<S> {
             if wish == shop::Wish::Buy && self.seen.shop.waits.is_none() {
                 self.open_page(page);
             }
-            if wish != shop::Wish::Restore {
+            if !matches!(wish, shop::Wish::Trial | shop::Wish::Restore) {
                 return;
             }
         }

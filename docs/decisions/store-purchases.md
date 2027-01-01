@@ -6,7 +6,11 @@ In [both store editions](editions.md#free-mode-in-the-two-stores), a user can ch
 
 The [adapter](../../crates/platform-macos/store/Store.swift) is a small class in Swift, because StoreKit 2 has no other interface. StoreKit 1 could be called from Rust, but Apple has deprecated it, and its receipts need code of our own that reads and verifies them. The application looks for the class by its name, so no other build has to link it. `cargo xtask store-package` turns on the feature `mac-app-store`. Both Mac packaging commands set `cfg(sells)` when linking their respective adapters. Ordinary development builds have no purchase controls.
 
-The [Paddle download](../../release/paddle/README.md) uses the [offline verifier](../../crates/platform-macos/store/Paddle.swift) instead. Its Buy Online button opens a fixed page through the same browser selection as Help. A completed Paddle transaction allows the delivery service to issue a signed key. The app verifies the key on paste and at launch. This edition has no StoreKit calls, trial, activation server or automatic refund revocation. The store account and trial behavior below applies to store purchases.
+The [Paddle download](../../release/paddle/README.md) uses the [offline verifier](../../crates/platform-macos/store/Paddle.swift). When the user presses "Start 14-Day Free Trial", it saves the Mac's current date and time in `UserDefaults`. Sandbox and live builds keep separate start dates. The same [trial clock](../../apps/viareto/src/trial.rs) counts 336 hours from that date across restarts. The trial works offline without an account or a price request. A local date cannot reliably prevent a reset if the user clears preferences or changes the clock.
+
+"Buy Online…" opens a fixed page through the same browser selection as Help. A completed Paddle transaction allows the delivery service to issue a signed key. The app verifies the key on paste and at launch. This edition has no StoreKit calls, activation server or automatic refund revocation.
+
+### Mac App Store
 
 What the account may use and what the settings show are separate. [`Edition`](../../apps/viareto/src/edition.rs) decides about links. [`Shop`](../../apps/viareto/src/shop.rs) has the price and the last answer.
 
@@ -35,9 +39,11 @@ Leave the entitlement with the store. A settings export, shared folder, import o
 
 ## Start a trial in Settings
 
-The user chooses whether to start the trial in General. Before asking the store, show its duration, the two choices and suspended custom rules afterward, and the localized price of a permanent unlock. There is no automatic charge. A missing price or an unanswered request must never start the clock or unlock features. Keep the end time and the notice that access ended in Settings. Opening a link must never trigger the offer or a reminder.
+The user chooses whether to start the trial in General. Show its duration, the two choices and suspended custom rules afterward. There is no automatic charge. Keep the end time and the notice that access ended in Settings. Opening a link must never trigger the offer or a reminder.
 
-The [desktop preview](../../apps/viareto/src/trial.rs) measures 336 hours from the store's verified original start. It uses an exclusive end time, including on the first event after sleep. Restoring settings, restarting, switching time zones or observing the same transaction twice must not start another term. An ownership change leaves the trial's original dates intact. A purchase keeps its effect when the trial expires. If the purchase is refunded, any time left on the trial remains available.
+The store editions also show the localized price of a permanent unlock before asking the store. A missing price or an unanswered store request must never start a store trial. In the direct download the website shows the price when the user chooses "Buy Online…".
+
+For store trials the [desktop preview](../../apps/viareto/src/trial.rs) measures 336 hours from the store's verified original start. It uses an exclusive end time, including on the first event after sleep. Restoring settings, restarting, switching time zones or observing the same transaction twice must not start another term. An ownership change leaves the trial's original dates intact. A purchase keeps its effect when the trial expires. If the purchase is refunded, any time left on the trial remains available.
 
 The [account and clock tests](../../research/store-access/src/trials.rs) use a simulated store and a supplied clock. They reject a future start and remember an observed expiration for the session. A real store implementation still needs to check cached dates, account changes and clock corrections across restarts. An untrusted local date alone cannot prove eligibility.
 

@@ -917,25 +917,37 @@ pub fn free_mode() -> Content {
     })
 }
 
-/// Settings in the direct download. There is no store trial or restore button.
+/// The direct download starts the trial locally and accepts a key by email.
 pub fn direct_offer() -> Content {
     let Content::Form(mut form) = free_mode() else {
         unreachable!()
     };
     form.page = "general".into();
-    form.pages[0].sections = vec![Section::new(vec![Row::new(
-        "purchase",
-        "Full Version",
-        Control::Note {
-            text: "Unlock custom rules and unlimited browsers and profiles with one payment. Already bought Viareto? Copy the license key from your email, then paste it here.".into(),
-            tone: Tone::Plain,
-            spoken: None,
-            buttons: vec![
-                Button::new("buy", "Buy Online…"),
-                Button::new("activate-license", "Paste License Key"),
-            ],
-        },
-    )])];
+    form.pages[0].sections = vec![Section::new(vec![
+        Row::new(
+            "trial",
+            "Free Trial",
+            Control::Note {
+                text: "Try all features without a card or account. After 14 days you can still choose two browsers or profiles. Your rules stay saved but stop running. You won’t be charged.".into(),
+                tone: Tone::Plain,
+                spoken: None,
+                buttons: vec![Button::new("start-trial", "Start 14-Day Free Trial")],
+            },
+        ),
+        Row::new(
+            "purchase",
+            "Full Version",
+            Control::Note {
+                text: "One payment unlocks all features. You’ll see the price on the website. Already bought Viareto? Copy the license key from your email and paste it here.".into(),
+                tone: Tone::Plain,
+                spoken: None,
+                buttons: vec![
+                    Button::new("buy", "Buy Online…"),
+                    Button::new("activate-license", "Paste License Key"),
+                ],
+            },
+        ),
+    ])];
     Content::Form(form)
 }
 

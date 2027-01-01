@@ -2,7 +2,7 @@ use super::*;
 use crate::edition::Edition;
 use crate::shop::News;
 
-mod buying;
+pub(crate) mod buying;
 mod period;
 
 const TEST: &str = "https://docs.example/plan";

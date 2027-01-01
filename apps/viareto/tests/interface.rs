@@ -9,7 +9,7 @@ use viareto_ui_model::{Content, Control, Screen, Surface, Tone, samples};
 enum Shown {
     /// The controls it needs, by the keys in the samples.
     At(&'static [(Surface, &'static [&'static str])]),
-    /// Only the store preview offers a trial and shows the free limits.
+    /// Both paid editions offer a trial and show the free limits.
     FreeMode(&'static [&'static str]),
     /// Why it needs none.
     Nowhere(&'static str),
@@ -411,7 +411,7 @@ fn every_feature_has_its_place_in_the_interface() {
 }
 
 #[test]
-fn the_download_edition_offers_a_license_key_instead_of_the_store_trial() {
+fn both_editions_offer_a_trial_and_only_the_download_accepts_license_keys() {
     let direct = Screen::new(Settings, samples::direct_offer()).unwrap();
     let store = Screen::new(Settings, samples::free_mode()).unwrap();
     let has = |screen: &Screen, key: &str| {
@@ -421,13 +421,15 @@ fn the_download_edition_offers_a_license_key_instead_of_the_store_trial() {
             .iter()
             .any(|part| part.key.as_str() == key)
     };
+    for key in ["trial", "start-trial"] {
+        assert!(has(&direct, key), "{key}");
+        assert!(has(&store, key), "{key}");
+    }
     for key in ["purchase", "buy", "activate-license"] {
         assert!(has(&direct, key), "{key}");
     }
     assert!(!has(&store, "activate-license"));
-    for key in ["trial", "start-trial", "restore-purchase"] {
-        assert!(!has(&direct, key), "{key}");
-    }
+    assert!(!has(&direct, "restore-purchase"));
 }
 
 /// What the picker says without a control of its own.

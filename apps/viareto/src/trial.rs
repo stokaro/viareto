@@ -1,6 +1,6 @@
-//! The 14 days with everything. The store has the date on which they began, and
-//! no setting has it: starting Viareto again or restoring the settings must
-//! never begin another period.
+//! Both Mac editions count 14 days from the original start. StoreKit supplies
+//! the purchase date and the download keeps the start in local preferences.
+//! Importing or resetting routing settings must never begin another period.
 
 use std::time::{Duration, SystemTime};
 
@@ -8,8 +8,8 @@ use super::Edition;
 
 pub(crate) const LENGTH: Duration = Duration::from_hours(14 * 24);
 
-/// The date is from a computer of the store. A clock here that is slow by less
-/// than this must not end the period in the moment in which it begins.
+/// Allow for a difference between the store's clock and this computer.
+/// The direct adapter also checks its local date before reporting it.
 const SLOW: Duration = Duration::from_hours(24);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

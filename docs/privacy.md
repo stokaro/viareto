@@ -1,6 +1,8 @@
 # How Viareto handles data
 
-This is a technical reference for the app. Read the [Privacy Policy](https://viareto.com/privacy) or the [Mac App Store Privacy Policy](https://viareto.com/app-store/privacy) for the applicable notice, your rights and contact details.
+Read the [Mac App Store Privacy Policy](https://viareto.com/app-store/privacy) for the store edition or the [Privacy Policy](https://viareto.com/privacy) for other editions. Both explain your rights and how to contact us.
+
+This page is the technical reference for the app.
 
 Viareto sees every link that you click. This page says what it does with them, what it stores and what leaves your computer.
 
@@ -56,7 +58,9 @@ Viareto gets back whether the account has the purchase and when the trial began.
 
 ## The purchase on the website
 
-In the direct Mac edition, "Buy Online…" opens a fixed checkout page in your browser. The page uses Paddle for prices and payment. Viareto sends no browser choices, links or settings with the request. The order service checks the transaction with Paddle, records the transaction ID, customer ID and delivery status, and uses Resend to email your key. The email contains the key and its transaction ID.
+In the direct Mac edition, "Start 14-Day Free Trial" saves the start date in your Mac preferences. The trial works offline without an account or a card. The date stays on this Mac, outside settings exports and shared folders.
+
+"Buy Online…" opens a fixed checkout page in your browser. The page uses Paddle for prices and payment. Viareto sends no browser choices, links or settings with the request. The order service checks the transaction with Paddle, records the transaction ID, customer ID and delivery status, and uses Resend to email your key. The email contains the key and its transaction ID.
 
 "Paste License Key" reads text from your clipboard when you press the button. The app verifies the key locally and keeps it in your Mac preferences outside settings exports and shared folders. It checks the saved key at startup without contacting a server. Keep your email and key private.
 

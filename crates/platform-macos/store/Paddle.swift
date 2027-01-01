@@ -44,6 +44,8 @@ final class PaddleStore: NSObject {
     private let defaults: UserDefaults
     private let tell: Tell
     private let paste: () -> String?
+    private let now: () -> Date
+    private let trialKey = Distribution.preference + ".trial"
     private let license = License(
         environment: Distribution.environment, publicKey: Data(Distribution.publicKey))
 
@@ -52,14 +54,47 @@ final class PaddleStore: NSObject {
                   tell: tell)
     }
 
-    init(defaults: UserDefaults, paste: @escaping () -> String?, tell: @escaping Tell) {
+    init(defaults: UserDefaults, paste: @escaping () -> String?,
+         now: @escaping () -> Date = Date.init, tell: @escaping Tell) {
         self.defaults = defaults
         self.paste = paste
+        self.now = now
         self.tell = tell
         super.init()
         // Report synchronously before routing the first link, even when offline.
-        let saved = defaults.string(forKey: Distribution.preference)
-        say(license.verified(saved) == nil ? .free : .full)
+        if ownsFull {
+            say(.full)
+        } else {
+            say(.free, at: trialStart ?? 0)
+        }
+    }
+
+    private var ownsFull: Bool {
+        license.verified(defaults.string(forKey: Distribution.preference)) != nil
+    }
+
+    // Rust computes the deadline from the original start, including on restart.
+    private var trialStart: TimeInterval? {
+        guard let start = defaults.object(forKey: trialKey) as? Date,
+              start.timeIntervalSince1970 > 0, start <= now() else { return nil }
+        return start.timeIntervalSince1970
+    }
+
+    @objc func startTrial() {
+        // A delayed press must not replace a purchase or extend a trial.
+        if ownsFull {
+            say(.full)
+        } else {
+            if defaults.object(forKey: trialKey) == nil {
+                defaults.set(now(), forKey: trialKey)
+            }
+            guard let start = trialStart else {
+                say(.failed)
+                return
+            }
+            say(.free, at: start)
+        }
+        say(.done)
     }
 
     @objc func restore() {
@@ -78,8 +113,9 @@ final class PaddleStore: NSObject {
 
     // Only the website knows the price and opens checkout.
     @objc func askForPrice() { say(.noPrice) }
-    @objc func startTrial() { say(.failed) }
     @objc func buy() { say(.failed) }
 
-    private func say(_ news: News) { tell(news.rawValue, nil, 0) }
+    private func say(_ news: News, at start: TimeInterval = 0) {
+        tell(news.rawValue, nil, start)
+    }
 }
