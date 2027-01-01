@@ -298,3 +298,44 @@ fn a_slow_clock_does_not_end_a_trial_that_has_just_begun() {
         assert!(bench.app.seen.edition.limited());
     }
 }
+
+#[test]
+fn the_direct_edition_opens_checkout_only_on_request_and_needs_a_verified_key() {
+    const CHECKOUT: &str = "https://checkout.example/viareto/";
+    let mut bench = fixture(Platform::Macos);
+    bench.preview(true);
+    bench.app.seen.shop.checkout = Some(CHECKOUT);
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("general", pressed());
+    let buttons = ["buy", "activate-license"];
+    assert_eq!(offer(&bench).1, buttons);
+    assert!(find_row(bench.form(), "trial").is_none());
+    assert!(bench.asked_store.is_empty());
+    assert!(bench.opened().is_empty());
+
+    bench.set("buy", pressed());
+    bench.choose("browser:chrome");
+    assert_eq!(bench.opened(), [to("Chrome", &[CHECKOUT])]);
+    assert!(bench.asked_store.is_empty());
+    assert!(bench.app.seen.edition.limited());
+    bench.press(Surface::TrayMenu, "settings", &[]);
+    bench.set("activate-license", pressed());
+    assert_eq!(bench.asked_store, [Wish::Restore]);
+    assert!(offer(&bench).1.is_empty());
+    bench.store(News::Answer(Answer::Nothing));
+    assert!(offer(&bench).0.contains("license key"));
+    assert_eq!(offer(&bench).1, buttons);
+    assert!(bench.app.seen.edition.limited());
+    bench.set("activate-license", pressed());
+    bench.store(News::Access {
+        owns: true,
+        trial: None,
+    });
+    bench.store(News::Answer(Answer::Done));
+    assert!(offer(&bench).1.is_empty());
+    assert!(!bench.app.seen.edition.limited());
+    bench.click(&[TEST]);
+    assert_eq!(bench.opened().last(), Some(&to("Safari", &[TEST])));
+    assert_eq!(bench.asked_store, [Wish::Restore, Wish::Restore]);
+    assert!(!String::from_utf8_lossy(&write(bench.app.file.own())).contains(CHECKOUT));
+}

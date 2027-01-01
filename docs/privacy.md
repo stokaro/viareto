@@ -8,7 +8,7 @@ While the Viareto menu is open on Mac, Viareto listens for a mouse button press 
 
 ## What leaves your computer
 
-Viareto has no server. It has no account, no telemetry and no crash service, and it sends nobody your links, rules, history or settings.
+Viareto routes links on your computer. It requires no account, has no telemetry or crash service and sends no links, rules, history or settings to a licensing service.
 
 It makes one kind of network request on its own while links open: when a link is from a shortening service such as bit.ly, Viareto asks that service where the link leads. The service sees the short link and your IP address, as it would when a browser opened the link. The request has no cookies and nothing that identifies Viareto or you. "Follow shortened links" on the page Links turns it off.
 
@@ -48,9 +48,15 @@ The [Mac sandbox build](development.md#try-the-macos-sandbox) has permission for
 
 ## The purchase in the Mac App Store
 
-Only the [edition from the Mac App Store](interface.md#free-mode) has a trial and a purchase. macOS handles both for it, with your Apple Account. Viareto gives the store the names of its two products and nothing else: no link, no browser and no setting. It asks for the price when you open the settings without a purchase, and sends a request only after you press a button in General. What Apple does with a purchase is in [its privacy policy](https://www.apple.com/legal/privacy/).
+The [edition from the Mac App Store](interface.md#free-mode) has a trial and a purchase. macOS handles both for it, with your Apple Account. Viareto gives the store the names of its two products and nothing else: no link, no browser and no setting. It asks for the price when you open the settings without a purchase, and sends a request only after you press a button in General. What Apple does with a purchase is in [its privacy policy](https://www.apple.com/legal/privacy/).
 
 Viareto gets back whether the account has the purchase and when the trial began. It keeps these two dates in its preferences on this computer, so that a link can open before the store has answered. They are no part of the settings, of an export or of a shared folder. "Delete Everything" leaves them, because it must not cost you a purchase. Removing the container `~/Library/Containers/com.stokaro.viareto` removes them, and the store has the purchase all the same.
+
+## The purchase on the website
+
+In the direct Mac edition, "Buy Online…" opens a fixed checkout page in your browser. The page uses Paddle for prices and payment. Viareto sends no browser choices, links or settings with the request. The order service checks the transaction with Paddle, records the transaction ID, customer ID and delivery status, and uses Resend to email your key. The email contains the key and its transaction ID.
+
+"Paste License Key" reads text from your clipboard when you press the button. The app verifies the key locally and keeps it in your Mac preferences outside settings exports and shared folders. It checks the saved key at startup without contacting a server. Keep your email and key private.
 
 ## The report
 

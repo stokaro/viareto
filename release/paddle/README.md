@@ -1,0 +1,53 @@
+# Viareto for Mac, direct download
+
+Build one Mac edition at a time. Both have the identifier `com.stokaro.viareto`. Quit Viareto and replace the old copy before switching. Test the default browser registration and extensions again. Export settings before switching because App Sandbox uses a different container. An export carries no purchase.
+
+| Command on macOS | Activation | Distribution |
+| --- | --- | --- |
+| `cargo xtask store-package` | StoreKit, optional 14-day trial and non-consumable unlock | [Mac App Store](../mac-app-store/README.md), macOS 13+ |
+| `cargo xtask paddle-package` | One payment on the website, key by email, local verification | Developer ID disk image, macOS 12+ with Shortcuts on 13+ |
+| `cargo xtask package` | Unrestricted development build | Never publish this as the paid download |
+
+Both paid editions start with two browsers or profiles and no custom rules. The download has no trial. Each purchase works only in the edition where it was made. An offline key has no automatic revocation or device limit. Confirm this policy, the price, the [buyer terms](../../docs/decisions/licensing.md), refund policy, privacy notice and update arrangements before selling. Updates to the download are manual.
+
+## Local check without a Paddle account
+
+Install Xcode, the repository's Rust toolchain, both Apple targets and Node.js 24.2 or newer. From the repository root on a Mac, with the signing variables unset, run
+
+```sh
+rustup target add x86_64-apple-darwin aarch64-apple-darwin
+bash release/paddle/check-macos.sh
+```
+
+This checks the delivery service, builds a universal test image, and tests the Swift verifier with a fresh key issued by the Node service. It never uses live accounts. For a repeatable manual check use the following public test fixture instead. The live packager rejects this public key.
+
+```sh
+export PADDLE_ENV=sandbox
+export VIARETO_CHECKOUT_URL=https://checkout.example/viareto/
+export VIARETO_LICENSE_PUBLIC_KEY=7a66c862312b37d9109e6154bbf48264d216e2fef4e71c91fa595008ebe7d125
+cargo xtask paddle-package
+```
+
+Open the app in `target/package/paddle-macos-sandbox/Viareto-VERSION-paddle-sandbox-unsigned.dmg` on a test Mac. The example website does not take payments. Copy just this test key, then choose Settings > General > Paste License Key.
+
+```text
+viareto.v1.sandbox.txn_01h123456789abcdefghjkmnpq.0vkK3SsnFiJMFlO_ylSSMqyen4pEnM-4jFrNb5Q85P_RQPSxnZJpCNKonWDT3aWri3vbJRwbBLPhUwjMIRJtDA
+```
+
+## Sandbox purchase
+
+1. Follow the [checkout and delivery guide](service/README.md). Create a separate sandbox product and one-time price for **Viareto for Mac — Full Version**. Limit quantity to one. Use the approved seller name on the website. Configure a sandbox build of [viareto.com](https://github.com/stokaro/viareto.com#paddle-billing). Expose only the webhook endpoint of the delivery service. Back up the signing key and database.
+2. Repeat the sandbox build with the sandbox site's HTTPS `/buy` URL and the public key printed by the sandbox service's key generator. Never put the private key, Paddle API key or webhook secret in the app, public site or source control.
+3. On a clean account, test the two-choice limit, an invalid key, and a link that arrives while Settings is open. Set Viareto as the default browser. Choose Buy Online, cancel, then buy with a sandbox test card. Canceling leaves free mode intact. No link being routed should reach checkout.
+4. Check that the designated tester receives one email. Replay the notification and check again. Paste the key and verify that custom rules and a third profile work after an offline restart. Test a new account with an exported settings file. It must still be free. Try the Mac App Store package separately and check that it shows only Apple controls.
+
+## Before publishing the live image
+
+Use a separate live catalog, key pair, website configuration, webhook endpoint and database. Confirm domain approval, test mail delivery and monitor the queue. Keep the same live public key across updates. Verify that the deployed service and build use the same public key. An already distributed app cannot accept a new key without an update.
+
+On a Mac with a clean release checkout, set `PADDLE_ENV=live`, `VIARETO_CHECKOUT_URL=https://viareto.com/buy`, and `VIARETO_LICENSE_PUBLIC_KEY` to the live public key. Provide the [Developer ID signing and notarization settings](../../docs/development.md#package-for-macos) in the build environment.
+
+- `VIARETO_SIGN_IDENTITY` must select the Developer ID Application certificate.
+- `VIARETO_NOTARY_KEY`, `VIARETO_NOTARY_KEY_ID` and `VIARETO_NOTARY_ISSUER` supply the notarization credentials.
+
+Run `cargo xtask paddle-package`. Check the notarized image on a clean Mac and verify its checksum. Only distribute `target/package/paddle-macos/Viareto-VERSION-paddle.dmg` and its checksum after the checks pass. Neither packaging command publishes anything.

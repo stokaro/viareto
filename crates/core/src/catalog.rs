@@ -1003,7 +1003,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "Sold in the Mac App Store, with a trial as a direct download.",
         platforms: [
             planned(
-                "Mac App Store. A universal disk image is available for development",
+                "Mac App Store package and separate universal disk image for Paddle. Neither channel has shipped",
                 40,
             ),
             built("Installer for one user and an archive. The Microsoft Store edition is planned"),
@@ -1017,7 +1017,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "The trial has every feature and shows a reminder every 12 hours. Settings carry over to the paid version.",
         platforms: [
             planned(
-                "Mac App Store free mode, optional 14-day trial and one-time purchase. The package for the store has them, and a test bought it in the local store of Xcode. The App Store itself is untried",
+                "Mac App Store free mode, optional 14-day trial and one-time purchase. The direct edition has free mode and a one-time web purchase with offline activation. Live purchases are unverified",
                 47,
             ),
             planned(

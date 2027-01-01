@@ -203,7 +203,7 @@ pub fn start<S: Shell + Clone + Send + 'static>(
     inbox
 }
 
-/// The App Store, for the edition that it sells.
+/// The purchase adapter for this edition.
 #[cfg(sells)]
 pub mod sale {
     use std::cell::Cell;

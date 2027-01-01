@@ -60,7 +60,7 @@ The core and the CLI cannot depend on a toolkit, and a shell cannot depend on th
 | Windows 10 and 11 | x86_64 and ARM64 | WinUI 3 |
 | Linux | x86_64 and ARM64 | [GTK 4 and libadwaita or Qt 6 and Kirigami for KDE Plasma](docs/decisions/linux-packages.md) |
 
-CI builds and tests each of the six targets on a native runner. It also makes the DEB and RPM packages and portable archives for Linux, a disk image for macOS, and an installer and an archive for Windows. The [distribution plan](docs/decisions/editions.md) calls for a free mode and a one-time purchase through the Mac App Store and Microsoft Store. Linux is free. The [package for the Mac App Store](docs/development.md#package-for-the-mac-app-store) is ready for an upload, and the edition for the Microsoft Store is still in development.
+CI builds and tests each of the six targets on a native runner. It also makes the DEB and RPM packages and portable archives for Linux, a disk image for macOS, and an installer and an archive for Windows. The [Mac App Store package](docs/development.md#package-for-the-mac-app-store) and the [direct download with Paddle](release/paddle/README.md) have separate one-time purchases. Both have a free mode. Linux is free and the [Microsoft Store edition](docs/decisions/editions.md) is still in development.
 
 ## License
 

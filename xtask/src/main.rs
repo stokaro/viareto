@@ -8,6 +8,7 @@ mod layers;
 mod listing;
 mod notices;
 mod package;
+mod paddle;
 mod policies;
 mod runtime;
 mod shortcuts;
@@ -61,6 +62,8 @@ Usage: cargo xtask <command> [options]
                of new containers (needs docker), on Windows on this screen, which nobody may
                use, with a check of the windows by Axe.Windows
   winget       Fill the files for winget from the installers in target/package
+  paddle-package
+               Build and check the universal direct-download disk image on macOS
   store-package
                Make the package for the Mac App Store in target/package/mac-app-store
   listing      Check the texts and pictures for the page of the Mac App Store
@@ -138,6 +141,7 @@ fn execute() -> Result<()> {
         "store-app" => bundle::bundle(&root, &options, bundle::Edition::Store),
         "package" => package::package(&root, &options),
         "store-package" => package::store(&root),
+        "paddle-package" => package::paddle(&root),
         "listing" => listing::check(&root),
         "listing-pictures" => listing::pictures(&root),
         "msix" => package::msix(&root, &options),
@@ -201,20 +205,30 @@ fn check(root: &Path, options: &Options) -> Result<()> {
         cargo(root, options, &arguments)?;
     }
     if is_mac(options) {
-        // The edition that the App Store sells. Clippy links nothing, so any
-        // file can stand for the adapter.
-        let arguments = [
-            "clippy",
-            "-p",
-            "viareto",
-            "--features",
-            "mac-app-store",
-            "--",
-            "-D",
-            "warnings",
-        ];
-        let mut clippy = cargo_with_options(options, &arguments)?;
-        run(root, clippy.env("VIARETO_STORE_KIT", "/dev/null"))?;
+        // Clippy links nothing, so a placeholder can stand for each adapter.
+        for (feature, adapter) in [
+            ("mac-app-store", "VIARETO_STORE_KIT"),
+            ("paddle", "VIARETO_PADDLE_ADAPTER"),
+        ] {
+            let arguments = [
+                "clippy",
+                "-p",
+                "viareto",
+                "--features",
+                feature,
+                "--",
+                "-D",
+                "warnings",
+            ];
+            let mut clippy = cargo_with_options(options, &arguments)?;
+            clippy.env(adapter, "/dev/null");
+            if feature == "paddle" {
+                clippy
+                    .env("VIARETO_SWIFT_RUNTIME", "/dev/null")
+                    .env("VIARETO_CHECKOUT_URL", "https://checkout.example/viareto/");
+            }
+            run(root, &mut clippy)?;
+        }
     }
     test(root, options)?;
     cargo(root, options, &["build", "--workspace", "--all-targets"])
@@ -273,7 +287,15 @@ fn cargo_with_options(options: &Options, args: &[&str]) -> Result<Command> {
 }
 
 fn cargo_command() -> Command {
-    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    // These are private inputs from the selected bundle builder. A shell's
+    // environment must never choose an adapter or leak it into another build.
+    cargo
+        .env_remove("VIARETO_APP_INTENTS")
+        .env_remove("VIARETO_SWIFT_RUNTIME")
+        .env_remove("VIARETO_STORE_KIT")
+        .env_remove("VIARETO_PADDLE_ADAPTER");
+    cargo
 }
 
 fn run(root: &Path, command: &mut Command) -> Result<()> {

@@ -16,6 +16,12 @@
 - **A refund.** Apple handles payments and refunds, at [reportaproblem.apple.com](https://reportaproblem.apple.com).
 - **The trial has ended.** Your rules and your list of browsers are still there. They work again with the full version.
 
+## The purchase on the website
+
+In the copy downloaded from the website, open Settings > General. Copy the full key from your email, then press "Paste License Key". Use the same steps after a reinstall. The App Store copy accepts Apple purchases only.
+
+If the email is missing, check your junk folder. For help, send your Paddle transaction ID privately to [ask@stokaro.com](mailto:ask@stokaro.com). Keep your key and receipt out of public issues.
+
 ## Ask or report
 
 Write to [ask@stokaro.com](mailto:ask@stokaro.com). That is also the place for a question about the purchase or about something private.

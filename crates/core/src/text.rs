@@ -77,6 +77,8 @@ macro_rules! files {
             include_str!(concat!("../messages/", $tag, "/common.ftl")),
             include_str!(concat!("../messages/", $tag, "/desktop.ftl")),
             include_str!(concat!("../messages/", $tag, "/destinations.ftl")),
+            #[cfg(feature = "direct-offer")]
+            include_str!(concat!("../messages/", $tag, "/direct.ftl")),
             include_str!(concat!("../messages/", $tag, "/editors.ftl")),
             include_str!(concat!("../messages/", $tag, "/files.ftl")),
             include_str!(concat!("../messages/", $tag, "/imports.ftl")),

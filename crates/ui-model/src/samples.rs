@@ -917,6 +917,28 @@ pub fn free_mode() -> Content {
     })
 }
 
+/// Settings in the direct download. There is no store trial or restore button.
+pub fn direct_offer() -> Content {
+    let Content::Form(mut form) = free_mode() else {
+        unreachable!()
+    };
+    form.page = "general".into();
+    form.pages[0].sections = vec![Section::new(vec![Row::new(
+        "purchase",
+        "Full Version",
+        Control::Note {
+            text: "Unlock custom rules and unlimited browsers and profiles with one payment. Already bought Viareto? Copy the license key from your email, then paste it here.".into(),
+            tone: Tone::Plain,
+            spoken: None,
+            buttons: vec![
+                Button::new("buy", "Buy Online…"),
+                Button::new("activate-license", "Paste License Key"),
+            ],
+        },
+    )])];
+    Content::Form(form)
+}
+
 fn settings() -> Form {
     Form {
         title: "Settings".into(),

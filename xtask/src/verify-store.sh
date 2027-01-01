@@ -32,6 +32,9 @@ done
 for architecture in arm64 x86_64; do
     /usr/bin/lipo "$inside/MacOS/viareto" -thin "$architecture" -output "$work/program"
     /usr/bin/otool -L "$work/program" | grep -q /StoreKit.framework/ || fail "No StoreKit in the $architecture part"
+    if LC_ALL=C grep -aFq -e "ViaretoPaddle.v1." -e "direct-activate =" "$work/program"; then
+        fail "The $architecture part includes the direct-download license adapter or offer"
+    fi
     for product in full trial; do
         grep -aq "com.stokaro.viareto.$product" "$work/program" || fail "The $architecture part has no product $product"
     done

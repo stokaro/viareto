@@ -15,7 +15,9 @@ probe = ["dep:objc2-core-graphics"]
 mac-app-sandbox = []
 
 # Asks the App Store about the purchase. The adapter is in the folder `store`.
-mac-app-store = []
+mac-app-store = ["billing"]
+# Shared Objective-C bridge. The packager links exactly one Swift adapter.
+billing = []
 
 # The crate is empty on the other systems.
 [target.'cfg(target_os = "macos")'.dependencies]

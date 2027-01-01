@@ -1,8 +1,8 @@
-//! The App Store, for the edition that it sells.
+//! The bridge to the Swift adapter selected by the packager.
 //!
-//! StoreKit speaks Swift only. The adapter is `store/Store.swift` in this crate,
-//! and `cargo xtask store-package` links it into the application. A program
-//! without it says that the store offers nothing, and stays in the free mode.
+//! The App Store uses StoreKit. Direct downloads use only the initial access
+//! report and Restore, which verifies a key on the user's explicit request.
+//! Without an adapter the application stays in free mode.
 
 use std::time::SystemTime;
 

@@ -410,6 +410,26 @@ fn every_feature_has_its_place_in_the_interface() {
     }
 }
 
+#[test]
+fn the_download_edition_offers_a_license_key_instead_of_the_store_trial() {
+    let direct = Screen::new(Settings, samples::direct_offer()).unwrap();
+    let store = Screen::new(Settings, samples::free_mode()).unwrap();
+    let has = |screen: &Screen, key: &str| {
+        screen
+            .frame()
+            .parts()
+            .iter()
+            .any(|part| part.key.as_str() == key)
+    };
+    for key in ["purchase", "buy", "activate-license"] {
+        assert!(has(&direct, key), "{key}");
+    }
+    assert!(!has(&store, "activate-license"));
+    for key in ["trial", "start-trial", "restore-purchase"] {
+        assert!(!has(&direct, key), "{key}");
+    }
+}
+
 /// What the picker says without a control of its own.
 #[test]
 fn the_picker_names_the_links_and_the_held_keys() {

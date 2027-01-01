@@ -384,6 +384,10 @@ impl<S: Store> App<S> {
     #[cfg(any(test, sells))]
     pub fn sell(&mut self) {
         self.seen.edition = Edition::SOLD;
+        #[cfg(all(paddle, not(test)))]
+        {
+            self.seen.shop.checkout = Some(env!("VIARETO_CHECKOUT_URL"));
+        }
     }
 
     #[cfg(any(test, sells))]
@@ -430,9 +434,21 @@ impl<S: Store> App<S> {
     /// Only the settings call this, never a click.
     #[cfg(any(test, sells))]
     fn ask_store(&mut self, wish: shop::Wish) {
-        if matches!(self.seen.edition, Edition::Store { free: true, .. })
-            && self.seen.shop.ask(wish)
-        {
+        if !matches!(self.seen.edition, Edition::Store { free: true, .. }) {
+            return;
+        }
+        #[cfg(any(test, paddle))]
+        if let Some(page) = self.seen.shop.checkout {
+            // The website shows the current price. Never contact it for a
+            // settings refresh, or interpret opening checkout as a purchase.
+            if wish == shop::Wish::Buy && self.seen.shop.waits.is_none() {
+                self.open_page(page);
+            }
+            if wish != shop::Wish::Restore {
+                return;
+            }
+        }
+        if self.seen.shop.ask(wish) {
             self.effects.push(Effect::AskStore(wish));
         }
     }

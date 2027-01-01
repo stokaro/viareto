@@ -10,6 +10,8 @@ repository.workspace = true
 [features]
 # In-memory ports for the tests of other crates.
 fakes = []
+# The texts of the web purchase are absent from the Mac App Store package.
+direct-offer = []
 
 [dependencies]
 base64.workspace = true

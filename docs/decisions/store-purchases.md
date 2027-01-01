@@ -4,7 +4,9 @@ In [both store editions](editions.md#free-mode-in-the-two-stores), a user can ch
 
 ## What is built
 
-The [adapter](../../crates/platform-macos/store/Store.swift) is a small class in Swift, because StoreKit 2 has no other interface. StoreKit 1 could be called from Rust, but Apple has deprecated it, and its receipts need code of our own that reads and verifies them. The application looks for the class by its name, so no other build has to link it. `cargo xtask store-package` turns on the feature `mac-app-store`. It sets `cfg(sells)`, and the code for the free mode exists only with it and in the tests.
+The [adapter](../../crates/platform-macos/store/Store.swift) is a small class in Swift, because StoreKit 2 has no other interface. StoreKit 1 could be called from Rust, but Apple has deprecated it, and its receipts need code of our own that reads and verifies them. The application looks for the class by its name, so no other build has to link it. `cargo xtask store-package` turns on the feature `mac-app-store`. Both Mac packaging commands set `cfg(sells)` when linking their respective adapters. Ordinary development builds have no purchase controls.
+
+The [Paddle download](../../release/paddle/README.md) uses the [offline verifier](../../crates/platform-macos/store/Paddle.swift) instead. Its Buy Online button opens a fixed page through the same browser selection as Help. A completed Paddle transaction allows the delivery service to issue a signed key. The app verifies the key on paste and at launch. This edition has no StoreKit calls, trial, activation server or automatic refund revocation. The store account and trial behavior below applies to store purchases.
 
 What the account may use and what the settings show are separate. [`Edition`](../../apps/viareto/src/edition.rs) decides about links. [`Shop`](../../apps/viareto/src/shop.rs) has the price and the last answer.
 
