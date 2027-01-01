@@ -40,10 +40,6 @@ pub(super) fn add(
                 text,
             )]));
         }
-        #[cfg(any(test, paddle))]
-        Edition::Store { .. } if seen.shop.checkout.is_some() => {
-            sections.insert(0, Section::new(vec![direct(&seen.shop)]));
-        }
         Edition::Store { .. } => {
             let mut rows: Vec<Row> = trial(seen, moment).into_iter().collect();
             rows.push(purchase(&seen.shop, &store));
@@ -72,8 +68,7 @@ fn direct(shop: &Shop) -> Row {
     )
 }
 
-/// Without the price there is no offer: the terms have to say what everything
-/// costs after the 14 days.
+/// The download starts its trial locally. The store needs a price first.
 fn trial(seen: &Seen, moment: Moment<'_>) -> Option<Row> {
     let shop = &seen.shop;
     let (title, text, buttons) = match (seen.edition.trial(), &shop.price) {
@@ -91,6 +86,21 @@ fn trial(seen: &Seen, moment: Moment<'_>) -> Option<Row> {
             say!("store-trial-free"),
             Vec::new(),
         ),
+        #[cfg(any(test, paddle))]
+        (Trial::Unused, _) if shop.checkout.is_some() => {
+            let (tone, text) = if shop.trial_failed {
+                (Tone::Warning, say!("direct-trial-failed"))
+            } else {
+                (Tone::Plain, say!("direct-trial-terms"))
+            };
+            let start =
+                Button::new(START_TRIAL, say!("direct-trial-start")).enabled(shop.waits.is_none());
+            return Some(Row::new(
+                TRIAL,
+                say!("store-trial-active"),
+                shell::note(tone, text, vec![start]),
+            ));
+        }
         (Trial::Unused, _) if shop.waits == Some(Ask::Trial) => (
             say!("store-trial-title"),
             say!("store-trial-wait"),
@@ -111,6 +121,10 @@ fn trial(seen: &Seen, moment: Moment<'_>) -> Option<Row> {
 }
 
 fn purchase(shop: &Shop, store: &str) -> Row {
+    #[cfg(any(test, paddle))]
+    if shop.checkout.is_some() {
+        return direct(shop);
+    }
     let mut tone = Tone::Plain;
     let mut text = match &shop.price {
         Price::Known(_) => say!("store-full-terms"),

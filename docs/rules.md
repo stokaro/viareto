@@ -22,7 +22,7 @@ When a request goes straight to the picker, Viareto can show the browsers it jus
 
 ### Free mode
 
-While the 14-day trial is active, the [edition for a store](interface.md#free-mode) applies the user's rules just as it does after a purchase. It checks the deadline before handling an incoming link or a picker response, including after sleep. At expiration it keeps the waiting links, the choices that are still available and the underlying rules. A purchase confirmed at the deadline keeps access uninterrupted, including any assignments made in the window for individual links.
+During a [14-day trial](interface.md#free-mode), Viareto applies the user's rules just as it does after a purchase. It checks the deadline before handling an incoming link or a picker response, including after sleep. At expiration it keeps the waiting links, the choices that are still available and the underlying rules. A purchase confirmed at the deadline keeps access uninterrupted, including any assignments made in the window for individual links.
 
 In free mode it prepares a temporary view of the settings before the decision. It keeps managed rules and skips custom rules. Built-in services still work. When the browser chosen for a service is outside the pair, the picker asks where to open its web link. Silently using the primary browser could send a meeting to a personal profile. The same check applies to the primary and alternative destinations, a mode, a temporary override and an explicit request. An application that the router identifies as a browser counts as that browser's default profile. Other desktop applications remain available. A managed setting remains in force.
 

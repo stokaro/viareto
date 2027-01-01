@@ -1,4 +1,8 @@
-# Privacy
+# How Viareto handles data
+
+Read the [Mac App Store Privacy Policy](https://viareto.com/app-store/privacy) for the store edition or the [Privacy Policy](https://viareto.com/privacy) for other editions. Both explain your rights and how to contact us.
+
+This page is the technical reference for the app.
 
 Viareto sees every link that you click. This page says what it does with them, what it stores and what leaves your computer.
 
@@ -19,7 +23,7 @@ The edition from the Mac App Store also [asks the store for its price](#the-purc
 Other things leave your computer only because you ask for them:
 
 - A link that you click opens in a browser or an app, which loads it.
-- "Send Feedback" and "Privacy" open a page of the project on GitHub in your browser.
+- "Send Feedback" opens the project’s issue form on GitHub. "Privacy" opens the policy for your edition on viareto.com. Both use the usual link routing.
 - [A folder for several computers](settings.md#several-computers) is kept in step by a tool of yours. Your rules and settings go where that tool sends them.
 - A copied link to a song can become a link to song.link, when you turn that on. Viareto sends that site nothing; whoever opens the link visits it.
 
@@ -54,7 +58,9 @@ Viareto gets back whether the account has the purchase and when the trial began.
 
 ## The purchase on the website
 
-In the direct Mac edition, "Buy Online…" opens a fixed checkout page in your browser. The page uses Paddle for prices and payment. Viareto sends no browser choices, links or settings with the request. The order service checks the transaction with Paddle, records the transaction ID, customer ID and delivery status, and uses Resend to email your key. The email contains the key and its transaction ID.
+In the direct Mac edition, "Start 14-Day Free Trial" saves the start date in your Mac preferences. The trial works offline without an account or a card. The date stays on this Mac, outside settings exports and shared folders.
+
+"Buy Online…" opens a fixed checkout page in your browser. The page uses Paddle for prices and payment. Viareto sends no browser choices, links or settings with the request. The order service checks the transaction with Paddle, records the transaction ID, customer ID and delivery status, and uses Resend to email your key. The email contains the key and its transaction ID.
 
 "Paste License Key" reads text from your clipboard when you press the button. The app verifies the key locally and keeps it in your Mac preferences outside settings exports and shared folders. It checks the saved key at startup without contacting a server. Keep your email and key private.
 

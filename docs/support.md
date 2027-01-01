@@ -18,7 +18,9 @@
 
 ## The purchase on the website
 
-In the copy downloaded from the website, open Settings > General. Copy the full key from your email, then press "Paste License Key". Use the same steps after a reinstall. The App Store copy accepts Apple purchases only.
+In the copy downloaded from the website, choose Settings > General > Start 14-Day Free Trial to try all features without an account or card. When the trial ends, you pay nothing. You can still choose two browsers or profiles. Your custom rules stay saved and pause until you activate a key.
+
+You can activate a key before, during or after the trial. Copy the full key from your email, then press "Paste License Key" in General. Use the same steps after a reinstall. The App Store copy accepts Apple purchases only.
 
 If the email is missing, check your junk folder. For help, send your Paddle transaction ID privately to [ask@stokaro.com](mailto:ask@stokaro.com). Keep your key and receipt out of public issues.
 
@@ -28,4 +30,4 @@ Write to [ask@stokaro.com](mailto:ask@stokaro.com). That is also the place for a
 
 For a bug or an idea you can open an [issue](https://github.com/stokaro/viareto/issues/new) instead. Everybody can read it, so leave out private links. "Show Report…" on the page Advanced makes a text about your computer without links, rules or names, which you can read before you copy it.
 
-[privacy.md](privacy.md) says what Viareto stores and what leaves your computer.
+Read the [Privacy Policy](https://viareto.com/privacy) and the [technical guide to local storage](privacy.md).

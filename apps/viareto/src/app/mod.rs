@@ -95,7 +95,17 @@ type Label = fn() -> String;
 
 /// Where feedback goes. The page opens like any other link.
 const FEEDBACK_PAGE: &str = "https://github.com/stokaro/viareto/issues/new";
-const PRIVACY_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/privacy.md";
+/// The App Store notice has no links to the website checkout. Its address
+/// stays the same before and after a purchase.
+const PRIVACY_PAGE: &str = if cfg!(all(
+    target_os = "macos",
+    feature = "mac-app-store",
+    not(feature = "paddle")
+)) {
+    "https://viareto.com/app-store/privacy"
+} else {
+    "https://viareto.com/privacy"
+};
 /// Everything that a script gets, with examples.
 const SCRIPTS_PAGE: &str = "https://github.com/stokaro/viareto/blob/main/docs/scripts.md";
 
@@ -437,6 +447,10 @@ impl<S: Store> App<S> {
         if !matches!(self.seen.edition, Edition::Store { free: true, .. }) {
             return;
         }
+        // A delayed press must not restart an active or expired trial.
+        if wish == shop::Wish::Trial && self.seen.edition.trial() != trial::Trial::Unused {
+            return;
+        }
         #[cfg(any(test, paddle))]
         if let Some(page) = self.seen.shop.checkout {
             // The website shows the current price. Never contact it for a
@@ -444,7 +458,7 @@ impl<S: Store> App<S> {
             if wish == shop::Wish::Buy && self.seen.shop.waits.is_none() {
                 self.open_page(page);
             }
-            if wish != shop::Wish::Restore {
+            if !matches!(wish, shop::Wish::Trial | shop::Wish::Restore) {
                 return;
             }
         }

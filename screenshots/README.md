@@ -56,6 +56,13 @@ The [store pictures](store) show the test desktop in free mode in English and Ru
 | Ended | [Light](store/macos-ended-en-light.png) · [Dark](store/macos-ended-en-dark.png) | [Light](store/windows-ended-en-light.png) · [Dark](store/windows-ended-en-dark.png) | [Light](store/macos-ended-ru-light.png) · [Dark](store/macos-ended-ru-dark.png) | [Light](store/windows-ended-ru-light.png) · [Dark](store/windows-ended-ru-dark.png) |
 | Bought | [Light](store/macos-owned-en-light.png) · [Dark](store/macos-owned-en-dark.png) | [Light](store/windows-owned-en-light.png) · [Dark](store/windows-owned-en-dark.png) | [Light](store/macos-owned-ru-light.png) · [Dark](store/macos-owned-ru-dark.png) | [Light](store/windows-owned-ru-light.png) · [Dark](store/windows-owned-ru-dark.png) |
 
+In the direct Mac download, General offers a local trial, a link to buy the app and a button to paste a license key. The [capture job](https://github.com/stokaro/viareto/actions/runs/53147476955/job/164578908966) used the [download offer](https://github.com/stokaro/viareto/commit/142792b94ccc26c5e998d0bd10d06d6f8eb93444) on macOS 26.7.3 arm64 at 1×.
+
+| General | Light | Dark |
+| --- | --- | --- |
+| English | [Light](store/macos-download-en-light.png) | [Dark](store/macos-download-en-dark.png) |
+| Russian | [Light](store/macos-download-ru-light.png) | [Dark](store/macos-download-ru-dark.png) |
+
 The [Windows share pictures](share) show the rule editor and log with the Windows share target available. They use WinUI, a test system and two example addresses, in English and Russian and both appearances. Only the Windows MSIX adds that channel. These pictures do not exercise a share from another application.
 
 ### Opening the Mac picker
