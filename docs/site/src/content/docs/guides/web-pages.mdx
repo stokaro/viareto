@@ -1,0 +1,51 @@
+---
+title: Send links from a web page
+description: Why links on a web page stay in the browser, and four ways to send one to Viareto.
+systems: [macOS, Windows, Linux]
+needs: free
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+You click a link on a page in Safari, and it opens in Safari. Why not in the browser of your rule? Because a browser opens the links on its pages itself and asks nobody, so Viareto never sees the click. No app can change that from outside.
+
+But you can send such a link to Viareto, in one of these ways.
+
+## Copy the link
+
+This works everywhere:
+
+1. Copy the address.
+2. Choose **Open Copied Link** in the menu of Viareto.
+
+The link then goes through your rules, as if you'd clicked it in another app. If you do this often, record keys for it on the page Shortcuts of the settings. Then it's copy, press, done.
+
+## The share menu
+
+<Tabs syncKey="system">
+<TabItem label="macOS" icon="apple">
+
+Choose Viareto in the share menu of Safari or any other app. Turn it on first: choose "Edit Extensions…" at the end of a share menu, or open System Settings, then General, then Login Items & Extensions, and turn on Viareto under "Sharing".
+
+</TabItem>
+<TabItem label="Windows" icon="seti:windows">
+
+Windows has no such place for Viareto. Use the copied link.
+
+</TabItem>
+<TabItem label="Linux" icon="linux">
+
+On KDE Plasma, the share menu of KDE's apps has Viareto, and there's nothing to turn on. GNOME has no share menu, so use the copied link there.
+
+</TabItem>
+</Tabs>
+
+## Selected text on a Mac
+
+Select text with one or more links in any app, and choose **Open Links with Viareto** in the Services menu of that app. **Open Links with Viareto Picker…** asks where they should open.
+
+## The browser extension
+
+Viareto has an extension for Chrome, Edge, Brave, Vivaldi, Firefox, and Safari. It adds a button that sends the page you're on, and a command that sends a link. For sites you name, it can also ask Viareto at each click.
+
+The extension is part of the project on GitHub, and [its page there](https://github.com/stokaro/viareto/blob/main/docs/browser-extension.md#working-on-it) shows how to load it into each browser. You don't need it for a link now and then: copying does the same.

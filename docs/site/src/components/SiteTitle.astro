@@ -1,0 +1,10 @@
+---
+// The mark and the name lead to the start of the documentation.
+const { siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title">
+  <img src="/favicon.svg" alt="" width="30" height="30" />
+  <span translate="no">Viareto</span>
+  <span class="docs">Docs</span>
+</a>

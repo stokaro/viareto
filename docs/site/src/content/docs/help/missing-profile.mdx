@@ -1,0 +1,54 @@
+---
+title: A profile is missing
+description: Why a browser profile doesn't show up in Viareto, and what to do on each system.
+systems: [macOS, Windows, Linux]
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import Picture from '~/components/Picture.astro';
+
+## The profile isn't in the list
+
+<Tabs syncKey="system">
+<TabItem label="macOS" icon="apple">
+
+macOS keeps the folders of browsers closed until you allow access. So open Settings, go to the page Browsers, and look below the list:
+
+| You have | What to do |
+| --- | --- |
+| The edition from the App Store | Press the button for the browser, such as **Allow Google Chrome…**, and confirm the panel. The right folder is already open in it |
+| The edition from viareto.com | Press **Files & Folders…** (macOS 27), click ⓘ next to Viareto, and turn on the browser |
+| Profiles in Safari | Press **Use Safari Menu…** and start Safari once. This needs the edition from viareto.com |
+
+Then go back to the window of Viareto, and the list refreshes itself.
+
+</TabItem>
+<TabItem label="Windows" icon="seti:windows">
+
+No permission is needed here. Browsers write down their profiles when they start, so start the browser once if one is missing.
+
+</TabItem>
+<TabItem label="Linux" icon="linux">
+
+No permission is needed here, and it doesn't matter whether the browser comes from a package, Flatpak, or Snap. Have you never started it? Do that once, so that it writes its list of profiles.
+
+</TabItem>
+</Tabs>
+
+## The profile is there but not in the picker
+
+Is it checked on the page Browsers? Only checked entries are in the picker and the menu.
+
+And in [free mode](/editions/free-mode/), just the first two checked browsers or profiles are active. Move the profile up, and it takes one of the two places.
+
+<Picture name="browsers" alt="The page Browsers with the list of browsers and profiles. Each has a check box and a place for a letter." />
+
+## The browser opens, but not in the profile
+
+Did somebody delete the profile in the browser? The link then opens without it, and a message says so.
+
+In the App Store edition, profiles of Firefox, Edge, and some other browsers need [the script](/guides/profiles/#app-store-edition-the-script-for-other-browsers).
+
+## The browser has no profiles in Viareto
+
+That's so for Opera, Arc, and Dia ([the whole list](/reference/browsers/) says which ones have profiles). If yours isn't there at all, you can [add it yourself](/reference/settings-file/#browsers-of-your-own).

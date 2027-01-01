@@ -1,0 +1,26 @@
+---
+title: Open waiting links
+description: What happens to links that arrive while the picker is open or while you are away.
+systems: [macOS, Windows, Linux]
+needs: free
+---
+
+import Picture from '~/components/Picture.astro';
+
+Links can arrive while the picker already asks about another one, or while you're away. None of them gets lost: they wait in one list below the browsers.
+
+<Picture name="picker-waiting" alt="The picker with several waiting links. All but one are checked." />
+
+Choose a browser, and all checked links open there at once. Then the picker asks about the rest. Does one of them belong somewhere else? Turn off its check mark first.
+
+**Discard 2 Links** gives the checked links up. <kbd>Esc</kbd> only closes the picker, and the links stay in the menu as **Show 3 Waiting Links…**. Even if Viareto ends, or you restart the computer, it asks about them the next time.
+
+## A browser for each link
+
+Press **Choose for Each…** when the links belong in different places. A larger window opens, with a choice for every link: a browser, **Later**, or **Discard**. One button opens them all, and what you leave on **Later** stays in the menu.
+
+<Picture name="each" alt="The window Waiting Links with a destination for each link." />
+
+## While the screen is locked
+
+Turn on **Do not ask while the screen is locked** on the page Picker if links should never wait for you. Those that arrive then open in your primary browser.

@@ -1,0 +1,61 @@
+---
+title: The menu
+description: Every entry in the menu of Viareto, from top to bottom, with its keys.
+systems: [macOS, Windows, Linux]
+---
+
+import Picture from '~/components/Picture.astro';
+
+Click the icon of Viareto to open its menu: in the menu bar on a Mac, in the notification area on Windows, and in the panel on Linux. Or give the menu [a key of its own](/reference/keys/#in-every-app), which works in every app.
+
+<Picture name="menu" alt="The menu of Viareto with the browsers, the command for the copied link, and the settings." />
+
+## At the top, only when needed
+
+| Entry | When you see it |
+| --- | --- |
+| **Make Viareto the Default Browser…** | Another browser is the default one |
+| **Show 1 Message…** | Something went wrong. Click it to read [what](/help/messages/) |
+| **Show 2 Waiting Links…** | [Links wait](/guides/waiting-links/) for your answer |
+
+## Where links open
+
+Under **Open Links In** are the browsers and profiles you turned on. The check mark is at your primary browser. Click another one to change it, and every link without a rule opens there from now on.
+
+| Entry | What it does |
+| --- | --- |
+| A browser or profile | Becomes the primary browser |
+| **Ask Every Time** | [The picker](/guides/choose-a-browser-for-each-link/) asks for each link without a rule |
+| **For a While** | Another browser for 30 minutes or 2 hours. It's there once you have a [mode](/guides/change-default-browser-by-time/) |
+| **Mode: Work** | The mode in force. Choose another one here |
+
+Do you only want to start a browser, without changing anything? Hold <kbd>Option</kbd> on a Mac or <kbd>Alt</kbd> on Windows and Linux, and the entries change to **Start Firefox**. On Linux with Wayland there's the submenu **Start a Browser** for that.
+
+## Links
+
+| Entry | What it does |
+| --- | --- |
+| **Open Copied Link** | Opens the link on the clipboard, with your rules. Useful for [links on web pages](/guides/web-pages/) |
+| **Recent Links** | The last five links, [where they went and why](/guides/history/#recent-links) |
+| **History** | The last 100 links, if you keep a [history](/guides/history/#the-history) |
+| **Log** | Every step of each link [while its window is open](/guides/history/#the-log) |
+
+## The rest
+
+**Settings…** opens the [settings](/reference/settings/). **Send Feedback…** opens a page on GitHub where you can write about a problem or an idea, and nothing is filled in there. **Quit Viareto** ends the app. If you click a link after that, your system starts it again.
+
+## Keys while the menu is open
+
+| Key | Entry |
+| --- | --- |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>9</kbd> | The first nine browsers |
+| <kbd>⌘</kbd> <kbd>0</kbd> | **Ask Every Time** |
+| <kbd>⌘</kbd> <kbd>V</kbd> | **Open Copied Link** |
+| <kbd>⌘</kbd> <kbd>,</kbd> | **Settings…** |
+| <kbd>⌘</kbd> <kbd>Q</kbd> | **Quit Viareto** |
+
+On Windows it's <kbd>Ctrl</kbd> in place of <kbd>⌘</kbd>. Most panels on Linux don't pass these keys on.
+
+## No icon?
+
+GNOME shows no icons of apps by itself. The same menu is then in the title bar of the settings window. If you've hidden the icon yourself, start Viareto again, and its settings open.

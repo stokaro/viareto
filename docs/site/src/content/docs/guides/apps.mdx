@@ -1,0 +1,34 @@
+---
+title: Open links in desktop apps
+description: Links to meetings, chats, documents, and music open in the app of the service.
+systems: [macOS, Windows, Linux]
+needs: free
+---
+
+import Picture from '~/components/Picture.astro';
+
+Viareto knows the links of common services such as Zoom, Slack, Notion, and Spotify. If the app is installed, a link to a meeting, a channel, a document, or a song opens there and not in a browser tab. Other pages of the same site, such as its help, open in your browser as usual.
+
+You don't have to set anything up. [Services with an app](/reference/services/) lists all of them and says which links they take.
+
+## Choose where a service opens
+
+Open Settings and go to the page Apps. Each service has a row, where you choose its app, a browser or profile, the picker, or any other app. **Like any other link** turns the special treatment off.
+
+<Picture name="apps" alt="The page Apps with the installed apps of services and, below, services without an app." />
+
+This is also useful for services without an app. Google Meet has none, for example, but you can [send its links to Chrome](/guides/google-meet-links-in-chrome/) here.
+
+## Your rules come first
+
+A rule decides before the apps do, so a rule for `zoom.us` that opens a browser wins over the Zoom app. Should it count only when the app doesn't take the link? Choose **After the desktop apps** under **Order** in the editor of the rule.
+
+## Slack with several workspaces
+
+Viareto reads from the Slack app which workspaces you're signed in to. Links to these open in the app, and links to other workspaces open in your browser. A rule or the page Apps can also name one workspace.
+
+On a Mac this needs the edition from viareto.com, because the one from the App Store can't read the files of Slack. There, a link opens in the app only when its address names the workspace by its identifier.
+
+## If the app doesn't start
+
+The link opens in your primary browser, and a message says why.

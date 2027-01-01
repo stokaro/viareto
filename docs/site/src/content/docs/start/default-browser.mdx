@@ -1,0 +1,45 @@
+---
+title: Make Viareto the default browser
+description: How to make Viareto the default browser on the Mac, Windows, and Linux, and how to check that links arrive.
+systems: [macOS, Windows, Linux]
+needs: free
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import Picture from '~/components/Picture.astro';
+
+Your computer sends each clicked link to its default browser, so Viareto gets your links only while it has this place. And your browsers? Nothing happens to them: they stay installed, with their tabs, passwords, and settings.
+
+Press **Make Default…** in the welcome window, or later in Settings on the page General. What comes next depends on your system:
+
+<Tabs syncKey="system">
+<TabItem label="macOS" icon="apple">
+
+macOS asks whether you want to change the default browser. Confirm it, and that's all. (You can also choose Viareto yourself in System Settings, under Desktop & Dock, or under General on macOS 12.)
+
+</TabItem>
+<TabItem label="Windows" icon="seti:windows">
+
+Windows lets only you change the default browser. So Viareto opens the right page of the Windows settings: choose Viareto there.
+
+</TabItem>
+<TabItem label="Linux" icon="linux">
+
+Most desktops change it at once. If yours needs a command for that, Viareto shows the command and you run it in a terminal.
+
+</TabItem>
+</Tabs>
+
+## Check it with a link
+
+Open Settings, go to the page Diagnostics, and press **Send Test Link**. Viareto then sends a link through your system, just as another app would. Does it come back? The page tells you, and no browser opens.
+
+<Picture name="diagnostics" alt="The page Diagnostics with a problem at the top, the test link, and the other checks below." />
+
+## When another browser takes the place
+
+Browsers like to ask whether they should be the default one, and a single wrong click is enough. When that happens, Viareto shows one notice and puts a dot on its icon. Press **Make Default…** to change it back (Viareto never does that without you).
+
+Don't want the warning? Turn off **Warn when another app becomes the default browser** on the page General.
+
+To give the place back for good, see [Stop using Viareto](/guides/stop/).

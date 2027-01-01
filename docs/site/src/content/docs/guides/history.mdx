@@ -1,0 +1,55 @@
+---
+title: See where your links went
+description: Recent links, the history, the log, and notices, and what each of them shows about a link.
+systems: [macOS, Windows, Linux]
+---
+
+import Picture from '~/components/Picture.astro';
+
+A rule that works is easy to forget, and then a link opens somewhere and you wonder why. Viareto can tell you in four ways.
+
+| | What it shows | Is it on? |
+| --- | --- | --- |
+| **Recent Links** | The last five links and the reason for each | Always, in the menu |
+| A notice | One link, right after it opened | When something failed, or more often if you like |
+| **History** | The last 100 links | Off until you turn it on |
+| **Log** | Every step of every link | While its window is open |
+
+## Recent links
+
+Open the menu and go to **Recent Links**. Each of the last five links says where it opened and why: by a rule, as a link of a service, or because you held a key. From there you can send it to another browser with **Open Elsewhere…**, or correct the rule with **Edit Rule…**.
+
+Viareto keeps these five only in memory, and links in private windows are never among them.
+
+## Notices
+
+Under **Say where a link went** on the page General you choose how often Viareto speaks up.
+
+| Choice | When you get a notice |
+| --- | --- |
+| **Never** | Not at all |
+| **When something failed** | A link couldn't open where it should. This is the choice at first |
+| **When a rule opened it** | Also when a rule or the page Apps decided |
+| **Every time** | For each link. Good for the first days with new rules |
+
+A notice names only the site, because other people may see your screen. If you want the whole address, turn on **Show the whole address of a link**.
+
+Is one rule too chatty? Turn off **Say where its links went** in its editor.
+
+## The history
+
+Turn on **Keep a history of opened links** on the page Advanced. From then on **History** in the menu has the last 100 links, with the time, the app you clicked in, and the place where each one opened.
+
+<Picture name="history" alt="The window History with the links of today and yesterday and where each one opened." />
+
+Press <kbd>Return</kbd> or **Open Again** to send a link through your rules once more, which is handy after you've changed one. A right click also opens it in a browser of your choice.
+
+The history stays on this computer, without links in private windows. **Clear History…** empties it.
+
+## The log
+
+**Log** in the menu shows each step while its window is open: the address as it arrived, what was removed from it, which rule matched, and where it went.
+
+<Picture name="log" alt="The log with the steps of a link: received, cleaned, rule matched, and opened." />
+
+Open the window first and click the link after that, because nothing is recorded before. When you close it, Viareto forgets everything in it. **Copy as Text** is for a message to somebody who helps you (look through it for private addresses before you send it).

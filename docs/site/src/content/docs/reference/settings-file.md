@@ -1,9 +1,10 @@
 ---
 title: Settings file
 description: Where Viareto keeps its settings, rules, and history, and how to add a browser of your own.
+systems: [macOS, Windows, Linux]
 ---
 
-You don't need these files for everyday use. They help with a backup, with a script, and with a browser that Viareto doesn't know.
+For everyday use you never need these files. But they're good to know for a backup, for a script, or for a browser that Viareto doesn't know.
 
 ## Where the files are
 
@@ -26,13 +27,15 @@ On Linux, `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` change these places.
 
 ## Change the settings file
 
-The running app reads the file again when it changes. It writes the file in one step, so a crash leaves the old or the new one. Fields it doesn't know stay in the file. If a part can't be read, Viareto uses the defaults for that part, keeps the original as `settings.json.damaged-…`, and tells you.
+You can edit the file while Viareto runs, and it reads the file again when it changes. Made a mistake? If a part can't be read, Viareto uses the defaults for that part, keeps the original as `settings.json.damaged-…`, and tells you. Fields it doesn't know stay in the file.
 
-To move settings, use [a folder or an export](/guides/several-computers/#move-the-settings-once) and not the file itself. The [format of every field](https://github.com/stokaro/viareto/blob/main/docs/settings.md#format) is described on GitHub.
+The [format of every field](https://github.com/stokaro/viareto/blob/main/docs/settings.md#format) is described on GitHub.
+
+To move your settings to another computer, don't copy the file. Use [a folder or an export](/guides/several-computers/#move-the-settings-once).
 
 ## Browsers of your own
 
-Every browser opens links. For profiles and private windows, Viareto has to know the family of the browser and where it keeps its data. It has a list for that. `browsers.json` beside the settings file adds to the list:
+Every browser opens links, known or not. But for profiles and private windows, Viareto has to know the family of the browser and where it keeps its data. It has [a list](/reference/browsers/) for that, and `browsers.json` beside the settings file adds to it:
 
 ```json
 {
@@ -63,6 +66,6 @@ Every browser opens links. For profiles and private windows, Viareto has to know
 | `profiles`, `private-window` | `false` if the browser doesn't have them |
 | `private` | The option for a private window, if the browser has its own, such as `--inprivate` |
 
-Start Viareto again after a change. The page Diagnostics says which entries it has read, or what is wrong. A mistake in the file switches off the whole file.
+After a change, start Viareto again. The page Diagnostics says which entries it has read, or what's wrong (one mistake switches off the whole file).
 
-If your entry works, please [send it](/support/), so that the next version knows the browser.
+Does your entry work? Please [send it](/support/), so that the next version knows the browser.

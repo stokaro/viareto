@@ -1,0 +1,50 @@
+---
+title: How Viareto decides
+description: The way of a link from your click to a browser, step by step, and what happens when something fails.
+systems: [macOS, Windows, Linux]
+---
+
+Most of the time you never need to think about this. But if a link surprises you, or if two of your rules could match, it helps to know the order.
+
+## Before the decision: the real address
+
+The link you click often isn't the address you want. So Viareto first looks for the real one:
+
+1. If the link goes through a redirect page of a mail service or a chat, Viareto takes the destination out of it.
+2. If it's a shortened link, Viareto asks the shortening service where it leads.
+3. Tracking parameters go away.
+4. If you wrote [a script for every link](/guides/scripts/), it runs now.
+
+Your rules see what's left. That's why a rule for `example.com` also matches a link to it from a newsletter. Each of these steps has [a switch of its own](/guides/clean-links/).
+
+## The decision: the first answer counts
+
+| | Viareto asks | If yes |
+| --- | --- | --- |
+| 1 | Did the sender name a browser, such as a [shortcut](/guides/shortcuts/) or a [command](/reference/command-line/)? | The link opens there |
+| 2 | Do you hold the [key for the alternative browser](/reference/keys/#while-you-click-a-link)? | The alternative browser gets it |
+| 3 | Does one of your [rules](/guides/rules/) match, from the top? | The first one that matches decides |
+| 4 | Does the link belong to a [known service](/guides/apps/) with an app on this computer? | The app gets it |
+| 5 | None of these? | Your primary browser gets it |
+
+Two details are useful to know. A rule can also stand after step 4: choose **After the desktop apps** under **Order** in its editor. And the primary browser can change with a [mode](/guides/change-default-browser-by-time/), for a while, or with a Focus.
+
+Any of these places can be the picker instead of a browser. Then Viareto asks you.
+
+## An example
+
+You click `https://go.example/3fK9` in your team chat.
+
+1. `go.example` is the shortening service of your company, and you added it to Viareto. The link leads to `https://wiki.example.com/plan?utm_source=chat`.
+2. Viareto removes `utm_source=chat`.
+3. You hold no key.
+4. Your rule "Team wiki" has the domain `wiki.example.com` and matches.
+5. The page opens in Chrome, in the Work profile.
+
+To see this for a link of your own, open **Log** in the menu and click the link again. With [the command line](/reference/command-line/), `viareto-cli route LINK` shows the same and opens nothing.
+
+## When something can't be used
+
+A browser was deleted, a profile is gone, or an app doesn't start. Your link still opens: in the same browser without the profile if that's possible, and otherwise in the primary browser. A message says what went wrong, and [Messages and what they mean](/help/messages/) explains it.
+
+There's one exception, and you have to ask for it. A rule can have the destination **Do not open** or **Copy the link**. Even then a notice names the rule (unless you turned notices off), so you know where the link went.

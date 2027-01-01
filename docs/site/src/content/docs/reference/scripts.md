@@ -1,11 +1,12 @@
 ---
 title: Script objects
 description: What a script gets, what it can change, and its limits.
+systems: [macOS, Windows, Linux]
 ---
 
-[Change links with a script](/guides/scripts/) shows where scripts are and how to try them.
+New to scripts? [Change links with a script](/guides/scripts/) shows where to write one and how to try it. This page is the list to look things up in.
 
-A script is the body of a JavaScript function. `return` ends it early. The value it returns doesn't count.
+A script is the body of a JavaScript function, so you can end it early with `return`. Viareto ignores the value you return and looks only at `$.url`.
 
 | Name | Meaning |
 | --- | --- |
@@ -16,18 +17,18 @@ A script is the body of a JavaScript function. `return` ends it early. The value
 | `crypto.randomUUID()` | A new random identifier |
 | `console.log()` | Writes a line that you see in the editor and with `viareto-cli route`. `info`, `debug`, `warn`, and `error` do the same |
 
-The language is complete: classes, regular expressions, dates, and `async` functions work. There are no timers, modules, files, programs, or network. A script remembers nothing for the next link.
+You can use modern JavaScript: classes, regular expressions, dates, `async` functions. But you can't reach anything outside the link, so there are no timers, modules, files, or programs, and no network. And if you store something in a variable, it's gone at the next link.
 
 ## When it runs
 
 1. Viareto takes the link out of redirect pages, follows a shortened link, and removes tracking parameters.
 2. The script for every link runs.
 3. The rules look at the link.
-4. The script of the rule that matched runs. What it leaves opens.
+4. Does the rule that matched have a script? It runs now, and then the link opens.
 
 ## When it fails
 
-The link goes on as it was before the script, and a message says why. This happens when the script:
+The link goes on as it was before the script, and a message says why. That's the case when the script:
 
 - throws an error,
 - leaves something that isn't a link,

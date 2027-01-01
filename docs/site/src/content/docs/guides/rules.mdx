@@ -1,0 +1,82 @@
+---
+title: Work with rules
+description: Rules for sites, addresses, and apps, their order, exceptions, and how to check them.
+systems: [macOS, Windows, Linux]
+needs: full
+---
+
+import Picture from '~/components/Picture.astro';
+
+Your rules are on the page Rules of the settings. Each line says when the rule applies and where the link goes, and its switch or check box turns the rule off without deleting it.
+
+<Picture name="rules" alt="The page Rules with a list of rules. Each has a switch, its conditions, and its destination." />
+
+New here? [Your first rule](/start/first-rule/) makes one step by step, and [Rule examples](/guides/rule-examples/) has some to take over.
+
+## The order decides
+
+Viareto goes through the rules from the top. The first rule that matches decides, and the rest aren't asked. So put a special rule above a general one:
+
+1. `shop.example.com/checkout` opens in Firefox.
+2. `shop.example.com` opens in Safari.
+
+The other way around, the checkout would open in Safari too. To change the order, drag a rule, or hold <kbd>Option</kbd> on a Mac (<kbd>Alt</kbd> elsewhere) and press an arrow key.
+
+If a rule never gets a link because an earlier one takes them all, the list says so. The editor then has the button **Move Above It**.
+
+<Picture name="rule-hidden" alt="Two rules. The second one says that the rule Shop comes first and takes its links." />
+
+## Say which links you mean
+
+These kinds of conditions are enough for most rules:
+
+| Kind | Example | Matches |
+| --- | --- | --- |
+| **Domain** | `example.com` | The site and everything below it, such as `docs.example.com` |
+| **Exact host** | `example.com` | Only this host, not `docs.example.com` |
+| **Start of the link** | `example.com/team/` | Every page below this address |
+| **Text in the link** | `/issues/` | Every link with this text anywhere |
+
+Leave out `https://` and `www.`, and put a comma between several sites. [Conditions of a rule](/reference/conditions/) has the other kinds, from parameters to regular expressions.
+
+## Say where you click
+
+Under **Clicked In**, press **Add App…** and choose an app. The rule then applies only to links you click there. That's how all links from your company chat can open in your work profile, whatever site they lead to ([Slack](/guides/slack-links-in-another-browser/) is an example).
+
+Your system doesn't always say which app a link came from. Viareto can then take the app in front as a guess, but a rule accepts a guess only when you turn on **Also when Viareto only guesses the app**. The editor tells you when an app needs that. A terminal does, for example.
+
+## Put conditions together
+
+With two or more conditions, **Needed** says how many of them must match:
+
+| Choice | The rule matches when |
+| --- | --- |
+| **One of each kind** | One address fits, and also one app, one parameter, and so on, if the rule has them |
+| **All of them** | Every condition fits |
+| **Any of them** | One condition fits, or the click was in one of the apps |
+
+Are there links that should go past the rule? They belong under **Exceptions**.
+
+## Choose what happens
+
+**Open in** offers your browsers, their [profiles and private windows](/guides/profiles/), and any app. It can do more than that:
+
+| Choice | What happens |
+| --- | --- |
+| **Ask every time** | The picker asks you |
+| **Ask with a short list** | The picker asks, with only the browsers you name |
+| **The running browser**, **The browser used last** | Viareto chooses at the moment of the click |
+| **Copy the link** | The link goes to the clipboard, and nothing opens |
+| **Do not open** | The link stays closed. A notice names the rule, so that the link doesn't vanish without a word |
+
+Below that you can ask for a new window, or open the link in the background. You see only what the chosen browser can do.
+
+## Find out why a rule doesn't work
+
+Start with **Try a link** at the end of the editor, which says whether the rule matches an address. For a link you've already clicked, look at **Recent Links** in the menu: each has the rule that decided. And if that isn't enough, **Log** in the menu explains every step while its window is open.
+
+[A link opens in the wrong place](/help/wrong-place/) goes through the usual reasons.
+
+## Save rules in a file
+
+**Export…** on the page Rules writes all rules to a file with the ending `.viareto-rules`, and **Import…** reads one. You see what the file would add before anything changes. New rules go to the end of the list, and a rule that would start a program arrives switched off.

@@ -1,0 +1,39 @@
+---
+title: Links don't arrive
+description: What to check when you click a link and Viareto doesn't get it.
+systems: [macOS, Windows, Linux]
+---
+
+import Picture from '~/components/Picture.astro';
+
+Start with the page Diagnostics in Settings. It checks everything a link needs on its way and puts problems at the top, each with a button or a sentence that leads to the solution.
+
+<Picture name="diagnostics" alt="The page Diagnostics with a problem at the top and the other checks below." />
+
+Nothing there? Then look for what you see.
+
+## Every link opens in another browser
+
+That browser is the default one. Press **Make Default…** on the page General ([here's what happens then](/start/default-browser/)).
+
+Does it happen again and again? Then a browser may take the place whenever it starts. Most browsers have an option to check whether they're the default one, and that's the one to turn off.
+
+## Only some links go past Viareto
+
+Where did you click? On a web page, the browser opens links itself, and that's true for a mail or a chat in a browser tab too. [Send links from a web page](/guides/web-pages/) has the ways around it.
+
+Some chat and mail apps show links in a window of their own, or let you choose a browser for them. Look in the settings of the app for something like "Open links in the default browser" (for Outlook and Teams on Windows, [here's where it is](/guides/outlook-and-teams-links/)).
+
+## A click does nothing
+
+Open the menu of Viareto first. Is there an entry such as **Show 1 Waiting Link…**? Then the link is waiting for your answer.
+
+If not, look under **Recent Links**. A rule with the destination **Do not open** or **Copy the link** leaves its trace there, with the name of the rule.
+
+Still nothing? Press **Send Test Link** on the page Diagnostics. If the test link arrives, the app you clicked in never sent its link.
+
+## The icon isn't there
+
+Start Viareto again. Its settings open, and **Show the icon** on the page General brings the icon back.
+
+And on GNOME? It shows no icons of apps by itself, so the same menu is in the title bar of the settings window. If you want an icon, install the GNOME extension AppIndicator and KStatusNotifierItem Support.

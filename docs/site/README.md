@@ -7,6 +7,7 @@ cd docs/site
 npm ci --ignore-scripts
 npm run dev             # http://localhost:4321/, updates while you write
 npm run check           # the tests, the build, the links and a dry run of the deployment
+npm run pictures        # makes the pictures again, which dev and build do too
 npm run check:browser   # opens every page in Chrome, after a build
 ```
 
@@ -16,7 +17,7 @@ The documents in `docs/` beside this folder are for people who work on Viareto: 
 
 ## Write a page
 
-The pages are in `src/content/docs`, the sidebar is in `astro.config.mjs`, and the screenshots are in `src/assets`. Write a link as `/guides/rules/`.
+The pages are in `src/content/docs`, and the sidebar is in `astro.config.mjs`. Write a link as `/guides/rules/`. A page with components ends in `.mdx`.
 
 - Write for somebody who has never seen Viareto. Say what to press and what happens then.
 - The title and the first sentence of a guide name the problem in the words of somebody who searches for it, such as "Open Slack links in the browser you choose". Say also what the system or the other app can do without Viareto.
@@ -25,19 +26,29 @@ The pages are in `src/content/docs`, the sidebar is in `astro.config.mjs`, and t
 - Describe the program in the present tense. The pages don't say whether or when an edition is released, and `npm test` looks for such sentences. To get Viareto, link to `https://viareto.com/#get` for the Mac and to the repository for Windows and Linux.
 - The policies for customers are on viareto.com. Link to them and don't copy them.
 - **Bold** is for a label of Viareto, exactly as the interface has it in English. Bold text that begins a paragraph ends with a period or a colon. Names from macOS, Windows or another app are in quotation marks.
+- The description is the first thing on the page, below the title. Don't say the same again in the first paragraph.
+- `systems` and `needs` in the front matter say where a feature works and whether free mode has it. The page shows both below its title.
 
-`npm test` compares the pages with the program. It fails when a bold label is not in `crates/core/messages/en`, when a command of `viareto-cli` does not exist or the reference leaves one out, and when the page about policies has other policies than `docs/managed-settings.md`.
+`npm test` compares the pages with the program. It fails when
 
-A screenshot comes from `screenshots/` in the repository:
+- a bold label is not in `crates/core/messages/en`,
+- a command of `viareto-cli` does not exist, or the reference leaves one out,
+- the page about policies has other policies than `docs/managed-settings.md`,
+- the lists of browsers and services say something else than `crates/core/data/browsers.json` and `crates/core/src/services/table.rs`,
+- a page is not in the sidebar.
 
-```sh
-cwebp -lossless -z 7 -exact screenshots/rules/macos-list-light.png -o docs/site/src/assets/rules.webp
-```
+CI also reads the prose with [Unswell](https://github.com/stokaro/unswell). Rewrite a sentence that it finds. On your computer: `unswell check docs/site/README.md docs/site/src/content/docs`. Its report ends with an index for each page. A high one mostly means a row of short sentences with the same shape, so join some of them or ask a question. Don't change a clear sentence for the number alone.
 
-CI also reads the prose with [Unswell](https://github.com/stokaro/unswell). Rewrite a sentence that it finds. On your computer: `unswell check docs/site/README.md docs/site/src/content/docs`.
+## Show a window
+
+`<Picture name="rules" alt="The page Rules with a list of rules." />` shows a window of Viareto on the system of the reader, in light or dark colors, and a click makes it larger.
+
+The pictures come from `screenshots/` at each build, so a new capture is in the documentation without a copy. `src/pictures.json` has a name for each and the file for every system. `scripts/pictures.mjs` cuts the Linux captures, which show a whole desktop, to the window. Before you add one, compare its words with the program: some captures in `screenshots/settings` show the samples of the shell tests and not the labels of the application. Use one from `screenshots/translation` or an installed Viareto then, or leave the system out.
+
+Cloudflare builds the site when something in `docs/site` changes. After new captures alone, start the build there by hand.
 
 ## Look and server
 
-The fonts and the colors are those of viareto.com (`src/styles`). The licenses of the fonts are beside them.
+The fonts and the colors are those of viareto.com (`src/styles`). The licenses of the fonts are beside them. `src/components` replaces some parts of Starlight: the title of the site and of a page, the links in the header, the start page and the end of a page. After an update of Starlight, look at these.
 
 `wrangler.jsonc` describes the site for Cloudflare: static files from `dist`, without a program. `public/_headers` has the response headers. `npm run preview` serves the built site with both on this computer, and the browser check uses the same server. No request goes to another host.

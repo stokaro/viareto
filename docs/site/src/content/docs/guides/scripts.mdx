@@ -1,0 +1,63 @@
+---
+title: Change links with a script
+description: Rewrite a link with a few lines of JavaScript, for every link or for one rule.
+systems: [macOS, Windows, Linux]
+---
+
+import Picture from '~/components/Picture.astro';
+
+Want links to the live site to open on your test server? Or tickets in an app that Viareto doesn't know? A few lines of JavaScript can change a link before it opens. For tracking and redirect pages you need none of this, because [Clean links](/guides/clean-links/) has options for them.
+
+There are two places for a script:
+
+| For | Where | When it runs |
+| --- | --- | --- |
+| Every link | **Write Script…** on the page Links | Before the rules, so they see the changed link |
+| One rule | In the editor of the rule | After the rule has matched |
+
+## Examples
+
+Open the same page on your test site:
+
+```js
+if ($.url.hostname === 'www.example.com') {
+  $.url.hostname = 'test.example.com'
+}
+```
+
+Mark links that come from one app:
+
+```js
+if ($.sourceApp?.id === 'com.example.mail') {
+  $.url.searchParams.set('from', 'mail')
+}
+```
+
+Open tickets in a desktop app that has links of its own:
+
+```js
+if (!$.url.pathname.startsWith('/ticket/')) return
+$.url.setAnyProtocol('tickets')
+```
+
+Show articles without the clutter around them, in the print version of the site:
+
+```js
+if ($.url.hostname === 'news.example' && $.url.pathname.startsWith('/article/')) {
+  $.url.searchParams.set('view', 'print')
+}
+```
+
+[Script objects](/reference/scripts/) lists everything a script can use.
+
+## Try it before you save
+
+Type an address under **Test link** and press **Run**. You see the changed address (or the line where the script failed) and everything it wrote with `console.log()`. Nothing opens.
+
+<Picture name="script" alt="The script editor with a short script, a test link, and the changed address." />
+
+## If a script fails
+
+Then the link opens as it was before the script, and a message says why. So a mistake never costs you a link.
+
+A script has half a second, and it can't read files, use the network, or start programs.

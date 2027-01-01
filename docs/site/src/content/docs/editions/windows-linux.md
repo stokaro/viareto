@@ -1,26 +1,33 @@
 ---
 title: Windows and Linux
 description: What Viareto needs on Windows and Linux, and what is different there.
+systems: [Windows, Linux]
 ---
 
-Rules, picker, modes, and settings are the same as on the Mac. The windows are those of your system. The project is on [GitHub](https://github.com/stokaro/viareto).
+Rules, picker, modes, and settings are the same as on the Mac, in windows that look like those of your system. The project is on [GitHub](https://github.com/stokaro/viareto).
 
 ## Windows
 
-- Windows 10 and 11, x64 and ARM64.
-- The same [free mode and full version](/editions/free-mode/) as on the Mac.
-- Windows itself asks you to choose the default browser. Viareto leads you to the right page.
+Viareto runs on Windows 10 and 11, on x64 and ARM64. It has the same [free mode and full version](/editions/free-mode/) as on the Mac.
+
+Two things are good to know at the beginning. Windows itself asks you to choose the default browser, and Viareto leads you to the right page. And Outlook and Teams open their links in Edge until you [change a setting of theirs](/guides/outlook-and-teams-links/).
 
 ## Linux
 
-- Free, with all features. There is no trial and no purchase.
-- x86_64 and ARM64.
-- Packages for Debian 13, Ubuntu 24.04 and 26.04, Fedora 45, and openSUSE Tumbleweed, and an archive for other systems.
-- Two versions of the windows: one for GNOME and other desktops, and one for KDE Plasma 6. You can install both. Viareto then takes the right one. Ubuntu 24.04 has only the one for GNOME.
+Viareto is free on Linux, with all features. There's no trial and no purchase.
 
-There is no Flatpak and no AppImage. A link router has to start the browsers of your system, which these formats don't allow without wide permissions.
+| | |
+| --- | --- |
+| Processors | x86_64 and ARM64 |
+| Packages | Debian 13, Ubuntu 24.04 and 26.04, Fedora 45, openSUSE Tumbleweed |
+| Other systems | An archive |
+| Windows for | GNOME and other desktops, or KDE Plasma 6 |
 
-## What the systems cannot do
+You can install both sets of windows, and Viareto takes the right one for your desktop. (Ubuntu 24.04 has only the one for GNOME.)
+
+You may miss a Flatpak or an AppImage. Viareto has to start the browsers of your system, and these formats don't allow that without wide permissions.
+
+## What the systems can't do
 
 Viareto shows only what works on your system. These are the main differences:
 

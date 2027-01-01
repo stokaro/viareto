@@ -1,0 +1,63 @@
+---
+title: Choose a browser each time you click a link
+description: Get asked which browser opens a link, always, for some links, or while you hold a key.
+systems: [macOS, Windows, Linux]
+needs: free
+---
+
+import Picture from '~/components/Picture.astro';
+
+Sometimes only you know where a link belongs. So let Viareto ask: a small window with your browsers and profiles opens next to the pointer, and one click or key opens the link. This window is the picker.
+
+<Picture name="picker" alt="The picker with browsers and profiles, the address of the link, and a check box to keep the choice." />
+
+## When it opens
+
+| You want to be asked | What to do |
+| --- | --- |
+| Always | Choose **Ask Every Time** in the menu. Every link without a rule then asks |
+| For some links | Make a [rule](/guides/rules/) with the destination **Ask every time** |
+| While you hold a key | On the page Browsers, choose **Ask every time** as the **Alternative browser**, and choose the key. Hold it while you click |
+
+## Choose a browser
+
+Click it, or press its number. <kbd>Return</kbd> opens the marked one, the arrow keys move the mark, and <kbd>Esc</kbd> opens nothing.
+
+Do you have many profiles? Type a part of the name, and only the matches stay. You can also give a browser a letter of its own on the page Browsers, and then this letter opens it.
+
+[Keys](/reference/keys/#in-the-picker) has the whole list.
+
+## Keep the choice
+
+Turn on **Always use my choice for example.com** before you choose. Viareto makes a rule for this site, and the next link to it opens there without a question. Holding <kbd>Shift</kbd> while you choose does the same.
+
+This makes a rule, so it isn't there in [free mode](/editions/free-mode/).
+
+## Change or share the link
+
+The buttons beside the address do more with the link:
+
+| Button | What it does | Keys |
+| --- | --- | --- |
+| Pencil | Changes the address before it opens | <kbd>Ctrl</kbd> <kbd>L</kbd>, on a Mac <kbd>⌘</kbd> <kbd>L</kbd> |
+| Squares | Shows the link as a QR code for your phone | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd>, on a Mac <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>C</kbd> |
+| Two sheets | Copies the link | <kbd>Ctrl</kbd> <kbd>C</kbd>, on a Mac <kbd>⌘</kbd> <kbd>C</kbd> |
+| Share | Opens the share menu on a Mac or the share dialog of Windows | |
+
+Viareto draws the QR code itself, so the link goes to no service.
+
+<Picture name="picker-code" alt="The picker with a link as a QR code." />
+
+## Change how it looks
+
+On the page Picker of the settings you choose between **Icons in a row** and **List of names**, and how large the icons are. The list is better for many profiles:
+
+<Picture name="picker-names" alt="The picker with many profiles and a field to search for one." />
+
+**Offer only browsers that are running** makes the picker shorter. Which browsers it has, and in what order, is up to the page Browsers.
+
+## When you didn't click
+
+A script or an app in the background can open a link while you type. You wouldn't want the "2" in your text to open Firefox. So the picker appears but leaves the keyboard alone, and says **Click here to use the keys**.
+
+If you close the picker while several links wait, they stay in the menu. See [Open waiting links](/guides/waiting-links/).

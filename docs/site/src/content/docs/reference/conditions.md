@@ -1,9 +1,13 @@
 ---
 title: Conditions of a rule
 description: Every kind of condition, what it matches, and how conditions and exceptions work together.
+systems: [macOS, Windows, Linux]
+needs: full
 ---
 
-Viareto compares a link after it has [cleaned](/guides/clean-links/) it. It leaves out `https://`, a user name, and `www.` at the beginning. Capital and small letters count only in parameters and regular expressions.
+This page is for looking things up. If you want to learn how rules work, begin with [Work with rules](/guides/rules/) or take one of the [examples](/guides/rule-examples/).
+
+Viareto compares a link after it has [cleaned](/guides/clean-links/) it, and without `https://`, a user name, and `www.` at the beginning. Whether a letter is capital or small counts only in parameters and regular expressions.
 
 ## Conditions about the address
 
@@ -17,26 +21,43 @@ Viareto compares a link after it has [cleaned](/guides/clean-links/) it. It leav
 | **Parameter** | `parameter` | A parameter after the `?` | `account=work` matches `?tab=1&account=work` |
 | **Regular expression** | `regex` | An expression anywhere in the address | `^github\.com/[^/]+/[^/]+/pull/\d+` |
 
-- **Ports.** `localhost` matches every port. `localhost:3000` matches only this one.
-- **Parameters.** `account` alone matches any value. `*` stands for any text, as in `account=team-*`. A tracking parameter that Viareto removes can't match.
-- **Site in any country.** Somebody else may own the same name under another ending. Use a list of domains when that matters.
-- **Files.** A web page on your computer is a link too. **Start of the link** can be its folder, such as `/Users/me/Reports/` or `C:\Users\me\Reports\`.
+### Ports
+
+`localhost` matches every port. If you write one, as in `localhost:3000`, only this one matches.
+
+### Parameters
+
+`account` alone matches any value, and `*` stands for any text, as in `account=team-*`. A tracking parameter can't match, because Viareto removes it before your rules see the link.
+
+### Sites in any country
+
+Be careful with names that somebody else may own under another ending. If that matters (for a bank, say), use a list of domains.
+
+### Files
+
+A web page on your computer is a link too. **Start of the link** can be its folder, such as `/Users/me/Reports/` or `C:\Users\me\Reports\`.
 
 ## Regular expressions
 
-The expressions have the syntax of the [Rust `regex` library](https://docs.rs/regex/latest/regex/#syntax). Look-around, such as `(?=…)`, and references, such as `\1`, don't exist. The editor marks a mistake while you type.
+The expressions have the syntax of the [Rust `regex` library](https://docs.rs/regex/latest/regex/#syntax), which has no look-around, such as `(?=…)`, and no references, such as `\1`. The editor marks a mistake while you type.
 
-An expression matches anywhere in the address. `^` ties it to the beginning and `$` to the end. `(?i)` at the beginning ignores capital and small letters. Do not write `https://` or `www.` after `^`, because Viareto compares without them.
+| To do this | Write |
+| --- | --- |
+| Match at the beginning only | `^` in front, as in `^wiki\.example/` |
+| Match at the end only | `$` at the end, as in `\.pdf$` |
+| Ignore capital and small letters | `(?i)` in front |
+
+Without these, an expression matches anywhere in the address. Don't write `https://` or `www.` after `^`, because Viareto compares without them.
 
 ## Conditions about the click
 
 ### Apps
 
-**Clicked In** names the apps in which you click. One of them is enough. A link from an app that your system doesn't name matches no such rule, unless **Also when Viareto only guesses the app** is on.
+**Clicked In** names the apps in which you click, and one of them is enough. What if your system doesn't name the app? Then no such rule matches, unless **Also when Viareto only guesses the app** is on.
 
 ### Held keys
 
-**Held keys** matches when exactly these keys are down, such as <kbd>Shift</kbd>. **No key** matches a click without any. The key for the alternative browser isn't offered, because it wins before any rule.
+**Held keys** matches when exactly these keys are down, such as <kbd>Shift</kbd>, and **No key** matches a click without any. (You won't find the key for the alternative browser there, because it wins before any rule.)
 
 This works on a Mac, on Windows, and on Linux with X11. With Wayland no app can see the keys.
 
@@ -48,11 +69,13 @@ This works on a Mac, on Windows, and on Linux with X11. With Wayland no app can 
 
 **Window title** matches text in the title of the window in which you clicked. It can tell two accounts of the same app apart, when the app writes the account into the title.
 
-- **Mac:** only in the edition from viareto.com, after you allow it. The editor has the button for that.
-- **Windows:** works without a permission.
-- **Linux:** works with X11 and on KDE Plasma.
+| System | Does it work? |
+| --- | --- |
+| Mac | In the edition from viareto.com, after you allow it. The editor has the button for that |
+| Windows | Yes, without a permission |
+| Linux | With X11 and on KDE Plasma |
 
-Viareto reads the title only when a link comes and a rule asks for it. It doesn't store it.
+Viareto reads the title only when a link comes and a rule asks for it, and doesn't store it.
 
 ## Together and with exceptions
 
@@ -64,9 +87,9 @@ There are six kinds: the address, its parameters, held keys, the way, the window
 | **All of them** | Every condition fits. Several apps count as one condition |
 | **Any of them** | One condition fits, or one app |
 
-An exception wins over everything. If one fits, the rule leaves the link out and the next rule is asked.
+An exception wins over everything: if one fits, the rule leaves the link out and the next rule is asked. And what Viareto doesn't know, such as the app on some systems, counts as not fitting.
 
-Something that Viareto doesn't know counts as not fitting.
+Some examples, with `a.example` and `b.example` as sites:
 
 | Rule | Link | Matches |
 | --- | --- | --- |

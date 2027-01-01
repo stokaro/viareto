@@ -1,0 +1,57 @@
+---
+title: Get and install Viareto
+description: Where to get Viareto for the Mac, Windows, and Linux, what it needs, and what happens at the first start.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import Picture from '~/components/Picture.astro';
+
+<Tabs syncKey="system">
+<TabItem label="macOS" icon="apple">
+
+There are two editions for the Mac: one in the Mac App Store, and one to download from viareto.com. You'll find both at [viareto.com](https://viareto.com/#get).
+
+| | Mac App Store | Download from viareto.com |
+| --- | --- | --- |
+| Needs | macOS 13 or later | macOS 12 or later |
+| Install | Press the button in the App Store | Open the disk image and drag Viareto to Applications |
+| Full version | Purchase in the App Store | License key by email |
+
+Both run on Apple silicon and on Intel. Not sure which one to take? If you use profiles of Safari, take the download. Otherwise the App Store is the simpler way, and [Two editions for the Mac](/editions/mac/) lists every difference.
+
+Use one edition at a time. To change, quit Viareto and delete the old copy before you install the other one. The two keep their settings in different places (see [how to take them with you](/guides/several-computers/#move-the-settings-once)).
+
+</TabItem>
+<TabItem label="Windows" icon="seti:windows">
+
+Viareto runs on Windows 10 and 11, on x64 and ARM64 computers. The project and its news are on [GitHub](https://github.com/stokaro/viareto).
+
+It has the same [free mode and full version](/editions/free-mode/) as on the Mac.
+
+</TabItem>
+<TabItem label="Linux" icon="linux">
+
+On Linux everything in Viareto is free. There are packages for Debian, Ubuntu, Fedora, and openSUSE, and an archive for other systems, all for x86_64 and ARM64.
+
+You can choose between two sets of windows, one made for GNOME and one for KDE Plasma. [Windows and Linux](/editions/windows-linux/#linux) has the details, and the project is on [GitHub](https://github.com/stokaro/viareto).
+
+</TabItem>
+</Tabs>
+
+## The first start
+
+The welcome window does three things:
+
+1. It asks you to [make Viareto the default browser](/start/default-browser/), because only the default browser gets your links.
+2. It shows your primary browser, where links go when nothing else is decided. At first that's the browser you had as the default one. Choose another if you like.
+3. It offers to start Viareto when you log in, so that the first link of the day opens without a delay.
+
+<Picture name="welcome" alt="The welcome window with a button to make Viareto the default browser, the choice of the primary browser, and the start at login." />
+
+Do you have rules in Finicky, Browsers, or Browser Picker on this computer? Then the welcome window also offers to [import them](/guides/import/).
+
+After that, look for the icon of Viareto: it's in the menu bar on a Mac, in the notification area on Windows, and in the panel on Linux. Its [menu](/reference/menu/) leads to everything else. If you want to see the welcome window again, press **Show Welcome Window** on the page Advanced of the settings.
+
+## Next
+
+[Make Viareto the default browser](/start/default-browser/), then [make your first rule](/start/first-rule/).

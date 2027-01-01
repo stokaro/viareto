@@ -1,0 +1,77 @@
+---
+// A window of Viareto as it looks on the system of the reader. The tabs are in
+// step on all pages.
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import names from '../pictures.json';
+import Shot from './Shot.astro';
+
+interface Props {
+  /** A name from src/pictures.json. */
+  name: keyof typeof names;
+  /** What the picture shows, without the system. */
+  alt: string;
+}
+const { name, alt } = Astro.props;
+const on: Record<string, string> = names[name];
+const linux = [
+  { system: 'gnome' as const, label: 'GNOME' },
+  { system: 'plasma' as const, label: 'KDE Plasma' },
+].filter(({ system }) => on[system]);
+---
+
+<div class="picture not-content">
+  {
+    Object.keys(on).length === 1 ? (
+      <div class="stage"><Shot {name} system="macos" alt={`${alt} On a Mac.`} /></div>
+    ) : (
+      <Tabs syncKey="system">
+        {on.macos && (
+          <TabItem label="macOS" icon="apple">
+            <div class="stage"><Shot {name} system="macos" alt={`${alt} On a Mac.`} /></div>
+          </TabItem>
+        )}
+        {on.windows && (
+          <TabItem label="Windows" icon="seti:windows">
+            <div class="stage"><Shot {name} system="windows" alt={`${alt} On Windows.`} /></div>
+          </TabItem>
+        )}
+        {linux.length > 0 && (
+          <TabItem label="Linux" icon="linux">
+            <div class="stage">
+              {linux.map(({ system, label }) => (
+                <figure>
+                  <Shot {name} {system} alt={`${alt} On ${label}.`} />
+                  <figcaption>{label}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </TabItem>
+        )}
+      </Tabs>
+    )
+  }
+</div>
+
+<script>
+  // A click shows the picture in its full size. Escape, a click beside it and
+  // the button close it again.
+  const dialog = document.createElement('dialog');
+  dialog.className = 'large-picture';
+  dialog.setAttribute('aria-label', 'Picture in full size');
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Close';
+  const image = document.createElement('img');
+  dialog.append(close, image);
+  dialog.addEventListener('click', ({ target }) => target !== image && dialog.close());
+  for (const shot of document.querySelectorAll<HTMLButtonElement>('button.shot')) {
+    shot.addEventListener('click', () => {
+      const shown = [...shot.querySelectorAll('img')].find((one) => one.offsetParent);
+      if (!shown) return;
+      image.src = shown.getAttribute('src') ?? '';
+      image.alt = shown.alt;
+      if (!dialog.isConnected) document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+</script>

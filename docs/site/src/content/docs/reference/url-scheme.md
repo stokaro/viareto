@@ -1,9 +1,10 @@
 ---
 title: Links that control Viareto
 description: Open links in Viareto from launchers, scripts, and other apps with a viareto link.
+systems: [macOS, Windows, Linux]
 ---
 
-Another app or a script can hand links to Viareto with a link that begins with `viareto:`. Your system starts Viareto for it.
+You can build Viareto into a launcher, a script, or an app of your own. All it takes is a link that begins with `viareto:`. Your system starts Viareto for it.
 
 ```sh
 open 'viareto:open?url=https%3A%2F%2Fexample.com%2F'            # Mac
@@ -33,12 +34,12 @@ viareto:open?url=https%3A%2F%2Fexample.com%2F&app=Google%20Chrome&profile=Work
 viareto:open?url=https%3A%2F%2Fa.example%2F&url=https%3A%2F%2Fb.example%2F&prompt
 ```
 
-Encode the link inside, as `encodeURIComponent` does in JavaScript. Otherwise a `&` or `#` in it ends the parameter. `viareto-cli browsers` prints the names and identities.
+Encode the link inside, as `encodeURIComponent` does in JavaScript. Otherwise a `&` or `#` in it ends the parameter. If you don't know the name or identity of a browser, `viareto-cli browsers` prints them.
 
 Without `app` and `prompt` the link goes the usual way, with your rules.
 
-## What these links cannot do
+## What these links can't do
 
-Any web page can contain such a link, and browsers usually ask before they open it. So these links can open other links and nothing else. They change no setting, switch no mode, and start no program. `app` works only for installed browsers, for the apps of known services, and for apps that you have chosen in a rule or in the settings.
+Any web page can contain such a link (browsers usually ask before they open it). That's why these links can open other links and nothing else: no setting changes, no mode switches, and no program starts. `app` works only for installed browsers, for the apps of known services, and for apps that you've chosen in a rule or in the settings.
 
-A link that isn't clear opens nothing. A message in the menu says what is wrong with it.
+If something in the link isn't clear, nothing opens, and a message in the menu says what's wrong with it.

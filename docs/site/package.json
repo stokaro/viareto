@@ -6,8 +6,9 @@
   "description": "The user documentation of Viareto at docs.viareto.com (Astro and Starlight).",
   "license": "MIT",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
+    "pictures": "node scripts/pictures.mjs",
+    "dev": "npm run pictures && astro dev",
+    "build": "npm run pictures && astro build",
     "preview": "wrangler dev --local --ip 127.0.0.1 --port 4331 --show-interactive-dev-session=false",
     "test": "node --test scripts/*.test.mjs",
     "check:links": "node scripts/check-links.mjs",
@@ -16,7 +17,8 @@
   },
   "dependencies": {
     "@astrojs/starlight": "0.43.4",
-    "astro": "7.5.8"
+    "astro": "7.5.8",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

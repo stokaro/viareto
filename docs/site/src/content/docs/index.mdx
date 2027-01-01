@@ -1,0 +1,62 @@
+---
+title: 'Viareto: a browser picker for Mac, Windows, and Linux'
+description: How the browser picker Viareto decides where a clicked link opens, and where to start.
+tableOfContents: false
+hero:
+  title: Every link in the right browser
+  tagline: Viareto takes the place of your default browser and passes each link on, to the browser, the profile, or the app you chose for it. And if only you can decide, it asks.
+  actions:
+    - text: Set it up
+      link: /start/install/
+      variant: primary
+    - text: See what it can do
+      link: '#what-do-you-want-to-do'
+      variant: secondary
+---
+
+import Tile from '~/components/Tile.astro';
+import Tiles from '~/components/Tiles.astro';
+
+## Set it up in three steps
+
+<Tiles>
+  <Tile title="1. Install Viareto" href="/start/install/">Get the edition that fits your computer</Tile>
+  <Tile title="2. Make it the default browser" href="/start/default-browser/">So that your system hands it every link you click</Tile>
+  <Tile title="3. Make a rule" href="/start/first-rule/">Choose a browser for one site, and try it with a real link</Tile>
+</Tiles>
+
+## What do you want to do?
+
+<Tiles>
+  <Tile title="Use different browsers" icon="random" href="/guides/open-links-in-different-browsers/">Some sites in Chrome, the rest in Safari, Firefox, or Edge</Tile>
+  <Tile title="Open links in a Chrome profile" icon="laptop" href="/guides/open-links-in-a-chrome-profile/">Work links in the work profile, also in Edge, Brave, and Firefox</Tile>
+  <Tile title="Choose at each click" icon="magnifier" href="/guides/choose-a-browser-for-each-link/">A small window next to the pointer asks where the link should go</Tile>
+  <Tile title="Send Slack links elsewhere" icon="slack" href="/guides/slack-links-in-another-browser/">One rule for all links you click in Slack, whatever site they lead to</Tile>
+  <Tile title="Get Outlook and Teams out of Edge" icon="microsoftTeams" href="/guides/outlook-and-teams-links/">First their own setting, then a browser of your choice</Tile>
+  <Tile title="Join meetings in the right place" icon="external" href="/guides/google-meet-links-in-chrome/">Google Meet in Chrome, and Zoom straight in its app</Tile>
+  <Tile title="Switch browsers after work" icon="clock" href="/guides/change-default-browser-by-time/">With a schedule, or with a Focus on the Mac</Tile>
+  <Tile title="Remove tracking from links" icon="puzzle" href="/guides/clean-links/">Open the real address, without the parts that say where you came from</Tile>
+  <Tile title="Take over a ready rule" icon="document" href="/guides/rule-examples/">For a bank, a test server, pull requests, and more</Tile>
+</Tiles>
+
+## Where a link goes
+
+Say you click a link in a mail. Viareto asks itself these questions, and the first yes counts:
+
+1. Do you hold the key for the alternative browser? Then the link opens there.
+2. Does one of [your rules](/guides/rules/) match? The first one from the top decides.
+3. Does the link belong to a service such as Zoom or Slack, and is [its app](/guides/apps/) installed? Then the app gets it.
+4. Otherwise it goes to your primary browser. That can also be [the picker](/guides/choose-a-browser-for-each-link/), which asks you each time.
+
+[How Viareto decides](/start/how-viareto-decides/) follows a link through every step, from the click to the browser.
+
+## Something doesn't work
+
+<Tiles columns={2}>
+  <Tile title="Links don't arrive" icon="warning" href="/help/no-links/">You click, and another browser opens, or nothing at all</Tile>
+  <Tile title="A link opens in the wrong place" icon="warning" href="/help/wrong-place/">Find the rule or the setting that decided</Tile>
+  <Tile title="A profile is missing" icon="warning" href="/help/missing-profile/">Mostly it's a permission on the Mac</Tile>
+  <Tile title="Questions and answers" icon="information" href="/help/questions/">Short answers about browsers, privacy, and money</Tile>
+</Tiles>
+
+These pages describe the latest version of Viareto.

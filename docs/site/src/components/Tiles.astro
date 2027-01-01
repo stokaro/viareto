@@ -1,0 +1,10 @@
+---
+// A group of links with a line of text each.
+interface Props {
+  /** How many stand in a row when there is room. */
+  columns?: 2 | 3;
+}
+const { columns = 3 } = Astro.props;
+---
+
+<div class="tiles not-content" style={`--columns: ${columns}`}><slot /></div>

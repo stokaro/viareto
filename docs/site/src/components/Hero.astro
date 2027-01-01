@@ -1,0 +1,45 @@
+---
+// The start of the documentation: what Viareto does, in words and as a picture.
+import { LinkButton } from '@astrojs/starlight/components';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero ?? {};
+const from = ['A mail', 'The team chat', 'Your calendar'];
+const to = ['Chrome, Work', 'Safari', 'Zoom'];
+---
+
+<div class="home-hero">
+  <div>
+    <h1 id="_top" data-page-title>{title}</h1>
+    {tagline && <p class="lead" set:html={tagline} />}
+    <div class="actions">
+      {actions.map(({ link, text, variant }) => <LinkButton href={link} {variant}>{text}</LinkButton>)}
+    </div>
+  </div>
+  <svg class="ways" viewBox="0 0 560 300" role="img" aria-labelledby="ways-title">
+    <title id="ways-title">Links from a mail, a chat, and a calendar go through Viareto, each to another place: Chrome in the Work profile, Safari, and the Zoom app.</title>
+    <g class="lines">
+      <path d="M150 50 C 215 50, 205 150, 280 150 S 345 50, 410 50" />
+      <path d="M150 150 H 410" />
+      <path d="M150 250 C 215 250, 205 150, 280 150 S 345 250, 410 250" />
+    </g>
+    <g class="links">
+      <circle r="5"><animateMotion dur="3.6s" repeatCount="indefinite" path="M150 50 C 215 50, 205 150, 280 150 S 345 50, 410 50" /></circle>
+      <circle r="5"><animateMotion dur="3.6s" begin="-1.2s" repeatCount="indefinite" path="M150 150 H 410" /></circle>
+      <circle r="5"><animateMotion dur="3.6s" begin="-2.4s" repeatCount="indefinite" path="M150 250 C 215 250, 205 150, 280 150 S 345 250, 410 250" /></circle>
+    </g>
+    {from.map((text, row) => (
+      <g class="from" transform={`translate(4 ${26 + row * 100})`}>
+        <rect width="146" height="48" rx="12" />
+        <text x="73" y="30">{text}</text>
+      </g>
+    ))}
+    {to.map((text, row) => (
+      <g class="to" transform={`translate(410 ${26 + row * 100})`}>
+        <rect width="146" height="48" rx="12" />
+        <text x="73" y="30">{text}</text>
+      </g>
+    ))}
+    <image href="/favicon.svg" x="240" y="110" width="80" height="80" />
+  </svg>
+</div>
