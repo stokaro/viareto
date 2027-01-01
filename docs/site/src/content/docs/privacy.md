@@ -15,6 +15,8 @@ You can turn off or delete most of what it does and stores. The privacy policies
 
 **The download from viareto.com.** It opens the page for the payment in your browser when you press **Buy Online…**. It checks your license key without the network.
 
+When you allow it, this edition also asks viareto.com once a day if there is a new version. The site sees your IP address, the version you have, and the language of your Mac. The request has no cookies and nothing that identifies you. Viareto gets the new version from GitHub after you confirm. Turn off **Check for updates automatically** on the page General to stop this.
+
 Everything else happens only because you ask for it: a link opens in a browser, or a folder you chose is synced by your own tool.
 
 ## What stays on your computer

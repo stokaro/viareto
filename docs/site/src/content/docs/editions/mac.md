@@ -11,7 +11,7 @@ Viareto for the Mac comes from the App Store or from [viareto.com](https://viare
 | Free with two browsers or profiles | Yes | Yes |
 | Trial of everything | 14 days, started through the App Store | 14 days, without an account |
 | Full version | Purchase with your Apple Account | License key by email, paid through Paddle |
-| Updates | By the App Store | Separate from the App Store |
+| Updates | By the App Store | [By Viareto itself](#updates-of-the-download), after you confirm |
 | Profiles of Chrome, Chromium, Brave, and Vivaldi | Yes, after you allow access to the folder | Yes |
 | Profiles of Firefox, Edge, and others | With [a script](/guides/profiles/#app-store-edition-the-script-for-other-browsers) that you allow once | Yes |
 | Private windows, new windows, launch arguments | With the same script | Yes |
@@ -20,6 +20,12 @@ Viareto for the Mac comes from the App Store or from [viareto.com](https://viare
 | Condition for the window title | No | Yes, after you allow it |
 | Workspaces of Slack | Links with the identifier of the workspace | All workspaces you are signed in to |
 | Commands in a terminal | No | Yes, with [`viareto-cli`](/reference/command-line/) |
+
+## Updates of the download
+
+Some time after the first start Viareto asks if it may check for a new version once a day. **Check for updates automatically** on the page General turns this on and off. **Check Now…** next to the version checks at once.
+
+When there is a new version, the menu of the icon names it at the top. Viareto shows what has changed and installs it only after you confirm. If a link waits for your answer then, Viareto first lets you answer. The default browser, your settings, your license, and a trial stay as they are.
 
 ## One at a time
 

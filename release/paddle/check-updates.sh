@@ -131,10 +131,6 @@ plutil -replace CFBundleIdentifier -string com.example.updates "$browser/Content
 plutil -replace LSUIElement -bool true "$browser/Contents/Info.plist"
 plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"Web","CFBundleURLSchemes":["http","https"]}]' \
     "$browser/Contents/Info.plist"
-# The picker offers only what opens pages from files and from other devices.
-plutil -replace NSUserActivityTypes -json '["NSUserActivityTypeBrowsingWeb"]' "$browser/Contents/Info.plist"
-plutil -replace CFBundleDocumentTypes -json '[{"CFBundleTypeRole":"Viewer","LSItemContentTypes":["public.html"]}]' \
-    "$browser/Contents/Info.plist"
 codesign --force --sign - "$browser"
 "$register" -f "$browser"
 mkdir -p "$data"
@@ -143,7 +139,8 @@ cat >"$data/settings.json" <<'END'
   "schema_version": 1,
   "language": "en",
   "primary": { "type": "browser", "browser": "com.example.updates" },
-  "links": { "expand": false }
+  "links": { "expand": false },
+  "browsers": [{ "target": { "type": "browser", "browser": "com.example.updates" }, "shown": true }]
 }
 END
 touch "$work/links"
