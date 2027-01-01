@@ -1003,7 +1003,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "Sold in the Mac App Store, with a trial as a direct download.",
         platforms: [
             planned(
-                "Mac App Store package and separate universal disk image for Paddle. Neither channel has shipped",
+                "Mac App Store package and separate universal disk image for Paddle",
                 40,
             ),
             built("Installer for one user and an archive. The Microsoft Store edition is planned"),
@@ -1034,7 +1034,7 @@ pub const FEATURES: &[Feature] = &[
         reference: "The store version updates through the store. The trial does not update itself.",
         platforms: each(
             46,
-            "Mac App Store updates. The direct edition has an updater that asks the user and checks signatures. No feed is public yet",
+            "Mac App Store updates. The direct edition has an updater that asks the user and checks signatures",
             "Microsoft Store updates. Updates for the installer depend on the distribution decision",
             "Package repositories and the update path for portable archives",
         ),
