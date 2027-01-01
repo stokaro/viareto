@@ -18,6 +18,8 @@
 
 ## Ask or report
 
-Open an [issue](https://github.com/stokaro/viareto/issues/new). Everybody can read it, so leave out private links. "Show Report…" on the page Advanced makes a text about your computer without links, rules or names, which you can read before you copy it.
+Write to [ask@stokaro.com](mailto:ask@stokaro.com). That is also the place for a question about the purchase or about something private.
+
+For a bug or an idea you can open an [issue](https://github.com/stokaro/viareto/issues/new) instead. Everybody can read it, so leave out private links. "Show Report…" on the page Advanced makes a text about your computer without links, rules or names, which you can read before you copy it.
 
 [privacy.md](privacy.md) says what Viareto stores and what leaves your computer.
