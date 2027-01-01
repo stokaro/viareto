@@ -7,6 +7,7 @@ The owner chose the store channels and the price model on December 28, 2026 and 
 | Platform | Channel | Price model | Installation and updates |
 | --- | --- | --- | --- |
 | macOS | Mac App Store | Free mode, an optional 14-day trial and a one-time purchase | Plan for a sandboxed application signed for the store and updated through it. [#40](https://github.com/stokaro/viareto/issues/40) covers the bundle and the capabilities of the sandbox. |
+| macOS | [Direct download with Paddle](../../release/paddle/README.md) | Free mode and one payment for an offline key | Developer ID disk image, manual updates. |
 | Windows | Microsoft Store | Free mode, an optional 14-day trial and a one-time purchase | Plan for store installation and updates. The package identity, signing arrangements and supported Windows versions still need confirmation. [#179](https://github.com/stokaro/viareto/issues/179) covers incoming shares in a packaged edition. |
 | Linux | [Distribution packages and portable archives](linux-packages.md) | Free, with no trial or purchase | Install the GTK or Plasma shell, or both. Packages use the distribution's libraries. Repository delivery, package signing and the update path for archives remain open in [#46](https://github.com/stokaro/viareto/issues/46). |
 
@@ -14,7 +15,9 @@ The owner chose the store channels and the price model on December 28, 2026 and 
 
 A user can choose up to two browsers or profiles in total. For example, a personal profile and a work profile in one browser use both places. A user can also choose two different browsers. Only choices the platform supports are available. The [sandboxed Mac build](../development.md#try-the-macos-sandbox) opens profiles of [Chrome, Chromium, Brave and Vivaldi](mac-browser-profiles.md), and those of Firefox and Edge once the user has added a script.
 
-A user can start 14 days of full access in Settings. Settings shows the end date and says when the trial has ended. Without a purchase, the two-choice limit returns and custom rules become inactive. Links open without trial reminders.
+The download from the website has the same limit and unlocks with a key by email. It has no trial. Its purchase and the Mac App Store purchase are separate.
+
+In the stores a user can start 14 days of full access in Settings. Settings shows the end date and says when the trial has ended. Without a purchase, the two-choice limit returns and custom rules become inactive. Links open without trial reminders.
 
 A one-time purchase removes the two-choice limit and enables custom rules. [#47](https://github.com/stokaro/viareto/issues/47) covers the store implementation. A link must still open while a purchase is pending, offline or after a refund. Keep the saved choices and rules so restoring a purchase can make them available again. Never prompt for payment while handling a link.
 
@@ -22,11 +25,11 @@ The Linux application and CLI have neither limit and no purchase flow. The purch
 
 ## What the repository builds today
 
-- The [macOS development disk image](../development.md#package-for-macos) has a universal application. Ordinary CI has no developer signature. A maintainer can explicitly request a separate signing and notarization check. That workflow keeps a verification report. The signed image stays on the temporary runner. A tag push does not request signing. This keeps the signed public application on the store channel.
+- The [macOS development disk image](../development.md#package-for-macos) has a universal application. Ordinary CI has no developer signature. A maintainer can explicitly request a separate signing and notarization check. That workflow keeps a verification report. The signed image stays on the temporary runner. A tag push does not request signing. The development image has no purchase controls. Never distribute it as the paid download.
 - A [Windows installer and an archive](windows-packages.md) already exist. The decision to sell through the Microsoft Store leaves open whether either download will be offered to users outside the store, with which features, signature, terms and update path.
 - The [Linux packages](../development.md#packages-for-linux) are tested on both architectures. CI artifacts are development builds. A package repository and a portable updater would need their own delivery and verification. The [offline update trial](updates.md) compares options for the archives.
 - The [sandboxed macOS development build](../development.md#try-the-macos-sandbox) has its own entitlements and a separate build directory. It exercises restrictions without a developer identity.
-- The [package for the Mac App Store](../development.md#package-for-the-mac-app-store) has the free mode, the trial and the [purchase](store-purchases.md#what-is-built). All other builds are unrestricted. The Microsoft Store edition exists only in [tests](../development.md#trying-free-mode-in-tests). The workflows here do not submit applications, sell licenses or publish releases.
+- The [package for the Mac App Store](../development.md#package-for-the-mac-app-store) has the free mode, the trial and the [purchase](store-purchases.md#what-is-built). The [Paddle package](../../release/paddle/README.md) has a separate offer and offline activation. Other builds are unrestricted. The Microsoft Store edition exists only in [tests](../development.md#trying-free-mode-in-tests). The workflows here do not submit applications, sell licenses or publish releases.
 
 ## Public names and development identifiers
 
@@ -50,7 +53,7 @@ Check the name and identifiers in [App Store Connect](https://developer.apple.co
 | --- | --- |
 | What does the purchase cost and how is it restored? Does it carry between stores? | [#3](https://github.com/stokaro/viareto/issues/3) for decisions and [#47](https://github.com/stokaro/viareto/issues/47) for implementation |
 | Which Windows package identity and minimum Windows version will the store use? Are the names available in the target markets? | [#3](https://github.com/stokaro/viareto/issues/3), including the store and trademark checks |
-| Which direct downloads will be offered? After choosing the channels, decide whether any of them need a built-in updater. | [#3](https://github.com/stokaro/viareto/issues/3) and [#46](https://github.com/stokaro/viareto/issues/46) |
+| Which Windows and Linux downloads will be offered? After choosing the channels, decide whether any of them need a built-in updater. | [#3](https://github.com/stokaro/viareto/issues/3) and [#46](https://github.com/stokaro/viareto/issues/46) |
 | What are the final source licenses, the terms for buyers and the rights contributors grant? | [The licensing proposal](licensing.md) and [#3](https://github.com/stokaro/viareto/issues/3) |
 
 The store price model leaves the existing licenses and contribution terms unchanged. A future purchase or reminder must never delay opening a link. The sandboxed build must tell the user which browser capabilities it can actually provide.

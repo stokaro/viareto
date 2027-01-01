@@ -1,4 +1,4 @@
-//! Calls the adapter for StoreKit, `store/Store.swift`.
+//! Calls the one Swift purchase adapter linked into this edition.
 
 use std::cell::OnceCell;
 use std::rc::Rc;

@@ -13,6 +13,8 @@ const TRIAL: &str = "trial";
 const START_TRIAL: &str = "start-trial";
 const BUY: &str = "buy";
 const RESTORE: &str = "restore-purchase";
+#[cfg(any(test, paddle))]
+const ACTIVATE: &str = "activate-license";
 const ASK_AGAIN: &str = "ask-for-price";
 const SHOW_OFFER: &str = "show-offer";
 
@@ -38,12 +40,36 @@ pub(super) fn add(
                 text,
             )]));
         }
+        #[cfg(any(test, paddle))]
+        Edition::Store { .. } if seen.shop.checkout.is_some() => {
+            sections.insert(0, Section::new(vec![direct(&seen.shop)]));
+        }
         Edition::Store { .. } => {
             let mut rows: Vec<Row> = trial(seen, moment).into_iter().collect();
             rows.push(purchase(&seen.shop, &store));
             sections.insert(0, Section::new(rows));
         }
     }
+}
+
+/// Only an explicit press of Paste License Key reads the clipboard.
+#[cfg(any(test, paddle))]
+fn direct(shop: &Shop) -> Row {
+    let ready = shop.waits.is_none();
+    let (tone, text) = match shop.last {
+        Some(Answer::Nothing) => (Tone::Warning, say!("direct-invalid")),
+        Some(Answer::Failed(_)) => (Tone::Warning, say!("direct-failed")),
+        _ => (Tone::Plain, say!("direct-terms")),
+    };
+    let buttons = vec![
+        Button::new(BUY, say!("direct-buy")).enabled(ready),
+        Button::new(ACTIVATE, say!("direct-activate")).enabled(ready),
+    ];
+    Row::new(
+        PURCHASE,
+        say!("store-full-title"),
+        shell::note(tone, text, buttons),
+    )
 }
 
 /// Without the price there is no offer: the terms have to say what everything
@@ -145,6 +171,8 @@ pub(super) fn pressed(key: &str) -> Option<Ask> {
         START_TRIAL => Some(Ask::Trial),
         BUY => Some(Ask::Buy),
         RESTORE => Some(Ask::Restore),
+        #[cfg(any(test, paddle))]
+        ACTIVATE => Some(Ask::Restore),
         ASK_AGAIN => Some(Ask::Price),
         _ => None,
     }

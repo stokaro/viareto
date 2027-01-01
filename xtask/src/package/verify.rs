@@ -183,23 +183,44 @@ fn on_this_mac(folder: &Path) -> Result<Report> {
     if !cfg!(target_os = "macos") {
         return Err("the package for macOS can only be checked on macOS".into());
     }
-    let package = find(folder, ".dmg")?;
+    check_image(folder, &find(folder, ".dmg")?, false)
+}
+
+/// A release build verifies the mounted image without installing it. The
+/// installation suite writes settings and expects unrestricted custom rules.
+pub(super) fn paddle_image(folder: &Path, package: &Path) -> Result<()> {
+    let report = check_image(folder, package, true)?;
+    println!("{}", report.text);
+    if result(&report)["failed"]
+        .as_array()
+        .is_none_or(|failed| !failed.is_empty())
+    {
+        return Err("Paddle disk image verification failed".into());
+    }
+    Ok(())
+}
+
+fn check_image(folder: &Path, package: &Path, paddle: bool) -> Result<Report> {
     let script = folder.join("verify-macos.sh");
     fs::write(&script, include_str!("verify-macos.sh"))?;
     let settings = folder.join("verify-settings.json");
     fs::write(&settings, SETTINGS)?;
     let kept = folder.join(KEPT);
     fs::create_dir_all(&kept)?;
-    let output = Command::new("/bin/bash")
+    let mut verify = Command::new("/bin/bash");
+    verify
         .arg(&script)
-        .arg(&package)
+        .arg(package)
         .args([env!("CARGO_PKG_VERSION"), OLDEST])
         .arg(&settings)
-        .arg(&kept)
-        .output();
+        .arg(&kept);
+    if paddle {
+        verify.arg("paddle").env_remove("VIARETO_TEST_SCREEN");
+    }
+    let output = verify.output();
     fs::remove_file(&script)?;
     fs::remove_file(&settings)?;
-    this_machine(&package, said(&output?), &kept)
+    this_machine(package, said(&output?), &kept)
 }
 
 /// The two archives each contain their own copy of the public

@@ -10,7 +10,7 @@ pub enum Wish {
     Price,
     Trial,
     Buy,
-    /// A purchase of the same account from another computer.
+    /// Restore through the store or apply a copied key in a direct download.
     Restore,
 }
 
@@ -54,6 +54,9 @@ pub enum Price {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shop {
+    /// Fixed at build time. The App Store package has no checkout destination.
+    #[cfg(any(test, paddle))]
+    pub checkout: Option<&'static str>,
     pub price: Price,
     /// The store has not answered this one yet.
     pub waits: Option<Wish>,

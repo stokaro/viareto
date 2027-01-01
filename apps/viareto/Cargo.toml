@@ -14,6 +14,8 @@ gtk = ["dep:viareto-platform-linux"]
 plasma = ["dep:viareto-platform-kde"]
 # The edition that the Mac App Store sells: a free mode, a trial and a purchase.
 mac-app-store = ["viareto-platform-macos/mac-app-store"]
+# Only paddle-package supplies the offline adapter and the public checkout URL.
+paddle = ["viareto-platform-macos/billing", "viareto-core/direct-offer"]
 # Drives the application with its windows, for the tests and pictures.
 probe = [
     "viareto-platform-macos/probe",
@@ -41,7 +43,7 @@ viareto-platform-windows.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 tempfile.workspace = true
-viareto-core = { workspace = true, features = ["fakes"] }
+viareto-core = { workspace = true, features = ["fakes", "direct-offer"] }
 viareto-ui-model = { workspace = true, features = ["samples"] }
 
 [target.'cfg(windows)'.dev-dependencies]

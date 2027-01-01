@@ -17,6 +17,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Options, Result, cargo_command, git, read, run, target_folder};
 
+pub use macos::paddle;
 pub use msix::msix;
 pub use store::store;
 pub use verify::verify;
@@ -134,11 +135,7 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
         return Err(format!("the packages for {target} cannot be made on this system").into());
     }
     let build = Build::read(root, &target)?;
-    let folder = folder(root, &target);
-    if folder.exists() {
-        fs::remove_dir_all(&folder)?;
-    }
-    fs::create_dir_all(&folder)?;
+    let folder = prepare(root, &target)?;
     let packages = if target == macos::TARGET {
         macos::packages(root, &build, &folder)?
     } else if is_windows {
@@ -147,11 +144,25 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
         linux::packages(root, &build, &folder)?
     };
     for package in packages {
-        let name = name_of(&package)?;
-        let sum = format!("{}  {name}\n", hash(&package)?);
-        fs::write(folder.join(format!("{name}.sha256")), sum)?;
-        println!("{}", package.display());
+        record(&folder, &package)?;
     }
+    Ok(())
+}
+
+fn prepare(root: &Path, target: &str) -> Result<PathBuf> {
+    let folder = folder(root, target);
+    if folder.exists() {
+        fs::remove_dir_all(&folder)?;
+    }
+    fs::create_dir_all(&folder)?;
+    Ok(folder)
+}
+
+fn record(folder: &Path, package: &Path) -> Result<()> {
+    let name = name_of(package)?;
+    let sum = format!("{}  {name}\n", hash(package)?);
+    fs::write(folder.join(format!("{name}.sha256")), sum)?;
+    println!("{}", package.display());
     Ok(())
 }
 

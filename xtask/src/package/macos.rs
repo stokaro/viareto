@@ -15,7 +15,7 @@ use super::{Build, notices, programs, put};
 use crate::bundle::{
     Edition, OLDEST, SHARE_CRATE, SHARE_PROGRAM, Signature, assemble, sign, sign_one,
 };
-use crate::{Result, cargo_command, run};
+use crate::{Result, cargo_command, run, target_folder};
 
 pub const TARGET: &str = "universal-apple-darwin";
 pub(super) const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
@@ -77,13 +77,104 @@ impl Notary {
     }
 }
 
+/// Keep the test checkout and the developer build out of the release folder.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Channel {
+    Development,
+    Sandbox,
+    Live,
+}
+
+impl Channel {
+    fn paddle(environment: &str) -> Result<Self> {
+        match environment {
+            "sandbox" => Ok(Self::Sandbox),
+            "live" => Ok(Self::Live),
+            _ => Err("set PADDLE_ENV to sandbox or live".into()),
+        }
+    }
+
+    fn target(self) -> &'static str {
+        match self {
+            Self::Development => TARGET,
+            Self::Sandbox => "paddle-macos-sandbox",
+            Self::Live => "paddle-macos",
+        }
+    }
+
+    fn check(self, build: &Build, credentials: &Credentials) -> Result<()> {
+        match self {
+            Self::Sandbox if credentials.identity.is_some() => {
+                Err("remove signing credentials for the Paddle sandbox build".into())
+            }
+            Self::Live if credentials.notary.is_none() => {
+                Err("a live Paddle build requires Developer ID signing and notarization".into())
+            }
+            Self::Live if build.is_dirty || build.version.contains(['-', '+']) => {
+                Err("a live Paddle build requires a clean checkout and a release version".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn name(self, version: &str, credentials: &Credentials) -> String {
+        match self {
+            Self::Development => name(version, credentials),
+            Self::Sandbox => format!("Viareto-{version}-paddle-sandbox-unsigned.dmg"),
+            Self::Live => format!("Viareto-{version}-paddle.dmg"),
+        }
+    }
+}
+
+pub fn paddle(root: &Path) -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        return Err("the Paddle disk image can only be made on macOS".into());
+    }
+    let channel = Channel::paddle(&std::env::var("PADDLE_ENV").unwrap_or_default())?;
+    let build = Build::read(root, channel.target())?;
+    let folder = super::prepare(root, channel.target())?;
+    let package = disk_image(root, &build, &folder, channel)?;
+    super::record(&folder, &package)
+}
+
 pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf>> {
+    Ok(vec![disk_image(root, build, folder, Channel::Development)?])
+}
+
+/// As in the ordinary disk image, the app hosts no App Intents. The
+/// Shortcuts extension is a separate executable. Only the desktop binary
+/// links the license adapter.
+fn direct_programs(
+    root: &Path,
+    target: &str,
+    architecture: &str,
+    channel: Channel,
+) -> Result<PathBuf> {
+    let dir = target_folder(root).join(format!("{}-build", channel.target()));
+    let mut cargo = cargo_command();
+    cargo
+        .args(["build", "--locked", "--release", "--target", target])
+        .args(["-p", "viareto", "-p", "viareto-cli", "-p", SHARE_CRATE])
+        .args(["--features", "viareto/paddle", "--target-dir"])
+        .arg(&dir)
+        .env("MACOSX_DEPLOYMENT_TARGET", OLDEST);
+    crate::paddle::adapter(root, architecture, &mut cargo)?;
+    run(root, &mut cargo)?;
+    Ok(dir.join(target).join("release"))
+}
+
+fn disk_image(root: &Path, build: &Build, folder: &Path, channel: Channel) -> Result<PathBuf> {
     let credentials = Credentials::read(|name| std::env::var(name).ok())?;
+    channel.check(build, &credentials)?;
     let work = folder.join("work");
     let both = work.join("programs");
     fs::create_dir_all(&both)?;
     let mut built = Vec::new();
-    for target in TARGETS {
+    for (target, architecture) in TARGETS.into_iter().zip(ARCHITECTURES) {
+        if channel != Channel::Development {
+            built.push(direct_programs(root, target, architecture, channel)?);
+            continue;
+        }
         built.push(programs(
             root,
             target,
@@ -141,7 +232,10 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
             .args(["-s", "/Applications"])
             .arg(image.join("Applications")),
     )?;
-    let package = folder.join(name(&build.file_version(), &credentials));
+    // A failed notarization or check must not leave a release-looking image
+    // beside a checksum. Only move it out of work once it has passed.
+    let name = channel.name(&build.file_version(), &credentials);
+    let package = work.join(&name);
     create(root, &image, &package)?;
     if credentials.identity.is_some() {
         sign_one(root, &package, &[], &signature)?;
@@ -149,8 +243,13 @@ pub fn packages(root: &Path, build: &Build, folder: &Path) -> Result<Vec<PathBuf
     if let Some(notary) = &credentials.notary {
         notary.check(root, &package, &package)?;
     }
+    if channel != Channel::Development {
+        super::verify::paddle_image(&work, &package)?;
+    }
+    let output = folder.join(name);
+    fs::rename(package, &output)?;
     fs::remove_dir_all(&work)?;
-    Ok(vec![package])
+    Ok(output)
 }
 
 /// The name of the image says what macOS thinks of it.
@@ -222,6 +321,43 @@ mod tests {
         );
         assert!(read(&key).is_err());
         assert!(read(&[identity, key[0]]).is_err());
+    }
+
+    #[test]
+    fn paddle_keeps_test_images_separate_and_requires_notarization_for_live() {
+        let unsigned = read(&[]).unwrap();
+        let identity = ("VIARETO_SIGN_IDENTITY", "Developer ID Application: A");
+        let signed = read(&[identity]).unwrap();
+        let notarized = read(&[
+            identity,
+            ("VIARETO_NOTARY_KEY", "a.p8"),
+            ("VIARETO_NOTARY_KEY_ID", "id"),
+            ("VIARETO_NOTARY_ISSUER", "issuer"),
+        ])
+        .unwrap();
+        let build = super::super::tests::build("1.2.3");
+        let live = Channel::paddle("live").unwrap();
+        let test = Channel::paddle("sandbox").unwrap();
+        for other in ["", "production", "test", "Live"] {
+            assert!(Channel::paddle(other).is_err());
+        }
+        assert_ne!(live.target(), test.target());
+        assert_ne!(live.target(), TARGET);
+        assert!(live.check(&build, &unsigned).is_err());
+        assert!(live.check(&build, &signed).is_err());
+        assert!(live.check(&build, &notarized).is_ok());
+        assert!(test.check(&build, &unsigned).is_ok());
+        assert!(test.check(&build, &notarized).is_err());
+        assert_eq!(live.name("1.2.3", &notarized), "Viareto-1.2.3-paddle.dmg");
+        assert_eq!(
+            test.name("1.2.3", &unsigned),
+            "Viareto-1.2.3-paddle-sandbox-unsigned.dmg"
+        );
+        let mut dirty = build.clone();
+        dirty.is_dirty = true;
+        assert!(live.check(&dirty, &notarized).is_err());
+        let beta = super::super::tests::build("1.3.0-beta");
+        assert!(live.check(&beta, &notarized).is_err());
     }
 
     #[test]

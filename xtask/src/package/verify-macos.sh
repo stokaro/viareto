@@ -2,7 +2,7 @@
 # Looks into the disk image for macOS. On a machine where nobody works it also
 # installs the application, opens links, upgrades it and removes it.
 #
-# usage: verify-macos.sh IMAGE VERSION OLDEST SETTINGS KEPT
+# usage: verify-macos.sh IMAGE VERSION OLDEST SETTINGS KEPT [paddle]
 #
 # SETTINGS has the rules for the links. What explains a failure goes to KEPT.
 #
@@ -13,6 +13,8 @@ version=$2
 oldest=$3
 settings=$4
 kept=$5
+channel=${6:-development}
+prepared=
 number=${version%%[-+]*}
 work=$(mktemp -d)
 volume=$work/volume
@@ -24,10 +26,12 @@ echo "system macOS $(sw_vers -productVersion) $(uname -m)"
 data="$HOME/Library/Application Support/Viareto"
 browser() { echo "/Applications/Viareto Test Browser $1.app"; }
 clean() {
-    cp "$log" "$kept/" 2>/dev/null
-    # As browsers of macOS do, they stay after a link.
-    pkill -f "^/Applications/Viareto Test Browser "
-    rm -rf "$(browser first)" "$(browser second)"
+    if [ -n "$prepared" ]; then
+        cp "$log" "$kept/" 2>/dev/null
+        # As browsers of macOS do, they stay after a link.
+        pkill -f "^/Applications/Viareto Test Browser "
+        rm -rf "$(browser first)" "$(browser second)"
+    fi
     hdiutil detach -quiet "$volume" 2>/dev/null
     rm -rf "$work"
 }
@@ -139,6 +143,22 @@ starts() {
         done
     done
 }
+has_checkout() {
+    local architecture program="$work/desktop" libraries
+    [ -n "${VIARETO_CHECKOUT_URL:-}" ] || return 1
+    for architecture in arm64 x86_64; do
+        lipo "$app/Contents/MacOS/viareto" -thin "$architecture" -output "$program" || return 1
+        # The preference key identifies the Swift adapter. The checkout
+        # URL is used only by the Rust code for the direct purchase.
+        LC_ALL=C grep -aFq "ViaretoPaddle.v1.$PADDLE_ENV" "$program" ||
+            { echo "No $PADDLE_ENV license adapter in $architecture"; return 1; }
+        LC_ALL=C grep -aFq "$VIARETO_CHECKOUT_URL" "$program" ||
+            { echo "No checkout in $architecture"; return 1; }
+        libraries=$(otool -L "$program") || return 1
+        [[ $libraries != *"/StoreKit.framework/"* ]] ||
+            { echo "Unexpected StoreKit in $architecture"; return 1; }
+    done
+}
 is_accepted() { spctl --assess --type execute --verbose=2 "$app" 2>&1 | grep 'source=Notarized Developer ID'; }
 
 step "the image opens" open_image || exit 0
@@ -152,6 +172,9 @@ step "Services and Shortcuts have their translations" has_translations
 step "the notices are there" has_notices
 step "the signature is complete" is_signed
 step "the programs start" starts
+if [ "$channel" = paddle ]; then
+    step "only the direct checkout is linked into both slices" has_checkout
+fi
 case $image in
 *-unsigned.dmg | *-not-notarized.dmg) ;;
 *)
@@ -160,7 +183,7 @@ case $image in
     ;;
 esac
 
-[ -n "${VIARETO_TEST_SCREEN:-}" ] || exit 0
+[ "$channel" != paddle ] && [ -n "${VIARETO_TEST_SCREEN:-}" ] || exit 0
 [ ! -e "$installed" ] || { echo "FAILED to install, because $installed is there already"; exit 0; }
 
 # Two browsers that write down what they get.
@@ -259,6 +282,7 @@ leaves_what_the_docs_say() {
         -e 'Library/Application Scripts/com.stokaro.viareto.shortcuts' "$work/left"
 }
 
+prepared=true
 step "two browsers for the test" prepare || exit 0
 step "an older build installs" older
 step "macOS lists it as a browser" is_listed

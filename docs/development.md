@@ -40,6 +40,7 @@ cargo xtask bundle                # target/bundle/Viareto.app, for development o
 cargo xtask sandbox               # target/sandbox/Viareto.app, to try the macOS App Sandbox
 cargo xtask package               # the packages for users of this system
 cargo xtask store-package         # the package for the Mac App Store
+cargo xtask paddle-package        # direct Mac download, requires public configuration
 cargo xtask msix                  # build and check a development MSIX on Windows
 cargo xtask verify-package        # look into them, install, use and remove them
 cargo xtask gui-capture           # pictures of every window, see screenshots/README.md
@@ -305,7 +306,7 @@ These variables sign the image. The end of the name says what is missing: `-unsi
 
 The [signing check](../.github/workflows/release.yml) starts only on a [manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). A maintainer can choose **Actions → Verify macOS signing → Run workflow** and select a trusted revision. A push, including a version tag, cannot start this job. When a maintainer dispatches it for a tag, the existing check still requires the tag to match `vVERSION`.
 
-The temporary runner builds, signs, notarizes and checks the image. Only the JSON verification report is retained as `viareto-universal-apple-darwin-verification` for 14 days. [Repository readers can download artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts), so the signed image stays on the runner. The [public channel](decisions/editions.md) is the Mac App Store. The job uses these secrets from the environment `release`:
+The temporary runner builds, signs, notarizes and checks the image. Only the JSON verification report is retained as `viareto-universal-apple-darwin-verification` for 14 days. [Repository readers can download artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts), so the signed image stays on the runner. Only the [separate Paddle package](../release/paddle/README.md) makes a disk image with purchase controls. The job uses these secrets from the environment `release`:
 
 | Secret | Value |
 | --- | --- |
@@ -327,6 +328,10 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns Viareto.iconset -o apps/viareto/macos/Viareto.icns
 ```
+
+## Direct download with Paddle
+
+The [release guide](../release/paddle/README.md) covers the test key, the checkout page, email delivery, sandbox purchases and the live Developer ID image. Run `node --test release/paddle/service/service.test.mjs` on any host with Node.js 24.2 or newer. On macOS, `bash release/paddle/check-macos.sh` also builds both slices and exercises offline activation with a temporary key.
 
 ## Package for the Mac App Store
 

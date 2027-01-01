@@ -108,10 +108,6 @@ pub fn bundle(root: &Path, options: &Options, edition: Edition) -> Result<()> {
     };
     let mut cargo = cargo_with_options(options, &args)?;
     cargo.env("MACOSX_DEPLOYMENT_TARGET", edition.minimum());
-    cargo
-        .env_remove("VIARETO_APP_INTENTS")
-        .env_remove("VIARETO_SWIFT_RUNTIME")
-        .env_remove("VIARETO_STORE_KIT");
     let actions = if edition == Edition::Standard {
         None
     } else {

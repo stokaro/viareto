@@ -18,7 +18,7 @@
 
 mod native;
 pub mod share;
-#[cfg(feature = "mac-app-store")]
+#[cfg(feature = "billing")]
 pub mod store;
 
 use std::fmt;
