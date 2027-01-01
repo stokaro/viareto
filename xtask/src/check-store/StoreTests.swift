@@ -61,11 +61,14 @@ final class StoreTests: XCTestCase {
         return (Store(defaults: defaults, tell: ears.tell), ears)
     }
 
-    /// Waits for the thing itself. The limit is only for a store that hangs.
+    /// Waits for the thing itself. The limit is only for a store that hangs: on
+    /// a busy Mac the local one has needed 55 seconds for a purchase and 19 for
+    /// the word about a refund.
     private func wait(
         _ what: String, _ ears: Ears, line: UInt = #line, until isThere: () -> Bool
     ) async throws {
-        for _ in 0..<100 {
+        let limit = Date(timeIntervalSinceNow: 180)
+        while Date() < limit {
             if isThere() { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
