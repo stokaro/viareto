@@ -175,6 +175,7 @@ has_updater() {
     LC_ALL=C grep -aFq ViaretoUpdates "$app/Contents/MacOS/viareto" || { echo "no adapter"; return 1; }
     is "$(value $info SUPublicEDKey)" "$VIARETO_UPDATE_PUBLIC_KEY" &&
         is "$(value $info SURequireSignedFeed)" true &&
+        is "$(value $info SURequireFeedBundleIdentifier)" true &&
         is "$(value $info SUVerifyUpdateBeforeExtraction)" true &&
         is "$(value $info SUAllowsAutomaticUpdates)" false &&
         is "$(value $info SUEnableSystemProfiling)" false || return 1

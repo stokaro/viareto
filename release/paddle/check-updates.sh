@@ -131,6 +131,9 @@ plutil -replace CFBundleIdentifier -string com.example.updates "$browser/Content
 plutil -replace LSUIElement -bool true "$browser/Contents/Info.plist"
 plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"Web","CFBundleURLSchemes":["http","https"]}]' \
     "$browser/Contents/Info.plist"
+# The picker offers what opens web pages, too.
+plutil -replace CFBundleDocumentTypes -json '[{"CFBundleTypeRole":"Viewer","LSItemContentTypes":["public.html"]}]' \
+    "$browser/Contents/Info.plist"
 codesign --force --sign - "$browser"
 "$register" -f "$browser"
 mkdir -p "$data"
@@ -217,11 +220,16 @@ sleep 5
 driver missing "Install Update"
 settings
 driver see "Viareto $new is available"
+driver scroll 1
+sleep 1
 picture found
 note "a new version that it finds by itself waits for the user"
 
 # The user installs it while a link waits for an answer.
 driver press "Show Update…"
+driver see "Install Update"
+sleep 2
+picture offer
 driver press "Install Update"
 driver see "Install and Relaunch"
 picture ready
@@ -258,7 +266,7 @@ python3 -I - "$work/requests" "$name" "$old" "$new" <<'END'
 import json, re, sys
 log, image, old, new = sys.argv[1:]
 notes = image.removesuffix(".dmg")
-paths = {"/mac.xml", "/" + image, f"/{notes}.md", f"/{notes}.ru.md"}
+paths = {"/mac.xml", "/" + image, f"/{notes}.en.md", f"/{notes}.ru.md"}
 known = {"host", "user-agent", "accept", "accept-language", "accept-encoding",
          "connection", "cache-control", "pragma", "if-modified-since", "range", "priority"}
 requests = [json.loads(line) for line in open(log)]

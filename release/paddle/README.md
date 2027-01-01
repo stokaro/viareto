@@ -92,7 +92,7 @@ Never put the private half into the repository, CI or a server. Without the key 
    | File | On the website | What it is |
    | --- | --- | --- |
    | `updates/mac.xml` | `/updates/mac.xml` | The feed. The next version replaces it |
-   | `updates/Viareto-<version>-paddle.md` and `.ru.md` | `/updates/…` | What is new, for the window of the updater |
+   | `updates/Viareto-<version>-paddle.en.md` and `.ru.md` | `/updates/…` | What is new, for the window of the updater |
    | `changelog/<version>.json` | The source of `/changelog` | The version, the date, the image with its size and checksum, the oldest macOS and the notes in both languages |
 
 4. Publish them without any change. A single other byte makes the signature wrong, and then Viareto shows an error instead of the new version. Put the image online first, because the feed names it.

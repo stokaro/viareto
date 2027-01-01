@@ -114,6 +114,7 @@ impl Updates {
         settings += &text("SUPublicEDKey", &self.key);
         // Whoever can change the website still cannot offer anything.
         settings += &switch("SURequireSignedFeed", true);
+        settings += &switch("SURequireFeedBundleIdentifier", true);
         settings += &switch("SUVerifyUpdateBeforeExtraction", true);
         // The user sees what is new and confirms each version.
         settings += &switch("SUAllowsAutomaticUpdates", false);
@@ -261,8 +262,7 @@ pub fn feed(root: &Path, folder: &Path, image: &Path, version: &str, is_live: bo
     let mut texts = serde_json::Map::new();
     for language in LANGUAGES {
         let text = notes(root, version, language)?;
-        let middle = if language == "en" { "" } else { ".ru" };
-        fs::write(updates.join(format!("{stem}{middle}.md")), &text)?;
+        fs::write(updates.join(format!("{stem}.{language}.md")), &text)?;
         let body = text.split_once('\n').map_or("", |(_, body)| body.trim());
         texts.insert(language.to_owned(), body.into());
     }
@@ -313,7 +313,7 @@ fn check_feed(feed: &str, places: &Places, stem: &str, version: &str) -> Result<
         format!("<sparkle:version>{version}</sparkle:version>"),
         format!("<sparkle:minimumSystemVersion>{OLDEST}</sparkle:minimumSystemVersion>"),
         format!("url=\"{}{stem}.dmg\"", places.image),
-        format!(">{}{stem}.md</sparkle:releaseNotesLink>", places.site),
+        format!(">{}{stem}.en.md</sparkle:releaseNotesLink>", places.site),
         format!(">{}{stem}.ru.md</sparkle:releaseNotesLink>", places.site),
         format!("<sparkle:fullReleaseNotesLink>{CHANGES}<"),
         "<sparkle:bundleIdentifier>com.stokaro.viareto<".to_owned(),
@@ -385,6 +385,7 @@ mod tests {
             &format!("<key>SUFeedURL</key>\n\t<string>{FEED}</string>"),
             &format!("<key>SUPublicEDKey</key>\n\t<string>{KEY}</string>"),
             "<key>SURequireSignedFeed</key>\n\t<true/>",
+            "<key>SURequireFeedBundleIdentifier</key>\n\t<true/>",
             "<key>SUVerifyUpdateBeforeExtraction</key>\n\t<true/>",
             "<key>SUAllowsAutomaticUpdates</key>\n\t<false/>",
             "<key>SUEnableSystemProfiling</key>\n\t<false/>",
