@@ -28,4 +28,4 @@ Write to [ask@stokaro.com](mailto:ask@stokaro.com). That is also the place for a
 
 For a bug or an idea you can open an [issue](https://github.com/stokaro/viareto/issues/new) instead. Everybody can read it, so leave out private links. "Show Report…" on the page Advanced makes a text about your computer without links, rules or names, which you can read before you copy it.
 
-[privacy.md](privacy.md) says what Viareto stores and what leaves your computer.
+Read the [Privacy Policy](https://viareto.com/privacy) and the [technical guide to local storage](privacy.md).
