@@ -1,5 +1,7 @@
 # Development
 
+The documentation for users has [its own folder and commands](site/README.md).
+
 ## Toolchain and prerequisites
 
 Install [rustup](https://rustup.rs). The repository pins Rust **1.100.1** in `rust-toolchain.toml`; rustup selects it, with Clippy and rustfmt.
