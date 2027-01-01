@@ -7,7 +7,17 @@ use std::process::Command;
 use crate::{Result, bundle, read, run, target_folder};
 
 const SOURCE: &str = "crates/platform-macos/store/Paddle.swift";
-const FIXTURE: &str = "7a66c862312b37d9109e6154bbf48264d216e2fef4e71c91fa595008ebe7d125";
+const LEGACY_FIXTURE: &str = "7a66c862312b37d9109e6154bbf48264d216e2fef4e71c91fa595008ebe7d125";
+
+// A live release must explicitly select its own trust anchor. A sandbox
+// environment left over from a local check cannot supply the live key.
+fn key_variable(environment: &str) -> Result<&'static str> {
+    match environment {
+        "sandbox" => Ok("VIARETO_LICENSE_PUBLIC_KEY"),
+        "live" => Ok("VIARETO_LIVE_LICENSE_PUBLIC_KEY"),
+        _ => Err("PADDLE_ENV must be live or sandbox".into()),
+    }
+}
 
 /// A static page. No checkout state, credentials or URLs supplied by a buyer.
 fn valid_page(page: &str, live: bool) -> bool {
@@ -40,11 +50,8 @@ fn valid_page(page: &str, live: bool) -> bool {
 }
 
 fn settings(environment: &str, public: &str, page: &str) -> Result<String> {
-    let live = match environment {
-        "live" => true,
-        "sandbox" => false,
-        _ => return Err("PADDLE_ENV must be live or sandbox".into()),
-    };
+    let variable = key_variable(environment)?;
+    let live = environment == "live";
     if !valid_page(page, live) {
         return Err("VIARETO_CHECKOUT_URL must be an HTTPS page without parameters".into());
     }
@@ -53,11 +60,15 @@ fn settings(environment: &str, public: &str, page: &str) -> Result<String> {
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
         || public.bytes().all(|b| b == b'0')
-        || (live && public == FIXTURE)
     {
-        return Err(
-            "set VIARETO_LICENSE_PUBLIC_KEY to the 32-byte public key in lowercase hex".into(),
-        );
+        return Err(format!("set {variable} to the 32-byte public key in lowercase hex").into());
+    }
+    let test_key = include_str!("../../release/paddle/fixtures.txt")
+        .lines()
+        .next()
+        .ok_or("missing license test key")?;
+    if live && (public == LEGACY_FIXTURE || public == test_key) {
+        return Err("a live release cannot trust a public test fixture".into());
     }
     // Only validated literals go into Swift source. The checkout URL belongs to Rust.
     let bytes = (0..64)
@@ -73,7 +84,7 @@ fn settings(environment: &str, public: &str, page: &str) -> Result<String> {
 pub fn adapter(root: &Path, architecture: &str, cargo: &mut Command) -> Result<()> {
     let variable = |name| std::env::var(name).map_err(|_| format!("set {name} for paddle-package"));
     let environment = variable("PADDLE_ENV")?;
-    let public = variable("VIARETO_LICENSE_PUBLIC_KEY")?;
+    let public = variable(key_variable(&environment)?)?;
     let page = variable("VIARETO_CHECKOUT_URL")?;
     let source = settings(&environment, &public, &page)?;
     let dir = target_folder(root)
@@ -124,7 +135,7 @@ mod tests {
     #[test]
     fn only_a_public_key_and_environment_go_to_swift() {
         let page = "https://checkout.example/viareto/";
-        let swift = settings("sandbox", FIXTURE, page).unwrap();
+        let swift = settings("sandbox", LEGACY_FIXTURE, page).unwrap();
         assert!(swift.contains("ViaretoPaddle.v1.sandbox"));
         assert!(swift.contains("0x7a, 0x66"));
         assert!(!swift.contains(page));
@@ -132,14 +143,28 @@ mod tests {
             "",
             "private",
             &"0".repeat(64),
-            &FIXTURE.to_uppercase(),
+            &LEGACY_FIXTURE.to_uppercase(),
             &"a".repeat(63),
         ] {
             assert!(settings("sandbox", key, page).is_err());
         }
-        assert!(settings("production", FIXTURE, page).is_err());
-        assert!(settings("live", FIXTURE, "https://stokaro.com/viareto/").is_err());
+        assert!(settings("production", LEGACY_FIXTURE, page).is_err());
+        assert!(settings("live", LEGACY_FIXTURE, "https://stokaro.com/viareto/").is_err());
         assert!(settings("live", &"1".repeat(64), page).is_err());
+    }
+
+    #[test]
+    fn published_test_keys_cannot_be_used_for_live_packages() {
+        let fixtures = include_str!("../../release/paddle/fixtures.txt");
+        let key = fixtures.lines().next().unwrap();
+        let page = "https://viareto.com/buy";
+        assert!(settings("sandbox", key, page).is_ok());
+        assert!(settings("live", key, page).is_err());
+        assert_ne!(
+            key_variable("live").unwrap(),
+            key_variable("sandbox").unwrap()
+        );
+        assert!(settings("live", &"12".repeat(32), page).is_ok());
     }
 
     #[test]

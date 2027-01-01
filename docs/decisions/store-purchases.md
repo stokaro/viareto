@@ -8,7 +8,7 @@ The [adapter](../../crates/platform-macos/store/Store.swift) is a small class in
 
 The [Paddle download](../../release/paddle/README.md) uses the [offline verifier](../../crates/platform-macos/store/Paddle.swift). When the user presses "Start 14-Day Free Trial", it saves the Mac's current date and time in `UserDefaults`. Sandbox and live builds keep separate start dates. The same [trial clock](../../apps/viareto/src/trial.rs) counts 336 hours from that date across restarts. The trial works offline without an account or a price request. A local date cannot reliably prevent a reset if the user clears preferences or changes the clock.
 
-"Buy Online…" opens a fixed page through the same browser selection as Help. A completed Paddle transaction allows the delivery service to issue a signed key. The app verifies the key on paste and at launch. This edition has no StoreKit calls, activation server or automatic refund revocation.
+"Buy Online…" opens a fixed page through the same browser selection as Help. A completed Paddle transaction allows the delivery service to issue a signed key. The app verifies the Ed25519 signature on paste and at launch with the public key embedded at build time. The signature covers the format version, app, environment and a random license ID. The issuer and its private keys stay outside this repository. A key for a different product or environment cannot unlock Viareto. This edition has no StoreKit calls, activation server or automatic refund revocation.
 
 ### Mac App Store
 

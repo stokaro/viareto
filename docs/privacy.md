@@ -60,7 +60,7 @@ Viareto gets back whether the account has the purchase and when the trial began.
 
 In the direct Mac edition, "Start 14-Day Free Trial" saves the start date in your Mac preferences. The trial works offline without an account or a card. The date stays on this Mac, outside settings exports and shared folders.
 
-"Buy Online…" opens a fixed checkout page in your browser. The page uses Paddle for prices and payment. Viareto sends no browser choices, links or settings with the request. The order service checks the transaction with Paddle, records the transaction ID, customer ID and delivery status, and uses Resend to email your key. The email contains the key and its transaction ID.
+"Buy Online…" opens a fixed checkout page in your browser. The page uses Paddle for prices and payment. Viareto sends no browser choices, links or settings with the request. The order service checks the transaction with Paddle, records the transaction and customer IDs, product, price, verification key, random license ID and delivery status, and uses Resend to email your key. The license contains the random ID. Your email address and Paddle transaction ID stay out of the license.
 
 "Paste License Key" reads text from your clipboard when you press the button. The app verifies the key locally and keeps it in your Mac preferences outside settings exports and shared folders. It checks the saved key at startup without contacting a server. Keep your email and key private.
 
