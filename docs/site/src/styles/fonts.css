@@ -3,7 +3,8 @@
  *
  * Until a font is there, Arial stands in for it. Its size is changed so that
  * a text takes the same room in both, and nothing moves when the font comes.
- * Liberation Sans on Linux has the widths of Arial. */
+ * Liberation Sans on Linux has the widths of Arial. Signs that the fonts do not
+ * have, such as arrows, still come from the system. */
 @font-face {
   font-family: 'Bricolage Grotesque';
   src: url('../fonts/bricolage-grotesque.woff2') format('woff2');
@@ -24,6 +25,7 @@
   ascent-override: 102%;
   descent-override: 29.6%;
   line-gap-override: 0%;
+  unicode-range: U+20-24F, U+2010-2026;
 }
 @font-face {
   font-family: 'DM Sans stand-in';
@@ -33,6 +35,7 @@
   ascent-override: 95.8%;
   descent-override: 29.9%;
   line-gap-override: 0%;
+  unicode-range: U+20-24F, U+2010-2026;
 }
 @font-face {
   font-family: 'DM Sans stand-in';
@@ -42,4 +45,5 @@
   ascent-override: 97.7%;
   descent-override: 30.5%;
   line-gap-override: 0%;
+  unicode-range: U+20-24F, U+2010-2026;
 }
