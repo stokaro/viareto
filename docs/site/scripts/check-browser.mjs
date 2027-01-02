@@ -67,6 +67,13 @@ try {
       assert.equal(await page.locator('h1').count(), 1, `${path} has one title`);
       const canonical = await page.locator('link[rel=canonical]').getAttribute('href');
       assert.equal(canonical, `https://docs.viareto.com${path}`);
+      const early = await page.locator('link[rel=preload][as=font]').evaluateAll((links) => links.map((link) => link.href).sort());
+      const used = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return performance.getEntriesByType('resource').map(({ name }) => name).filter((name) => name.endsWith('.woff2')).sort();
+      });
+      assert.equal(early.length, 2, `${path} asks for its fonts at once`);
+      assert.deepEqual(used, early, `${path} loads each font once`);
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 900 });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits into ${width}`);
@@ -94,6 +101,61 @@ try {
     }
     await page.close();
   }));
+
+  // A browser keeps the fonts, so the next page has them at its first paint.
+  await page.goto('/');
+  for (const font of await page.locator('link[rel=preload][as=font]').evaluateAll((links) => links.map((link) => link.href))) {
+    const answer = await context.request.get(font);
+    assert.equal(answer.headers()['cache-control'], 'public, max-age=31536000, immutable', font);
+  }
+
+  // When the fonts and the pictures are late, the text does not move as they arrive.
+  await Promise.all(['/', '/guides/rules/', '/reference/settings/', '/start/default-browser/'].map(async (path) => {
+    const page = await open();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.route(/\.(woff2|webp)$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await page.addInitScript(() => {
+      globalThis.moved = 0;
+      new PerformanceObserver((list) => { for (const { value } of list.getEntries()) globalThis.moved += value; })
+        .observe({ type: 'layout-shift', buffered: true });
+    });
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);
+    const { moved, painted, loaded } = await page.evaluate(() => ({
+      moved: globalThis.moved,
+      painted: performance.getEntriesByName('first-contentful-paint')[0].startTime,
+      loaded: Math.min(...performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('.woff2')).map(({ responseEnd }) => responseEnd)),
+    }));
+    assert.ok(painted < loaded, `${path} shows its text before the fonts are there`);
+    assert.ok(moved < 0.01, `${path} moves by ${moved.toFixed(4)} when its fonts and pictures arrive`);
+    await page.close();
+  }));
+
+  // The head of a long table stays below the header of the site.
+  await Promise.all([1280, 390].map(async (width) => {
+    const page = await open();
+    await page.setViewportSize({ width, height: 700 });
+    for (const path of ['/reference/command-line/', '/reference/services/', '/reference/settings-file/', '/reference/conditions/']) {
+      await page.goto(path);
+      const { head, edge, top, bottom } = await page.evaluate(() => {
+        const tables = [...document.querySelectorAll('.sl-markdown-content table')];
+        const table = tables.reduce((a, b) => (b.offsetHeight > a.offsetHeight ? b : a));
+        scrollTo({ top: scrollY + table.getBoundingClientRect().top + table.offsetHeight / 2 - 200, behavior: 'instant' });
+        const bars = [...document.querySelectorAll('header.header, mobile-starlight-toc nav')].map((bar) => bar.getBoundingClientRect().bottom);
+        const box = table.getBoundingClientRect();
+        return { head: table.querySelector('th').getBoundingClientRect().top, edge: Math.max(...bars), top: box.top, bottom: box.bottom };
+      });
+      assert.ok(top < edge - 20 && bottom > edge + 60, `${path} at ${width}: the page is in the middle of the table`);
+      assert.ok(Math.abs(head - edge) <= 2, `${path} at ${width}: the head is at ${head}, the header ends at ${edge}`);
+    }
+    await shot(page, `table-${width}`);
+    await page.close();
+  }));
+  console.log('The fonts come early and move nothing, and the heads of tables stay in view.');
 
   // The search works only in the built site.
   await page.goto('/');

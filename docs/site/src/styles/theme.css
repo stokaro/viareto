@@ -1,8 +1,8 @@
 /* The colors of viareto.com for Starlight. Starlight names its grays from the
  * dark theme: `white` is the strongest text and `black` the page in both. */
 :root {
-  --sl-font: 'DM Sans', system-ui, sans-serif;
-  --display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --sl-font: 'DM Sans', 'DM Sans stand-in', system-ui, sans-serif;
+  --display: 'Bricolage Grotesque', 'Bricolage Grotesque stand-in', system-ui, sans-serif;
   --sl-content-width: 46rem;
   --sl-text-h1: clamp(2rem, 1.6rem + 1.6vw, 2.6rem);
   --sl-text-h2: 1.6rem;
@@ -191,10 +191,13 @@ h1,
   content: '';
 }
 
-/* Tables */
+/* Tables. The head of a long one stays below the header while its rows scroll.
+ * That needs a table that does not scroll by itself, also on a phone, so the
+ * long words in its cells break. `clip` keeps the round corners. */
 .sl-markdown-content table:not(.not-content *) {
-  width: max-content;
-  max-width: 100%;
+  display: table;
+  overflow: clip;
+  width: 100%;
   border: 1px solid var(--edge);
   border-radius: 0.75rem;
   border-spacing: 0;
@@ -202,13 +205,24 @@ h1,
   font-size: 0.95rem;
   line-height: 1.55;
 }
-@media (min-width: 50rem) { .sl-markdown-content table:not(.not-content *) { display: table; width: 100%; } }
 .sl-markdown-content :is(th, td):not(.not-content *) { padding: 0.65rem 1rem; border-bottom: 1px solid var(--edge); vertical-align: top; }
 .sl-markdown-content :is(th, td):first-child:not(.not-content *) { padding-inline-start: 1rem; }
 .sl-markdown-content :is(th, td):last-child:not(.not-content *) { padding-inline-end: 1rem; }
-.sl-markdown-content th:not(.not-content *) { background: var(--panel); color: var(--sl-color-white); font-size: 0.88rem; }
-.sl-markdown-content th:first-child:not(.not-content *) { border-start-start-radius: 0.7rem; }
-.sl-markdown-content th:last-child:not(.not-content *) { border-start-end-radius: 0.7rem; }
+.sl-markdown-content th:not(.not-content *) {
+  position: sticky;
+  z-index: 1;
+  top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height));
+  background: var(--panel);
+  color: var(--sl-color-white);
+  font-size: 0.88rem;
+}
+@media (max-width: 49.99rem) {
+  .sl-markdown-content table:not(.not-content *) { font-size: 0.88rem; }
+  .sl-markdown-content :is(th, td):is(*, :first-child, :last-child):not(.not-content *) { padding: 0.55rem 0.4rem; }
+  .sl-markdown-content :is(th, td):first-child:not(.not-content *) { padding-inline-start: 0.7rem; }
+  .sl-markdown-content td code:not(.not-content *) { padding-inline: 0.25em; font-size: 0.92em; }
+  .sl-markdown-content :is(td :is(.long, a[href^='https:']), td:nth-child(4) code):not(.not-content *) { overflow-wrap: anywhere; }
+}
 .sl-markdown-content tbody tr:last-child td:not(.not-content *) { border-bottom: 0; }
 
 .sl-markdown-content .starlight-aside { border: 0; border-radius: 0.75rem; }
@@ -250,15 +264,13 @@ h1,
   border-radius: 1rem;
   background: var(--stage);
 }
-.stage figure { display: grid; justify-items: center; gap: 0.6rem; margin: 0; }
+.stage figure { display: grid; justify-items: center; gap: 0.6rem; width: 100%; margin: 0; }
 .stage figcaption { color: var(--sl-color-gray-3); font-size: 0.88rem; }
-.shot { max-width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.shot { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .shot img {
   display: block;
-  width: auto;
-  max-width: 100%;
+  width: 100%;
   height: auto;
-  max-height: 34rem;
   border-radius: 0.6rem;
   filter: drop-shadow(0 0.5rem 0.9rem rgb(20 29 56 / 22%));
 }

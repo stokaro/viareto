@@ -49,6 +49,6 @@ Cloudflare builds the site when something in `docs/site` changes. After new capt
 
 ## Look and server
 
-The fonts and the colors are those of viareto.com (`src/styles`). The licenses of the fonts are beside them. `src/components` replaces some parts of Starlight: the title of the site and of a page, the links in the header, the start page and the end of a page. After an update of Starlight, look at these.
+The fonts and the colors are those of viareto.com (`src/styles`). The licenses of the fonts are beside them. The sizes of the stand-in fonts in `src/styles/fonts.css` belong to these files, so measure them again when a font changes. `src/components` replaces some parts of Starlight: the title of the site and of a page, the links in the header, the start page and the end of a page. After an update of Starlight, look at these.
 
 `wrangler.jsonc` describes the site for Cloudflare: static files from `dist`, without a program. `public/_headers` has the response headers. `npm run preview` serves the built site with both on this computer, and the browser check uses the same server. No request goes to another host.
