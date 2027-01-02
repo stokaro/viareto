@@ -21,9 +21,13 @@ const size = (image: ImageMetadata) => ({
   width: Math.round(image.width / points),
   height: Math.round(image.height / points),
 });
+// The button has the width of the picture from the start, so the page keeps its
+// place while the picture loads. 34rem is the largest height on a page.
+const { width, height } = size(light);
+const room = `width: min(100%, ${width}px, ${((34 * width) / height).toFixed(2)}rem)`;
 ---
 
-<button class="shot" type="button" title="Show it larger">
+<button class="shot" type="button" title="Show it larger" style={room}>
   <img {...size(light)} {alt} loading="lazy" decoding="async" class:list={{ 'dark:sl-hidden': dark }} />
   {dark && <img {...size(dark)} {alt} loading="lazy" decoding="async" class="light:sl-hidden" />}
 </button>

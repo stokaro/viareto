@@ -1,0 +1,9 @@
+---
+// The fonts come first, so that they are there when a page is painted.
+import Default from '@astrojs/starlight/components/Head.astro';
+import display from '../fonts/bricolage-grotesque.woff2?url';
+import text from '../fonts/dm-sans.woff2?url';
+---
+
+{[text, display].map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin />)}
+<Default />

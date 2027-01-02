@@ -3,6 +3,18 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, passthroughImageService } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
+// Marks code with a long piece in it, such as a path. The styles let only that
+// break anywhere in a table on a phone, so a short name stays in one piece.
+const longCode = {
+  name: 'viareto-long-code',
+  element: [{
+    filter: ['code'],
+    visit(node, context) {
+      if (/\S{15}/.test(context.textContent(node))) context.setProperty(node, 'className', ['long']);
+    },
+  }],
+};
+
 // There is one documentation, for the latest version, at the root of the site.
 export default defineConfig({
   site: 'https://docs.viareto.com',
@@ -11,11 +23,16 @@ export default defineConfig({
   image: { service: passthroughImageService() },
   vite: { resolve: { alias: { '~': fileURLToPath(new URL('./src', import.meta.url)) } } },
   integrations: [
+    {
+      name: 'viareto-markdown',
+      hooks: { 'astro:config:setup': ({ config }) => { config.markdown.processor.options.hastPlugins.push(longCode); } },
+    },
     starlight({
       title: 'Viareto docs',
       favicon: '/favicon.svg',
       components: {
         Footer: './src/components/Footer.astro',
+        Head: './src/components/Head.astro',
         Hero: './src/components/Hero.astro',
         PageTitle: './src/components/PageTitle.astro',
         SiteTitle: './src/components/SiteTitle.astro',

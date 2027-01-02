@@ -7,3 +7,8 @@
   Cross-Origin-Opener-Policy: same-origin
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# The name of a file in here changes with its content, so a browser can keep it
+# and does not ask for the fonts and the styles again on each page.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
