@@ -53,7 +53,17 @@ Open the app in `target/package/paddle-macos-sandbox/Viareto-VERSION-paddle-sand
 
 ## Before publishing the live image
 
-Use the Viareto live verification key supplied through the protected release environment. Check its fingerprint against the issuer's public key before signing. Keep that key fixed across updates. The packager rejects the published test key for a live build. A change of trust anchor requires a coordinated app update.
+Use the Viareto live verification key pinned in the [manual workflow](../../.github/workflows/paddle-release.yml). Check the SHA-256 of its 32 decoded bytes against the issuer's public key before signing. Keep that key fixed across updates. The packager rejects the published test key for a live build. A change of trust anchor requires a coordinated app update.
+
+### Prepare a draft in GitHub Actions
+
+1. Restrict the `release` environment to the `main` branch and require a release reviewer. Check the [Apple credentials](../../docs/development.md#package-for-macos) already used by **Verify macOS signing**. That workflow checks the unrestricted build. Keep it separate.
+2. On the owner's Mac, [set up Sparkle once](#the-key-once). Set the Actions variable `VIARETO_UPDATE_PUBLIC_KEY` to the public half. Compare it with the key in the owner's Keychain before approving each run. Keep both the Sparkle private key and the license issuer's private key out of GitHub.
+3. After CI passes on the desired commit, choose **Actions → Prepare Paddle release → Run workflow** on `main`. Enter the exact stable workspace version, for example `1.0.0`. Verify the commit and both release notes before approving the job. No tag or release for this version should exist yet.
+4. The job checks the current commit on `main` before signing and again before uploading. It runs `cargo xtask paddle-package`, checks the ticket and checksum, then creates a **draft** for `v<version>` at the build commit. It never publishes or uploads Actions artifacts. If an upload fails, inspect the draft and its assets before retrying. The workflow never replaces a tag or draft.
+5. On the owner's Mac, check out that exact commit in a clean working copy. Download both draft assets into a fresh `target/package/paddle-macos` folder. For version 1.0.0, run `(cd target/package/paddle-macos && shasum -a 256 -c Viareto-1.0.0-paddle.dmg.sha256)`. Check the image on a clean Mac, including Gatekeeper, the trial, Buy Online and activation. Verify the draft tag and target commit before publishing. Use these same downloaded bytes for [the update feed](#for-each-version).
+
+### Build locally
 
 On a Mac with a clean release checkout, set `PADDLE_ENV=live`, `VIARETO_CHECKOUT_URL=https://viareto.com/buy`, `VIARETO_LIVE_LICENSE_PUBLIC_KEY` to the 64 lowercase hex characters of the live public key, and `VIARETO_UPDATE_PUBLIC_KEY` to the one [for the updates](#the-key-once). The sandbox variable cannot supply the license key. Provide the [Developer ID signing and notarization settings](../../docs/development.md#package-for-macos) in the build environment.
 
@@ -68,7 +78,7 @@ Run `cargo xtask paddle-package`. Check the notarized image on a clean Mac and v
 
 ### The key, once
 
-The key signs the feed, the notes and the image. An application that is already installed accepts nothing without it. On the owner's Mac, after `cargo xtask paddle-package` or `update-feed` has brought Sparkle to the target folder:
+The key signs the feed, the notes and the image. An application that is already installed accepts nothing without it. On the owner's Mac, run the [local check](#local-check-without-a-paddle-account) first to fetch Sparkle. Generate the update key once.
 
 ```sh
 target/sparkle/2.11.2/bin/generate_keys --account viareto
@@ -85,7 +95,7 @@ Never put the private half into the repository, CI or a server. Without the key 
 ### For each version
 
 1. Raise the version, and write `release/notes/<version>/en.md` and `ru.md`. The first line is `# Viareto <version>`. A test checks that they are there.
-2. Build and check the [live image](#before-publishing-the-live-image). Publish it as the GitHub release `v<version>`, with its checksum.
+2. Build and check the [live image](#before-publishing-the-live-image). Publish the approved GitHub release `v<version>` with `Viareto-<version>-paddle.dmg` and `Viareto-<version>-paddle.dmg.sha256`.
 3. Run `PADDLE_ENV=live cargo xtask update-feed`. macOS asks for the key. The command signs, checks the result and writes these files into `target/package/paddle-macos/website`:
 
    | File | On the website | What it is |

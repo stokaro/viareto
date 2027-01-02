@@ -1,0 +1,68 @@
+name: Prepare Paddle release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable Viareto version on main (for example 1.0.0)
+        type: string
+        required: true
+
+concurrency:
+  group: viareto-paddle-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Sign, notarize and prepare a GitHub draft
+    if: github.repository == 'stokaro/viareto' && github.ref == 'refs/heads/main'
+    environment: release
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      PADDLE_ENV: live
+      VIARETO_CHECKOUT_URL: https://viareto.com/buy
+      # Public verification keys only. The license issuer and Sparkle sign elsewhere.
+      VIARETO_LIVE_LICENSE_PUBLIC_KEY: "0c0ab0e1d7a3ce645ec56ca5f241d0469ba7a493a5bffb35cfa7fc9b79ab2239"
+      VIARETO_UPDATE_PUBLIC_KEY: ${{ vars.VIARETO_UPDATE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-apple-darwin
+      - name: Check release settings, main and available version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B release/paddle/draft.py check
+      - name: Install Rosetta 2 to start the part for Intel
+        run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Import the Developer ID certificate and notarization key
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_API_KEY }}
+        run: bash release/macos/credentials.sh "$RUNNER_TEMP"
+      - name: Build, sign, notarize and verify the live image
+        env:
+          VIARETO_SIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          VIARETO_NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          VIARETO_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          VIARETO_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: cargo xtask paddle-package
+      - name: Remove the signing credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+      - name: Check the ticket and checksum and create a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B release/paddle/draft.py draft
