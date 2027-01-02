@@ -57,7 +57,7 @@ Use the Viareto live verification key pinned in the [manual workflow](../../.git
 
 ### Prepare a draft in GitHub Actions
 
-1. Restrict the `release` environment to the `main` branch and require a release reviewer. Check the [Apple credentials](../../docs/development.md#package-for-macos) already used by **Verify macOS signing**. That workflow checks the unrestricted build. Keep it separate.
+1. Restrict the dedicated `paddle-release` environment to the `main` branch and require a release reviewer. Check the [Apple credentials](../../docs/development.md#package-for-macos) already used by **Verify macOS signing**. That workflow checks the unrestricted build. Keep it separate.
 2. On the owner's Mac, [set up Sparkle once](#the-key-once). Set the Actions variable `VIARETO_UPDATE_PUBLIC_KEY` to the public half. Compare it with the key in the owner's Keychain before approving each run. Keep both the Sparkle private key and the license issuer's private key out of GitHub.
 3. After CI passes on the desired commit, choose **Actions → Prepare Paddle release → Run workflow** on `main`. Enter the exact stable workspace version, for example `1.0.0`. Verify the commit and both release notes before approving the job. No tag or release for this version should exist yet.
 4. The job checks the current commit on `main` before signing and again before uploading. It runs `cargo xtask paddle-package`, checks the ticket and checksum, then creates a **draft** for `v<version>` at the build commit. It never publishes or uploads Actions artifacts. If an upload fails, inspect the draft and its assets before retrying. The workflow never replaces a tag or draft.

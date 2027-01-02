@@ -19,7 +19,7 @@ jobs:
   macos:
     name: Sign, notarize and prepare a GitHub draft
     if: github.repository == 'stokaro/viareto' && github.ref == 'refs/heads/main'
-    environment: release
+    environment: paddle-release
     runs-on: macos-15
     timeout-minutes: 90
     permissions:

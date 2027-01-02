@@ -40,7 +40,7 @@ jobs:
         run: |
           yq -o=json '.' .github/workflows/paddle-release.yml | jq -e '
             (.on | keys == ["workflow_dispatch"]) and
-            (.jobs.macos.environment == "release") and
+            (.jobs.macos.environment == "paddle-release") and
             (.jobs.macos.if | contains("refs/heads/main")) and
             (.jobs.macos.env.PADDLE_ENV == "live") and
             ([.jobs[].steps[] | select(.uses // "" | startswith("actions/upload-artifact@"))] == []) and
