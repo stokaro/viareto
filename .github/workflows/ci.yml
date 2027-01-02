@@ -36,6 +36,17 @@ jobs:
             ([.jobs[].steps[] | select(.uses // "" | startswith("actions/upload-artifact@")) | .with.path]
              == ["target/package/universal-apple-darwin/viareto-universal-apple-darwin.evidence.json"])
           '
+      - name: Check the manual Paddle draft without credentials
+        run: |
+          yq -o=json '.' .github/workflows/paddle-release.yml | jq -e '
+            (.on | keys == ["workflow_dispatch"]) and
+            (.jobs.macos.environment == "paddle-release") and
+            (.jobs.macos.if | contains("refs/heads/main")) and
+            (.jobs.macos.env.PADDLE_ENV == "live") and
+            ([.jobs[].steps[] | select(.uses // "" | startswith("actions/upload-artifact@"))] == []) and
+            ([.jobs.macos.steps[].run | select(. == "cargo xtask paddle-package")] | length == 1)
+          '
+          python3 -B release/paddle/test_draft.py
       - name: Generate native matrix
         id: targets
         run: |
